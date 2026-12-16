@@ -1,7 +1,8 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 
-// Organic Tropical Wind Sway Foliage Shader (Dipterocarp Canopy, Palms, Bamboo, Tall Grass)
+// Organic Tropical Wind Sway Foliage Shader (Dipterocarp Canopy, Palms, Bamboo, Fern Grass)
+// Supports both vertex-colored meshes and optional alpha-cutout photographic leaf cards.
 // Optimized for Godot 4.7.2 Forward Mobile & MultiMeshInstance3D batching.
 
 uniform float wind_strength : hint_range(0.0, 1.5) = 0.18;
@@ -12,6 +13,11 @@ uniform float roughness_val : hint_range(0.0, 1.0) = 0.82;
 uniform float height_factor : hint_range(0.05, 2.0) = 0.32;
 uniform float color_variation : hint_range(0.0, 0.35) = 0.12;
 uniform float backlight_strength : hint_range(0.0, 0.8) = 0.22;
+
+// Optional photographic alpha-cutout leaf card support
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform float use_albedo_tex = 0.0;
+uniform vec3 tex_tint : source_color = vec3(1.0, 1.0, 1.0);
 
 varying float v_height_grad;
 varying float v_instance_seed;
@@ -57,15 +63,27 @@ void vertex() {
 void fragment() {
 	// Per-instance hue/brightness variation + lush canopy sunlit tip lift
 	float tint_shift = (v_instance_seed - 0.5) * 2.0 * color_variation;
-	vec3 lush_tip = albedo_color * vec3(1.16, 1.22, 0.92);
-	vec3 shaded_base = albedo_color * vec3(0.74, 0.80, 0.72);
-	vec3 col = mix(shaded_base, lush_tip, v_height_grad);
-	col *= (1.0 + tint_shift);
+	vec3 col;
+	float alpha_val = 1.0;
 
+	if (use_albedo_tex > 0.5) {
+		vec4 tex_sample = texture(albedo_tex, UV);
+		alpha_val = tex_sample.a;
+		vec3 base_card = tex_sample.rgb * tex_tint;
+		col = base_card * mix(vec3(0.84, 0.88, 0.82), vec3(1.12, 1.16, 0.96), v_height_grad);
+	} else {
+		vec3 lush_tip = albedo_color * vec3(1.16, 1.22, 0.92);
+		vec3 shaded_base = albedo_color * vec3(0.74, 0.80, 0.72);
+		col = mix(shaded_base, lush_tip, v_height_grad);
+	}
+
+	col *= (1.0 + tint_shift);
 	// Respect optional vertex/instance color tint when authored
 	col *= COLOR.rgb;
 
 	ALBEDO = clamp(col, vec3(0.01), vec3(1.0));
+	ALPHA = alpha_val;
+	ALPHA_SCISSOR_THRESHOLD = 0.42;
 	ROUGHNESS = roughness_val;
 	METALLIC = 0.0;
 	SPECULAR = 0.24;

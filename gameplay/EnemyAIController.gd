@@ -120,10 +120,13 @@ var _rest_rot: Dictionary = {}
 var _anim_time: float = 0.0
 var _stride_phase: float = 0.0
 var _crouch_blend: float = 0.0
+var _lean_x_blend: float = 0.0
+var _aim_raise_blend: float = -0.22
 var _aim_pitch_rad: float = 0.0
 var _recoil_kick: float = 0.0
 var _flinch_timer: float = 0.0
 var _death_anim_t: float = 0.0
+var _death_start_crouch: float = 0.0
 var _death_fall_dir: Vector2 = Vector2(0.25, 1.0)
 var _death_cleanup_timer: float = -1.0
 
@@ -163,7 +166,7 @@ func _ready() -> void:
 	collision_mask = GameConstants.LAYER_WORLD_STATIC | GameConstants.LAYER_DESTRUCTIBLE | GameConstants.LAYER_VEHICLE
 	floor_stop_on_slope = true
 	floor_max_angle = deg_to_rad(46.0)
-	floor_snap_length = 0.25
+	floor_snap_length = 0.32
 
 	if not is_in_group("enemy"):
 		add_to_group("enemy")
@@ -876,66 +879,89 @@ func _sync_hitboxes_and_animate(delta: float) -> void:
 		_stride_phase = lerpf(_stride_phase, 0.0, minf(delta * 6.0, 1.0))
 
 	if is_instance_valid(_visual_pivot):
-		_visual_pivot.position.y = -0.36 * _crouch_blend
+		_visual_pivot.position = Vector3.ZERO
 		_visual_pivot.rotation = Vector3.ZERO
 
-	var stride_amp: float = clampf(horiz_speed / maxf(move_speed, 1.0), 0.0, 1.25) * (0.58 if _ai_state == AIState.FLANK else 0.42)
+	var speed_ratio: float = clampf(horiz_speed / maxf(move_speed, 1.0), 0.0, 1.25)
+	var stride_amp: float = speed_ratio * (0.56 if _ai_state == AIState.FLANK else 0.42)
 	var sin_s: float = sin(_stride_phase)
+	var bob_y: float = absf(sin_s) * 0.032 * speed_ratio
+	var breath_y: float = sin(_anim_time * 2.3) * 0.006
+	var crouch_drop_upper: float = 0.30 * _crouch_blend
+	var crouch_drop_hip: float = 0.18 * _crouch_blend
+	var upper_y_off: float = bob_y + breath_y - crouch_drop_upper
 	var flinch_pitch: float = -0.26 * (_flinch_timer / 0.18) if _flinch_timer > 0.0 else 0.0
 
-	if is_instance_valid(_node_leg_l) and _rest_rot.has("LegL"):
+	var target_lean_x: float = 0.0
+	if _ai_state == AIState.FLANK:
+		target_lean_x = -0.18
+	elif _ai_state == AIState.SUPPRESSED:
+		target_lean_x = -0.28
+	elif _ai_state == AIState.ENGAGE:
+		target_lean_x = -0.07
+	_lean_x_blend = lerpf(_lean_x_blend, target_lean_x, minf(delta * 8.0, 1.0))
+
+	var target_aim_raise: float = 0.0
+	if _ai_state == AIState.PATROL:
+		target_aim_raise = deg_to_rad(-11.0)
+	elif _ai_state == AIState.FLANK:
+		target_aim_raise = deg_to_rad(-14.0)
+	elif _ai_state == AIState.SUPPRESSED:
+		target_aim_raise = deg_to_rad(-18.0)
+	else:
+		target_aim_raise = _aim_pitch_rad * 0.85
+	_aim_raise_blend = lerpf(_aim_raise_blend, target_aim_raise, minf(delta * 9.0, 1.0))
+
+	if is_instance_valid(_node_leg_l) and _rest_pos.has("LegL") and _rest_rot.has("LegL"):
+		var lp: Vector3 = _rest_pos["LegL"] as Vector3
 		var lr: Vector3 = _rest_rot["LegL"] as Vector3
-		var crouch_knee: float = 0.42 * _crouch_blend
+		var crouch_knee: float = 0.58 * _crouch_blend
+		_node_leg_l.position = lp + Vector3(0.0, -crouch_drop_hip, 0.0)
 		_node_leg_l.rotation = Vector3(lr.x + sin_s * stride_amp + crouch_knee, lr.y, lr.z)
-	if is_instance_valid(_node_leg_r) and _rest_rot.has("LegR"):
+	if is_instance_valid(_node_leg_r) and _rest_pos.has("LegR") and _rest_rot.has("LegR"):
+		var rp: Vector3 = _rest_pos["LegR"] as Vector3
 		var rr: Vector3 = _rest_rot["LegR"] as Vector3
-		var crouch_knee_r: float = -0.25 * _crouch_blend
+		var crouch_knee_r: float = -0.42 * _crouch_blend
+		_node_leg_r.position = rp + Vector3(0.0, -crouch_drop_hip, 0.0)
 		_node_leg_r.rotation = Vector3(rr.x - sin_s * stride_amp + crouch_knee_r, rr.y, rr.z)
 
-	if is_instance_valid(_node_torso) and _rest_rot.has("Torso"):
+	if is_instance_valid(_node_torso) and _rest_pos.has("Torso") and _rest_rot.has("Torso"):
+		var tp: Vector3 = _rest_pos["Torso"] as Vector3
 		var tr: Vector3 = _rest_rot["Torso"] as Vector3
-		var lean_x: float = 0.0
-		if _ai_state == AIState.FLANK:
-			lean_x = -0.22
-		elif _ai_state == AIState.SUPPRESSED:
-			lean_x = -0.34
-		elif _ai_state == AIState.ENGAGE:
-			lean_x = -0.08
-		var breath: float = sin(_anim_time * 2.4) * 0.018
-		var jitter: float = sin(_anim_time * 28.0) * 0.03 * _crouch_blend if _ai_state == AIState.SUPPRESSED else 0.0
-		_node_torso.rotation = Vector3(tr.x + lean_x + breath + flinch_pitch - _recoil_kick * 0.25, tr.y + sin_s * stride_amp * 0.16, tr.z + jitter)
+		var breath: float = sin(_anim_time * 2.4) * 0.016
+		var jitter: float = sin(_anim_time * 28.0) * 0.025 * _crouch_blend if _ai_state == AIState.SUPPRESSED else 0.0
+		_node_torso.position = tp + Vector3(0.0, upper_y_off, 0.0)
+		_node_torso.rotation = Vector3(tr.x + _lean_x_blend + breath + flinch_pitch - _recoil_kick * 0.20, tr.y + sin_s * stride_amp * 0.14, tr.z + jitter)
 
-	if is_instance_valid(_node_head) and _rest_rot.has("Head"):
+	if is_instance_valid(_node_head) and _rest_pos.has("Head") and _rest_rot.has("Head"):
+		var hp: Vector3 = _rest_pos["Head"] as Vector3
 		var hr: Vector3 = _rest_rot["Head"] as Vector3
-		var head_yaw: float = sin(_anim_time * 1.1) * 0.28 if _ai_state == AIState.PATROL else 0.0
-		var head_pitch: float = -0.28 * _crouch_blend + _aim_pitch_rad * 0.45 + flinch_pitch * 0.7
+		var head_yaw: float = sin(_anim_time * 1.1) * 0.26 if _ai_state == AIState.PATROL else 0.0
+		var head_pitch: float = -0.22 * _crouch_blend + _aim_pitch_rad * 0.45 + flinch_pitch * 0.65
+		_node_head.position = hp + Vector3(0.0, upper_y_off, 0.0)
 		_node_head.rotation = Vector3(hr.x + head_pitch, hr.y + head_yaw, hr.z)
 
-	var aim_raise: float = 0.0
-	if _ai_state == AIState.PATROL:
-		aim_raise = -0.22
-	elif _ai_state == AIState.FLANK:
-		aim_raise = -0.14
-	elif _ai_state == AIState.SUPPRESSED:
-		aim_raise = -0.30
-	else:
-		aim_raise = _aim_pitch_rad * 0.85
-
-	if is_instance_valid(_node_arm_r) and _rest_rot.has("ArmR"):
+	if is_instance_valid(_node_arm_r) and _rest_pos.has("ArmR") and _rest_rot.has("ArmR"):
+		var arp: Vector3 = _rest_pos["ArmR"] as Vector3
 		var ar: Vector3 = _rest_rot["ArmR"] as Vector3
-		_node_arm_r.rotation = Vector3(ar.x + aim_raise + _recoil_kick * 0.55, ar.y, ar.z)
-	if is_instance_valid(_node_arm_l) and _rest_rot.has("ArmL"):
+		_node_arm_r.position = arp + Vector3(0.0, upper_y_off, _recoil_kick * 0.060)
+		_node_arm_r.rotation = Vector3(ar.x + _aim_raise_blend + _recoil_kick * 0.55 + sin_s * stride_amp * 0.12, ar.y, ar.z)
+	if is_instance_valid(_node_arm_l) and _rest_pos.has("ArmL") and _rest_rot.has("ArmL"):
+		var alp: Vector3 = _rest_pos["ArmL"] as Vector3
 		var al: Vector3 = _rest_rot["ArmL"] as Vector3
-		_node_arm_l.rotation = Vector3(al.x + aim_raise + _recoil_kick * 0.45, al.y, al.z)
+		_node_arm_l.position = alp + Vector3(0.0, upper_y_off, _recoil_kick * 0.038)
+		_node_arm_l.rotation = Vector3(al.x + _aim_raise_blend + _recoil_kick * 0.38 - sin_s * stride_amp * 0.14, al.y, al.z)
 	if is_instance_valid(_node_weapon_mount) and _rest_pos.has("WeaponMount") and _rest_rot.has("WeaponMount"):
 		var wp: Vector3 = _rest_pos["WeaponMount"] as Vector3
 		var wr: Vector3 = _rest_rot["WeaponMount"] as Vector3
-		_node_weapon_mount.position = wp + Vector3(0.0, 0.0, _recoil_kick * 0.20)
-		_node_weapon_mount.rotation = Vector3(wr.x + aim_raise + _recoil_kick * 0.48, wr.y, wr.z)
+		var mount_pitch: float = _aim_raise_blend + _recoil_kick * 0.48
+		var mount_arc: Vector3 = _compute_mount_shoulder_arc(mount_pitch)
+		_node_weapon_mount.position = wp + mount_arc + Vector3(0.0, upper_y_off, _recoil_kick * 0.16)
+		_node_weapon_mount.rotation = Vector3(wr.x + mount_pitch, wr.y, wr.z)
 
 	# Keep dedicated HeadHitbox locked directly onto the animated Head node!
 	if is_instance_valid(_head_hitbox):
-		var head_local_y: float = 1.57 - 0.36 * _crouch_blend
+		var head_local_y: float = 1.57 - crouch_drop_upper
 		var head_local_z: float = -0.06 * _crouch_blend
 		_head_hitbox.position = Vector3(0.0, head_local_y, head_local_z)
 
@@ -944,16 +970,43 @@ func _process_dead(delta: float) -> void:
 	if _death_anim_t < 1.0:
 		_death_anim_t = minf(_death_anim_t + delta * 1.85, 1.0)
 		var ease_t: float = 1.0 - pow(1.0 - _death_anim_t, 3.0)
+		var cur_crouch: float = lerpf(_death_start_crouch, 0.0, ease_t)
+		var upper_drop: float = -0.30 * cur_crouch
+		var hip_drop: float = -0.18 * cur_crouch
+
 		if is_instance_valid(_visual_pivot):
-			_visual_pivot.rotation.x = lerpf(0.0, deg_to_rad(86.0) * _death_fall_dir.y, ease_t)
-			_visual_pivot.rotation.z = lerpf(0.0, deg_to_rad(28.0) * _death_fall_dir.x, ease_t)
-			_visual_pivot.position.y = lerpf(0.0, 0.14, ease_t)
-		if is_instance_valid(_node_arm_l) and _rest_rot.has("ArmL"):
+			_visual_pivot.rotation.x = lerpf(0.0, deg_to_rad(84.0) * _death_fall_dir.y, ease_t)
+			_visual_pivot.rotation.z = lerpf(0.0, deg_to_rad(22.0) * _death_fall_dir.x, ease_t)
+			_visual_pivot.position.y = lerpf(0.0, 0.12, ease_t)
+		if is_instance_valid(_node_leg_l) and _rest_pos.has("LegL") and _rest_rot.has("LegL"):
+			var lp: Vector3 = _rest_pos["LegL"] as Vector3
+			var lr: Vector3 = _rest_rot["LegL"] as Vector3
+			_node_leg_l.position = lp + Vector3(0.0, hip_drop, 0.0)
+			_node_leg_l.rotation = lr.lerp(Vector3(lr.x + 0.12, lr.y, lr.z - 0.10), ease_t)
+		if is_instance_valid(_node_leg_r) and _rest_pos.has("LegR") and _rest_rot.has("LegR"):
+			var rp: Vector3 = _rest_pos["LegR"] as Vector3
+			var rr: Vector3 = _rest_rot["LegR"] as Vector3
+			_node_leg_r.position = rp + Vector3(0.0, hip_drop, 0.0)
+			_node_leg_r.rotation = rr.lerp(Vector3(rr.x - 0.08, rr.y, rr.z + 0.12), ease_t)
+		if is_instance_valid(_node_torso) and _rest_pos.has("Torso") and _rest_rot.has("Torso"):
+			_node_torso.position = (_rest_pos["Torso"] as Vector3) + Vector3(0.0, upper_drop, 0.0)
+			_node_torso.rotation = (_rest_rot["Torso"] as Vector3)
+		if is_instance_valid(_node_head) and _rest_pos.has("Head") and _rest_rot.has("Head"):
+			var hr: Vector3 = _rest_rot["Head"] as Vector3
+			_node_head.position = (_rest_pos["Head"] as Vector3) + Vector3(0.0, upper_drop, 0.0)
+			_node_head.rotation = hr.lerp(Vector3(hr.x + 0.22, hr.y + 0.18 * _death_fall_dir.x, hr.z + 0.15 * _death_fall_dir.x), ease_t)
+		if is_instance_valid(_node_arm_l) and _rest_pos.has("ArmL") and _rest_rot.has("ArmL"):
 			var al: Vector3 = _rest_rot["ArmL"] as Vector3
-			_node_arm_l.rotation = al.lerp(Vector3(al.x - 0.6, al.y, al.z + 0.5), ease_t)
-		if is_instance_valid(_node_arm_r) and _rest_rot.has("ArmR"):
+			_node_arm_l.position = (_rest_pos["ArmL"] as Vector3) + Vector3(0.0, upper_drop, 0.0)
+			_node_arm_l.rotation = al.lerp(Vector3(al.x - 0.55, al.y, al.z + 0.48), ease_t)
+		if is_instance_valid(_node_arm_r) and _rest_pos.has("ArmR") and _rest_rot.has("ArmR"):
 			var ar: Vector3 = _rest_rot["ArmR"] as Vector3
-			_node_arm_r.rotation = ar.lerp(Vector3(ar.x - 0.5, ar.y, ar.z - 0.45), ease_t)
+			_node_arm_r.position = (_rest_pos["ArmR"] as Vector3) + Vector3(0.0, upper_drop, 0.0)
+			_node_arm_r.rotation = ar.lerp(Vector3(ar.x - 0.45, ar.y, ar.z - 0.42), ease_t)
+		if is_instance_valid(_node_weapon_mount) and _rest_pos.has("WeaponMount") and _rest_rot.has("WeaponMount"):
+			var wr: Vector3 = _rest_rot["WeaponMount"] as Vector3
+			_node_weapon_mount.position = (_rest_pos["WeaponMount"] as Vector3) + Vector3(0.0, upper_drop, 0.0)
+			_node_weapon_mount.rotation = wr.lerp(Vector3(wr.x - 0.35, wr.y, wr.z + 0.30), ease_t)
 
 	if _death_cleanup_timer > 0.0:
 		_death_cleanup_timer -= delta
@@ -988,6 +1041,7 @@ func _on_died(attacker_name: String, killer_weapon_name: String, is_headshot: bo
 	_ai_state = AIState.DEAD
 	velocity = Vector3.ZERO
 	_death_anim_t = 0.0
+	_death_start_crouch = _crouch_blend
 	_death_cleanup_timer = DEATH_CLEANUP_DELAY
 	_death_fall_dir = Vector2(randf_range(-1.0, 1.0), 1.0 if randf() > 0.25 else -1.0)
 
@@ -1209,6 +1263,31 @@ func _bind_articulated_nodes() -> void:
 			_rest_pos[k] = n.position
 			_rest_rot[k] = n.rotation
 
+	# Mobile shadow budget: Torso + Legs cast crisp silhouette; Head + Arms skip shadow pass
+	_apply_soldier_shadow_budget()
+
+
+func _apply_soldier_shadow_budget() -> void:
+	if is_instance_valid(_node_torso):
+		_set_shadow_casting_recursive(_node_torso, GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
+	if is_instance_valid(_node_leg_l):
+		_set_shadow_casting_recursive(_node_leg_l, GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
+	if is_instance_valid(_node_leg_r):
+		_set_shadow_casting_recursive(_node_leg_r, GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
+	if is_instance_valid(_node_head):
+		_set_shadow_casting_recursive(_node_head, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+	if is_instance_valid(_node_arm_l):
+		_set_shadow_casting_recursive(_node_arm_l, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+	if is_instance_valid(_node_arm_r):
+		_set_shadow_casting_recursive(_node_arm_r, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+
+
+func _set_shadow_casting_recursive(node: Node, mode: GeometryInstance3D.ShadowCastingSetting) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).cast_shadow = mode
+	for child in node.get_children():
+		_set_shadow_casting_recursive(child, mode)
+
 
 func _mount_weapon_glb() -> void:
 	if is_instance_valid(_weapon_instance):
@@ -1235,22 +1314,62 @@ func _mount_weapon_glb() -> void:
 		_weapon_instance.add_child(mi)
 
 	_weapon_instance.name = "MountedWeapon_" + weapon_id
+	_weapon_instance.rotation = Vector3.ZERO
 	if weapon_id == GameConstants.WEAPON_B41:
-		# Rest RPG tube cleanly above right shoulder
-		_weapon_instance.position = Vector3(0.05, 0.14, -0.04)
+		# Rest RPG tube cleanly above right shoulder pointing straight -Z
+		_weapon_instance.scale = Vector3(0.95, 0.95, 0.95)
+		_weapon_instance.position = Vector3(0.04, 0.14, 0.04)
+	elif weapon_id == GameConstants.WEAPON_RPD:
+		_weapon_instance.scale = Vector3(0.90, 0.90, 0.90)
+		_weapon_instance.position = Vector3(-0.015, -0.016, 0.065)
 	else:
-		_weapon_instance.position = Vector3.ZERO
+		# Seat AKM snugly into right shoulder pocket with ArmR on grip & ArmL on handguard
+		_weapon_instance.scale = Vector3(0.90, 0.90, 0.90)
+		_weapon_instance.position = Vector3(-0.015, -0.014, 0.065)
 	parent_mount.add_child(_weapon_instance)
+	_set_shadow_casting_recursive(_weapon_instance, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 
 	_muzzle_node = Node3D.new()
 	_muzzle_node.name = "MuzzlePoint"
 	if weapon_id == GameConstants.WEAPON_RPD:
-		_muzzle_node.position = Vector3(0.0, 0.03, -0.74)
+		_muzzle_node.position = Vector3(-0.015, 0.010, -0.56)
 	elif weapon_id == GameConstants.WEAPON_B41:
-		_muzzle_node.position = Vector3(0.05, 0.16, -0.84)
+		_muzzle_node.position = Vector3(0.04, 0.16, -0.78)
 	else:
-		_muzzle_node.position = Vector3(0.0, 0.02, -0.62)
+		_muzzle_node.position = Vector3(-0.015, 0.008, -0.46)
 	parent_mount.add_child(_muzzle_node)
+
+	_apply_initial_ready_pose()
+
+
+func _compute_mount_shoulder_arc(pitch_rad: float) -> Vector3:
+	var wp: Vector3 = _rest_pos.get("WeaponMount", Vector3(0.12, 1.18, -0.30)) as Vector3
+	var arp: Vector3 = _rest_pos.get("ArmR", Vector3(0.186, 1.32, 0.0)) as Vector3
+	var dy0: float = wp.y - arp.y
+	var dz0: float = wp.z - arp.z
+	var c_p: float = cos(pitch_rad)
+	var s_p: float = sin(pitch_rad)
+	return Vector3(
+		0.0,
+		dy0 * (c_p - 1.0) - dz0 * s_p,
+		dy0 * s_p + dz0 * (c_p - 1.0)
+	)
+
+
+func _apply_initial_ready_pose() -> void:
+	# Clean tactical low-ready forward -Z stance even before first physics tick
+	var ready_pitch: float = deg_to_rad(-11.0)
+	_aim_raise_blend = ready_pitch
+	var arc: Vector3 = _compute_mount_shoulder_arc(ready_pitch)
+	if is_instance_valid(_node_arm_l) and _rest_pos.has("ArmL") and _rest_rot.has("ArmL"):
+		_node_arm_l.position = _rest_pos["ArmL"] as Vector3
+		_node_arm_l.rotation = (_rest_rot["ArmL"] as Vector3) + Vector3(ready_pitch, 0.0, 0.0)
+	if is_instance_valid(_node_arm_r) and _rest_pos.has("ArmR") and _rest_rot.has("ArmR"):
+		_node_arm_r.position = _rest_pos["ArmR"] as Vector3
+		_node_arm_r.rotation = (_rest_rot["ArmR"] as Vector3) + Vector3(ready_pitch, 0.0, 0.0)
+	if is_instance_valid(_node_weapon_mount) and _rest_pos.has("WeaponMount") and _rest_rot.has("WeaponMount"):
+		_node_weapon_mount.position = (_rest_pos["WeaponMount"] as Vector3) + arc
+		_node_weapon_mount.rotation = (_rest_rot["WeaponMount"] as Vector3) + Vector3(ready_pitch, 0.0, 0.0)
 
 
 func _create_fallback_soldier_mesh() -> Node3D:

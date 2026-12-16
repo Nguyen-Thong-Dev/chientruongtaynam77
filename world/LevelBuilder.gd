@@ -1,18 +1,21 @@
 class_name LevelBuilder
 extends Node3D
 
-# Procedural 3D Campaign Level Builder for 'Chien Truong Tay Nam 77-79'
+# Photorealistic AAA v2.0 Procedural 3D Campaign Level Builder for 'Chien Truong Tay Nam 77-79'
 # Strict mobile draw-call budget (< 120 draw calls across the entire 180m x 220m battlefield):
-# - Single-draw-call 56x64 procedural ArrayMesh terrain with vertex splat colors & ConcavePolygonShape3D
-# - Optional Vam Co Dong river water shader plane + unified ArrayMesh wooden pontoon bridge
+# - Single-draw-call 68x84 procedural ArrayMesh terrain with real Poly Haven PBR splat & dug trenches
+# - Single-draw-call 360-degree distant Horizon Mountain Ring (Nui Ba Den / That Son / Phnom Penh)
+# - Optional Vam Co Dong river water shader plane + PBR wooden pontoon bridge
 # - Live multi-stage DestructibleProp instances snapped to terrain
 # - MultiMeshInstance3D batched architectural static props + walkable Pagoda Gate archways
-# - Glowing warm-gold beacon Ammo Crates in group "ammo_crate"
-# - MultiMeshInstance3D tropical Indochina foliage (Dipterocarp, Sugar Palm, Bamboo)
+# - Shadow-free Ammo Crates with warm-gold beacons in group "ammo_crate"
+# - MultiMeshInstance3D alpha-cutout tropical foliage + dense fern/grass undergrowth
+# - MultiMeshInstance3D tactical clutter (cliff boulders, barbed wire, artillery craters)
+# - Single-draw-call atmospheric weather GPUParticles3D (monsoon rain / sunlit dust / rising embers)
 # - Invisible map perimeter boundary walls
 
-const TERRAIN_SEG_X: int = 56
-const TERRAIN_SEG_Z: int = 64
+const TERRAIN_SEG_X: int = 68
+const TERRAIN_SEG_Z: int = 84
 
 const RIVER_WATER_Y: float = -0.35
 const RIVER_BED_DEPTH: float = -1.75
@@ -21,12 +24,21 @@ const BRIDGE_HALF_WIDTH: float = 4.8
 const BRIDGE_OVERLAP: float = 1.6
 const BRIDGE_RAMP_LEN: float = 3.2
 
+const TRENCH_FLOOR_DEPTH: float = -0.68
+const TRENCH_BERM_HEIGHT: float = 0.30
+
 const TERRAIN_SHADER_PATH: String = "res://assets/shaders/terrain_splat.gdshader"
 const RIVER_SHADER_PATH: String = "res://assets/shaders/river_water.gdshader"
+const PBR_TEX_DIR: String = "res://assets/textures/pbr/"
+
 const AMMO_CRATE_GLB: String = "res://assets/models/env/crate_ammo.glb"
 const TREE_DIPTEROCARP_GLB: String = "res://assets/models/env/tree_dipterocarp.glb"
 const TREE_PALM_GLB: String = "res://assets/models/env/tree_palm.glb"
 const BAMBOO_CLUSTER_GLB: String = "res://assets/models/env/bamboo_cluster.glb"
+const FERN_GRASS_GLB: String = "res://assets/models/env/fern_grass_clump.glb"
+const BOULDER_CLIFF_GLB: String = "res://assets/models/env/boulder_cliff.glb"
+const BARBED_WIRE_GLB: String = "res://assets/models/env/barbed_wire.glb"
+const ARTILLERY_CRATER_GLB: String = "res://assets/models/env/artillery_crater.glb"
 
 var _terrain_size: Vector2 = Vector2(180.0, 220.0)
 var _height_amp: float = 3.5
@@ -38,22 +50,25 @@ var _biome: String = "dipterocarp_jungle"
 var _chapter_seed: int = 1977
 
 var _flat_pockets: Array[Vector3] = []
+var _trench_segments: Array[Dictionary] = []
 var _level_root: Node3D = null
 var _destructibles_by_id: Dictionary = {}
 var _ammo_crates: Array[Node3D] = []
 var _estimated_draw_calls: int = 0
 
 var _mesh_extract_cache: Dictionary = {}
+var _pbr_tex_cache: Dictionary = {}
 var _shared_beacon_mat: StandardMaterial3D = null
 var _shared_bridge_plank_mat: StandardMaterial3D = null
 var _shared_bridge_log_mat: StandardMaterial3D = null
+var _soft_particle_tex: GradientTexture2D = null
 
 
 func build_chapter(chapter_data: Dictionary, ballistics_ref: ProjectileBallistics = null) -> Dictionary:
 	clear_level()
 	_estimated_draw_calls = 0
 
-	# 1. Parse terrain parameters & combat flattening pockets
+	# 1. Parse terrain parameters, combat flattening pockets & dug trench lines
 	var terrain_cfg: Dictionary = {}
 	if chapter_data.has("terrain") and chapter_data["terrain"] is Dictionary:
 		terrain_cfg = chapter_data["terrain"]
@@ -81,35 +96,46 @@ func build_chapter(chapter_data: Dictionary, ballistics_ref: ProjectileBallistic
 	_chapter_seed = int(foliage_cfg.get("seed", int(chapter_data.get("chapter_number", 1)) * 1977))
 
 	_collect_flat_pockets(chapter_data)
+	_init_combat_trenches()
 
-	# 2. Root container for instant clean teardown on chapter switches
+	# 2. Root container for instant clean teardown on chapter switches (0 ObjectDB leaks)
 	_level_root = Node3D.new()
 	_level_root.name = "LevelRoot_%s" % str(chapter_data.get("chapter_id", "chapter"))
 	add_child(_level_root)
 
-	# 3. Build procedural 56x64 terrain mesh + ConcavePolygonShape3D collider
+	# 3. Build procedural 68x84 PBR terrain mesh with trenches + ConcavePolygonShape3D collider
 	_build_terrain()
 
-	# 4. Build river water plane & wooden pontoon bridge if chapter has a river
+	# 4. Build single-draw-call 360-degree distant Horizon Mountain Ring
+	_build_horizon_mountains()
+
+	# 5. Build river water plane & PBR wooden pontoon bridge if chapter has a river
 	if _has_river:
 		_build_river_and_bridge()
 
-	# 5. Build live DestructibleProp instances
+	# 6. Build live DestructibleProp instances snapped to terrain
 	_build_destructibles(chapter_data, ballistics_ref)
 
-	# 6. Build architectural static props (MultiMesh batched visuals + StaticBody3D colliders)
+	# 7. Build architectural static props (MultiMesh batched visuals + StaticBody3D colliders)
 	_build_static_props(chapter_data)
 
-	# 7. Build resupply Ammo Crates with warm-gold beacon strips
+	# 8. Build shadow-free resupply Ammo Crates with warm-gold beacon strips
 	_build_ammo_crates(chapter_data)
 
-	# 8. Build MultiMesh tropical foliage avoiding combat road, river & prop footprints
-	_build_foliage(chapter_data, foliage_cfg)
+	# 9. Build MultiMesh alpha-cutout tropical foliage + dense fern/grass undergrowth
+	var exclusions: Array[Vector3] = _collect_foliage_exclusions(chapter_data)
+	_build_foliage(foliage_cfg, exclusions)
 
-	# 9. Build invisible perimeter walls so player/squad/vehicles cannot leave the map
+	# 10. Build MultiMesh tactical battlefield clutter (boulders, barbed wire, artillery craters)
+	_build_battlefield_clutter(exclusions)
+
+	# 11. Build single-draw-call atmospheric weather GPUParticles3D
+	_build_weather_atmosphere()
+
+	# 12. Build invisible perimeter walls so player/squad/vehicles cannot leave the map
 	_build_boundary_walls()
 
-	# 10. Resolve snapped player spawn, squad spawns, and vehicles specification
+	# 13. Resolve snapped player spawn, squad spawns, and vehicles specification
 	var raw_p_spawn: Vector3 = _parse_vec3(chapter_data.get("player_spawn", [0.0, 0.0, 48.0]), Vector3(0.0, 0.0, 48.0))
 	var player_spawn_vec: Vector3 = Vector3(
 		raw_p_spawn.x,
@@ -144,6 +170,7 @@ func clear_level() -> void:
 	_destructibles_by_id.clear()
 	_ammo_crates.clear()
 	_flat_pockets.clear()
+	_trench_segments.clear()
 	_has_river = false
 	_river_width = 0.0
 	_estimated_draw_calls = 0
@@ -176,13 +203,55 @@ func get_estimated_draw_calls() -> int:
 	return _estimated_draw_calls
 
 
-# --- Deterministic Terrain Height & Vertex Splatting ---
+# --- Combat Trenches & Deterministic Terrain Height / Splatting ---
 
-func _get_raw_terrain_height(x: float, z: float) -> float:
-	var flat_half: float = _road_width * 0.7
-	var trans_span: float = maxf(_road_width * 0.85, 8.0)
-	var road_mask: float = _smoothstep(flat_half, flat_half + trans_span, absf(x))
+func _init_combat_trenches() -> void:
+	_trench_segments.clear()
+	match _biome:
+		"monsoon_outpost":
+			_trench_segments.append({
+				"x_min": -32.0, "x_max": -11.5, "z_base": 12.5,
+				"zig_amp": 1.85, "zig_freq": 0.34, "phase": 0.4,
+			})
+			_trench_segments.append({
+				"x_min": 11.5, "x_max": 32.0, "z_base": -8.5,
+				"zig_amp": 2.0, "zig_freq": 0.32, "phase": 1.6,
+			})
+			_trench_segments.append({
+				"x_min": -33.0, "x_max": -12.5, "z_base": -36.0,
+				"zig_amp": 1.9, "zig_freq": 0.36, "phase": 2.8,
+			})
+		"dipterocarp_jungle":
+			_trench_segments.append({
+				"x_min": -31.0, "x_max": -11.0, "z_base": 8.0,
+				"zig_amp": 1.95, "zig_freq": 0.35, "phase": 0.9,
+			})
+			_trench_segments.append({
+				"x_min": 11.5, "x_max": 31.5, "z_base": -22.0,
+				"zig_amp": 2.1, "zig_freq": 0.33, "phase": 2.1,
+			})
+			_trench_segments.append({
+				"x_min": -32.0, "x_max": -12.0, "z_base": -46.0,
+				"zig_amp": 1.8, "zig_freq": 0.34, "phase": 3.5,
+			})
+		"river_crossing":
+			_trench_segments.append({
+				"x_min": -32.0, "x_max": -12.5, "z_base": 21.5,
+				"zig_amp": 1.85, "zig_freq": 0.34, "phase": 0.5,
+			})
+			_trench_segments.append({
+				"x_min": 12.5, "x_max": 32.0, "z_base": -44.5,
+				"zig_amp": 2.0, "zig_freq": 0.32, "phase": 1.9,
+			})
+			_trench_segments.append({
+				"x_min": -32.0, "x_max": -13.0, "z_base": -44.0,
+				"zig_amp": 1.8, "zig_freq": 0.35, "phase": 2.7,
+			})
+		_:
+			pass
 
+
+func _get_pocket_mask(x: float, z: float) -> float:
 	var pocket_mask: float = 1.0
 	for pk in _flat_pockets:
 		var dx: float = x - pk.x
@@ -191,6 +260,68 @@ func _get_raw_terrain_height(x: float, z: float) -> float:
 		var rad: float = pk.z
 		if dist < rad * 1.35:
 			pocket_mask = minf(pocket_mask, _smoothstep(rad * 0.65, rad * 1.35, dist))
+	return pocket_mask
+
+
+# Returns Vector3(height_delta, exposed_red_earth_weight, trench_floor_mud_weight)
+func _evaluate_trench_effect(x: float, z: float, pocket_mask: float) -> Vector3:
+	if _trench_segments.is_empty():
+		return Vector3.ZERO
+
+	var road_min_x: float = _road_width * 0.65
+	if absf(x) <= road_min_x or pocket_mask <= 0.001:
+		return Vector3.ZERO
+
+	var road_clear: float = _smoothstep(road_min_x, road_min_x + 4.2, absf(x))
+	var river_clear: float = 1.0
+	if _has_river and _river_width > 0.5:
+		var half_rw: float = _river_width * 0.5
+		river_clear = _smoothstep(half_rw + 5.5, half_rw + 10.5, absf(z - _river_z))
+		if river_clear <= 0.001:
+			return Vector3.ZERO
+
+	var base_mask: float = road_clear * pocket_mask * river_clear
+	var h_delta: float = 0.0
+	var earth_w: float = 0.0
+	var floor_w: float = 0.0
+
+	for seg in _trench_segments:
+		var x_min: float = float(seg["x_min"])
+		var x_max: float = float(seg["x_max"])
+		if x < x_min - 3.0 or x > x_max + 3.0:
+			continue
+		var z_base: float = float(seg["z_base"])
+		if absf(z - z_base) > 12.0:
+			continue
+
+		var x_mask: float = _smoothstep(x_min - 2.6, x_min + 2.4, x) * (1.0 - _smoothstep(x_max - 2.4, x_max + 2.6, x))
+		if x_mask <= 0.001:
+			continue
+
+		var zig_amp: float = float(seg["zig_amp"])
+		var zig_freq: float = float(seg["zig_freq"])
+		var zig_phase: float = float(seg["phase"])
+		var z_center: float = z_base + (sin(x * zig_freq + zig_phase) + 0.24 * sin(x * zig_freq * 3.0 + zig_phase)) * zig_amp
+
+		# Negative dz is enemy side (-Z / north); positive dz is friendly side (+Z / south)
+		var dz: float = z - z_center
+		var cut: float = 1.0 - _smoothstep(1.35, 3.45, absf(dz))
+		var berm_arg: float = (dz + 3.55) / 1.95
+		var berm: float = exp(-(berm_arg * berm_arg))
+		var w: float = base_mask * x_mask
+
+		h_delta += (TRENCH_FLOOR_DEPTH * cut + TRENCH_BERM_HEIGHT * berm) * w
+		earth_w = maxf(earth_w, clampf((cut + berm * 0.85) * w, 0.0, 1.0))
+		floor_w = maxf(floor_w, clampf(cut * w, 0.0, 1.0))
+
+	return Vector3(h_delta, earth_w, floor_w)
+
+
+func _get_raw_terrain_height(x: float, z: float) -> float:
+	var flat_half: float = _road_width * 0.7
+	var trans_span: float = maxf(_road_width * 0.85, 8.0)
+	var road_mask: float = _smoothstep(flat_half, flat_half + trans_span, absf(x))
+	var pocket_mask: float = _get_pocket_mask(x, z)
 
 	var phase: float = float(_chapter_seed % 997) * 0.017
 	var n1: float = sin(x * 0.042 + z * 0.024 + phase) * 0.5 + 0.5
@@ -210,6 +341,11 @@ func _get_raw_terrain_height(x: float, z: float) -> float:
 		var carve_t: float = 1.0 - _smoothstep(maxf(half_rw - 2.2, 1.0), half_rw + 3.2, dz_r)
 		if carve_t > 0.0:
 			h = lerpf(h, RIVER_BED_DEPTH, carve_t)
+
+	# Carve flanking defensive combat trenches + raised enemy-side earth berms
+	if not _trench_segments.is_empty():
+		var trench_info: Vector3 = _evaluate_trench_effect(x, z, pocket_mask)
+		h += trench_info.x
 
 	return h
 
@@ -308,6 +444,18 @@ func _build_terrain() -> void:
 				0.94
 			)
 
+			# Paint dug trench walls & earth berms with exposed Tay Ninh red earth and damp trench floor mud
+			if not _trench_segments.is_empty():
+				var pm_v: float = _get_pocket_mask(vx, vz)
+				var tr_info: Vector3 = _evaluate_trench_effect(vx, vz, pm_v)
+				var tr_earth: float = tr_info.y
+				var tr_floor: float = tr_info.z
+				if tr_earth > 0.01:
+					w_grass *= (1.0 - tr_earth * 0.94)
+					w_road *= (1.0 - tr_earth * 0.85)
+					# Trench berms expose raw red laterite (low R/G/B); dugout floor gathers damp mud
+					w_mud = clampf(maxf(w_mud * (1.0 - tr_earth * 0.45), tr_floor * 0.64), 0.0, 0.92)
+
 			# Never emit pure (1,1,1) which terrain_splat.gdshader treats as uncolored fallback
 			colors[idx] = Color(clampf(w_road, 0.0, 0.95), w_grass, w_mud, 1.0)
 
@@ -376,46 +524,90 @@ func _build_terrain() -> void:
 	_level_root.add_child(terrain_body)
 
 
+func _load_pbr_tex(filename: String) -> Texture2D:
+	if _pbr_tex_cache.has(filename):
+		return _pbr_tex_cache[filename] as Texture2D
+	var full_path: String = PBR_TEX_DIR + filename
+	var tex: Texture2D = null
+	if ResourceLoader.exists(full_path):
+		tex = load(full_path) as Texture2D
+	_pbr_tex_cache[filename] = tex
+	return tex
+
+
 func _create_terrain_material() -> Material:
 	if ResourceLoader.exists(TERRAIN_SHADER_PATH):
 		var sh: Shader = load(TERRAIN_SHADER_PATH) as Shader
 		if sh != null:
 			var sm: ShaderMaterial = ShaderMaterial.new()
 			sm.shader = sh
-			# Crucial: push water_level well underground on dry chapters so flat road stays dry!
+
+			# Bind all 12 real Poly Haven 512px PBR terrain maps
+			var pbr_bindings: Dictionary = {
+				"red_dirt_albedo": "red_dirt_albedo.png",
+				"red_dirt_normal": "red_dirt_normal.png",
+				"red_dirt_rough": "red_dirt_rough.png",
+				"jungle_grass_albedo": "jungle_grass_albedo.png",
+				"jungle_grass_normal": "jungle_grass_normal.png",
+				"jungle_grass_rough": "jungle_grass_rough.png",
+				"mud_road_albedo": "mud_road_albedo.png",
+				"mud_road_normal": "mud_road_normal.png",
+				"mud_road_rough": "mud_road_rough.png",
+				"river_mud_albedo": "river_mud_albedo.png",
+				"river_mud_normal": "river_mud_normal.png",
+				"river_mud_rough": "river_mud_rough.png",
+			}
+			var loaded_count: int = 0
+			for param_name_v in pbr_bindings.keys():
+				var param_name: String = str(param_name_v)
+				var tex: Texture2D = _load_pbr_tex(str(pbr_bindings[param_name]))
+				if tex != null:
+					sm.set_shader_parameter(param_name, tex)
+					loaded_count += 1
+
+			sm.set_shader_parameter("uv_tile_scale", 0.22)
+			sm.set_shader_parameter("normal_strength", 1.05)
+			sm.set_shader_parameter("use_pbr_textures", 1.0 if loaded_count == 12 else 0.0)
+			# Crucial: push water_level well underground on dry chapters so flat road stays dry
 			sm.set_shader_parameter("water_level", RIVER_WATER_Y if _has_river else -10.0)
+
+			# Bright calibrated biome tint multipliers so Poly Haven PBR textures stay rich and natural
 			match _biome:
 				"monsoon_outpost":
-					sm.set_shader_parameter("laterite_color", Color(0.28, 0.14, 0.08))
-					sm.set_shader_parameter("grass_color", Color(0.11, 0.20, 0.08))
-					sm.set_shader_parameter("road_color", Color(0.27, 0.22, 0.16))
-					sm.set_shader_parameter("mud_color", Color(0.12, 0.10, 0.08))
-					sm.set_shader_parameter("wetness_boost", 0.42)
+					sm.set_shader_parameter("laterite_color", Color(0.88, 0.50, 0.32))
+					sm.set_shader_parameter("grass_color", Color(0.46, 0.78, 0.38))
+					sm.set_shader_parameter("road_color", Color(0.74, 0.68, 0.58))
+					sm.set_shader_parameter("mud_color", Color(0.72, 0.68, 0.60))
+					sm.set_shader_parameter("wetness_boost", 0.44)
 				"dipterocarp_jungle":
-					sm.set_shader_parameter("laterite_color", Color(0.35, 0.17, 0.09))
-					sm.set_shader_parameter("grass_color", Color(0.13, 0.25, 0.08))
-					sm.set_shader_parameter("road_color", Color(0.36, 0.28, 0.19))
-					sm.set_shader_parameter("mud_color", Color(0.17, 0.14, 0.10))
+					sm.set_shader_parameter("laterite_color", Color(0.88, 0.56, 0.37))
+					sm.set_shader_parameter("grass_color", Color(0.54, 0.88, 0.44))
+					sm.set_shader_parameter("road_color", Color(0.84, 0.78, 0.66))
+					sm.set_shader_parameter("mud_color", Color(0.82, 0.76, 0.66))
 					sm.set_shader_parameter("wetness_boost", 0.08)
 				"town_pagoda":
-					sm.set_shader_parameter("laterite_color", Color(0.28, 0.22, 0.16))
-					sm.set_shader_parameter("grass_color", Color(0.15, 0.22, 0.10))
-					sm.set_shader_parameter("road_color", Color(0.37, 0.34, 0.30))
-					sm.set_shader_parameter("mud_color", Color(0.18, 0.16, 0.14))
+					sm.set_shader_parameter("laterite_color", Color(0.84, 0.68, 0.52))
+					sm.set_shader_parameter("grass_color", Color(0.54, 0.80, 0.46))
+					sm.set_shader_parameter("road_color", Color(0.74, 0.84, 0.94))
+					sm.set_shader_parameter("mud_color", Color(0.78, 0.76, 0.72))
 					sm.set_shader_parameter("wetness_boost", 0.12)
 				"river_crossing":
-					sm.set_shader_parameter("laterite_color", Color(0.31, 0.16, 0.09))
-					sm.set_shader_parameter("grass_color", Color(0.14, 0.25, 0.09))
-					sm.set_shader_parameter("road_color", Color(0.34, 0.27, 0.19))
-					sm.set_shader_parameter("mud_color", Color(0.14, 0.12, 0.09))
+					sm.set_shader_parameter("laterite_color", Color(0.94, 0.55, 0.35))
+					sm.set_shader_parameter("grass_color", Color(0.54, 0.88, 0.42))
+					sm.set_shader_parameter("road_color", Color(0.84, 0.76, 0.62))
+					sm.set_shader_parameter("mud_color", Color(0.76, 0.72, 0.64))
 					sm.set_shader_parameter("wetness_boost", 0.28)
 				"urban_boulevard":
-					sm.set_shader_parameter("laterite_color", Color(0.36, 0.25, 0.15))
-					sm.set_shader_parameter("grass_color", Color(0.20, 0.25, 0.11))
-					sm.set_shader_parameter("road_color", Color(0.39, 0.37, 0.34))
-					sm.set_shader_parameter("mud_color", Color(0.22, 0.20, 0.17))
+					sm.set_shader_parameter("laterite_color", Color(0.92, 0.70, 0.48))
+					sm.set_shader_parameter("grass_color", Color(0.64, 0.86, 0.46))
+					sm.set_shader_parameter("road_color", Color(0.76, 0.88, 0.98))
+					sm.set_shader_parameter("mud_color", Color(0.84, 0.80, 0.74))
 					sm.set_shader_parameter("wetness_boost", 0.0)
 				_:
+					sm.set_shader_parameter("laterite_color", Color(0.94, 0.56, 0.35))
+					sm.set_shader_parameter("grass_color", Color(0.55, 0.88, 0.44))
+					sm.set_shader_parameter("road_color", Color(0.84, 0.78, 0.66))
+					sm.set_shader_parameter("mud_color", Color(0.80, 0.76, 0.68))
 					sm.set_shader_parameter("wetness_boost", 0.05)
 			return sm
 
@@ -425,7 +617,233 @@ func _create_terrain_material() -> Material:
 	return fallback
 
 
-# --- River Water Shader Plane & Unified ArrayMesh Wooden Pontoon Bridge ---
+# --- Single-Draw-Call 360-Degree Distant Horizon Mountain Ring ---
+
+func _build_horizon_mountains() -> void:
+	const SEG_ANG: int = 160
+	const RING_ROWS: int = 4
+	var cols: int = SEG_ANG + 1
+	var vert_count: int = cols * RING_ROWS
+
+	var base_col: Color = Color(0.14, 0.18, 0.12)
+	var mid_col: Color = Color(0.19, 0.23, 0.18)
+	var crest_col: Color = Color(0.30, 0.32, 0.29)
+	var rock_col: Color = Color(0.24, 0.23, 0.20)
+
+	match _biome:
+		"monsoon_outpost":
+			# Desaturated dark charcoal-slate silhouette harmonizing with stormy monsoon night clouds
+			base_col = Color(0.036, 0.042, 0.052)
+			mid_col = Color(0.048, 0.056, 0.070)
+			crest_col = Color(0.068, 0.078, 0.094)
+			rock_col = Color(0.054, 0.060, 0.072)
+		"dipterocarp_jungle":
+			base_col = Color(0.15, 0.19, 0.13)
+			mid_col = Color(0.22, 0.25, 0.20)
+			crest_col = Color(0.38, 0.39, 0.35)
+			rock_col = Color(0.28, 0.26, 0.22)
+		"town_pagoda":
+			# Moody misty An Giang / That Son karst limestone hills (never pale chalky cones)
+			base_col = Color(0.11, 0.14, 0.10)
+			mid_col = Color(0.16, 0.19, 0.16)
+			crest_col = Color(0.24, 0.27, 0.25)
+			rock_col = Color(0.19, 0.21, 0.19)
+		"river_crossing":
+			# Moody dark earth-umber silhouette harmonizing naturally with crimson sunset clouds
+			base_col = Color(0.095, 0.072, 0.068)
+			mid_col = Color(0.135, 0.095, 0.088)
+			crest_col = Color(0.195, 0.132, 0.118)
+			rock_col = Color(0.150, 0.105, 0.096)
+		"urban_boulevard":
+			# Warm tropical hazy Mekong valley foothills + subtle blue-green haze (calibrated for bright sun)
+			base_col = Color(0.11, 0.15, 0.09)
+			mid_col = Color(0.15, 0.21, 0.17)
+			crest_col = Color(0.19, 0.26, 0.28)
+			rock_col = Color(0.12, 0.15, 0.17)
+
+	var row_radii: PackedFloat32Array = PackedFloat32Array([185.0, 199.0, 214.0, 232.0])
+	var row_h_fracs: PackedFloat32Array = PackedFloat32Array([0.0, 0.34, 0.72, 1.0])
+
+	var verts: PackedVector3Array = PackedVector3Array()
+	var norms: PackedVector3Array = PackedVector3Array()
+	var colors: PackedColorArray = PackedColorArray()
+	verts.resize(vert_count)
+	norms.resize(vert_count)
+	colors.resize(vert_count)
+
+	for ir in range(RING_ROWS):
+		var rad: float = row_radii[ir]
+		var h_frac: float = row_h_fracs[ir]
+		var is_skirt: bool = (ir == 0)
+		for ia in range(cols):
+			var ang: float = (float(ia % SEG_ANG) / float(SEG_ANG)) * TAU
+			var dir_x: float = sin(ang)
+			var dir_z: float = -cos(ang)
+			var ridge_h: float = _sample_horizon_ridge_height(ang)
+
+			# Geological spur ribs & irregular rocky folds so mountains read as real peaks, not cones
+			var spur_rib: float = sin(ang * 11.0 + 0.5) * 4.5 + cos(ang * 19.0 - 1.1) * 2.4
+			var rad_jitter: float = 0.0 if is_skirt else (spur_rib * (0.45 + 0.55 * h_frac))
+			var r_cur: float = rad + rad_jitter
+			var vy: float = -14.0
+			if not is_skirt:
+				var ridge_fold: float = sin(ang * 17.0 + float(ir) * 1.1) * 1.8 + cos(ang * 29.0 - float(ir) * 0.7) * 1.0
+				vy = ridge_h * h_frac + ridge_fold * h_frac - 1.5
+
+			var idx: int = ir * cols + ia
+			verts[idx] = Vector3(dir_x * r_cur, vy, dir_z * r_cur)
+			norms[idx] = Vector3(-dir_x, 0.35, -dir_z).normalized()
+
+			# Subtle ridge/valley AO shading + smooth vertical atmospheric mist gradient
+			var fold_shade: float = clampf(0.88 + 0.16 * sin(ang * 17.0 + 0.9), 0.74, 1.12)
+			var c: Color = base_col
+			if ir == 0:
+				c = base_col * 0.85
+			elif ir == 1:
+				c = base_col.lerp(mid_col, 0.52) * fold_shade
+			elif ir == 2:
+				var rock_mix: float = clampf((ridge_h - 22.0) / 28.0, 0.0, 0.62)
+				c = mid_col.lerp(rock_col, rock_mix) * fold_shade
+			else:
+				var peak_mix: float = clampf((ridge_h - 14.0) / 38.0, 0.30, 0.90)
+				c = mid_col.lerp(crest_col, peak_mix) * lerpf(fold_shade, 1.0, 0.55)
+			if _biome == "urban_boulevard" and ir >= 2:
+				# Subtle dark-slate distant town silhouettes along northern Mekong horizon
+				var d_n_city: float = _angle_dist(ang, 0.0)
+				var town_band: float = (1.0 - _smoothstep(0.38, 0.72, d_n_city)) * clampf((ridge_h - 15.0) / 6.0, 0.0, 1.0)
+				c = c.lerp(rock_col, town_band * 0.65)
+			colors[idx] = c
+
+	var quad_count: int = SEG_ANG * (RING_ROWS - 1)
+	var indices: PackedInt32Array = PackedInt32Array()
+	indices.resize(quad_count * 6)
+	var accum_n: PackedVector3Array = PackedVector3Array()
+	accum_n.resize(vert_count)
+	for vi in range(vert_count):
+		accum_n[vi] = Vector3.ZERO
+
+	var wi: int = 0
+	for ir in range(RING_ROWS - 1):
+		for ia in range(SEG_ANG):
+			var p00: int = ir * cols + ia
+			var p10: int = p00 + 1
+			var p01: int = (ir + 1) * cols + ia
+			var p11: int = p01 + 1
+
+			# Clockwise when viewed from inside the ring looking outward (+Y and inward normal)
+			indices[wi] = p00
+			indices[wi + 1] = p01
+			indices[wi + 2] = p11
+			indices[wi + 3] = p00
+			indices[wi + 4] = p11
+			indices[wi + 5] = p10
+			wi += 6
+
+			var fn1: Vector3 = -((verts[p01] - verts[p00]).cross(verts[p11] - verts[p00]))
+			var fn2: Vector3 = -((verts[p11] - verts[p00]).cross(verts[p10] - verts[p00]))
+			accum_n[p00] += fn1 + fn2
+			accum_n[p01] += fn1
+			accum_n[p11] += fn1 + fn2
+			accum_n[p10] += fn2
+
+	# Weld seam normals cleanly between ia=0 and ia=SEG_ANG
+	for ir in range(RING_ROWS):
+		var i_start: int = ir * cols
+		var i_end: int = i_start + SEG_ANG
+		var avg_n: Vector3 = (accum_n[i_start] + accum_n[i_end]).normalized()
+		if avg_n.length_squared() < 0.01:
+			avg_n = Vector3.UP
+		accum_n[i_start] = avg_n
+		accum_n[i_end] = avg_n
+
+	for vi in range(vert_count):
+		if accum_n[vi].length_squared() > 0.0001:
+			norms[vi] = accum_n[vi].normalized()
+
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
+
+	var mtn_mesh: ArrayMesh = ArrayMesh.new()
+	mtn_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+
+	var mtn_mat: StandardMaterial3D = StandardMaterial3D.new()
+	mtn_mat.vertex_color_use_as_albedo = true
+	mtn_mat.roughness = 0.96
+	mtn_mat.metallic = 0.0
+	mtn_mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	# Use calibrated baked aerial mist vertex colors so mountains harmonize with night & dusk HDRI skies
+	mtn_mat.disable_fog = true
+	mtn_mesh.surface_set_material(0, mtn_mat)
+
+	var mtn_mi: MeshInstance3D = MeshInstance3D.new()
+	mtn_mi.name = "HorizonMountainRing"
+	mtn_mi.mesh = mtn_mesh
+	mtn_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_level_root.add_child(mtn_mi)
+	_estimated_draw_calls += 1
+
+
+func _sample_horizon_ridge_height(ang: float) -> float:
+	# ang = 0 is due North (-Z, straight ahead from player spawn); +ang turns clockwise toward East (+X)
+	var ridged_a: float = 1.0 - absf(sin(ang * 5.0 + 0.6))
+	var ridged_b: float = 1.0 - absf(sin(ang * 11.0 - 1.2))
+	var ridged_c: float = 1.0 - absf(sin(ang * 23.0 + 0.4))
+	var rolling: float = 9.0 + ridged_a * 6.5 + ridged_b * 3.8 + ridged_c * 1.9
+
+	match _biome:
+		"monsoon_outpost", "dipterocarp_jungle", "river_crossing":
+			# Iconic Nui Ba Den towering volcanic massif (+56m) with asymmetric spurs & jagged crest
+			var d_main: float = _angle_dist(ang, 0.30)
+			var peak_shape: float = exp(-pow(d_main / 0.21, 1.75))
+			var crag_boost: float = (ridged_b * 4.5 + ridged_c * 2.8) * peak_shape
+			var nui_ba_den: float = 34.5 * peak_shape + crag_boost
+			var d_sh1: float = _angle_dist(ang, 0.54)
+			var shoulder_e: float = 17.5 * exp(-pow(d_sh1 / 0.24, 1.85))
+			var d_sh2: float = _angle_dist(ang, 0.06)
+			var shoulder_w: float = 12.5 * exp(-pow(d_sh2 / 0.17, 1.9))
+			var d_west: float = _angle_dist(ang, -0.78)
+			var west_ridge: float = 14.5 * exp(-pow(d_west / 0.34, 1.8))
+			return maxf(rolling + nui_ba_den + shoulder_e + shoulder_w + west_ridge, 7.5)
+
+		"town_pagoda":
+			# That Son / Nui Tuong twin karst limestone hills in smoky mist
+			var d_k1: float = _angle_dist(ang, -0.32)
+			var karst_1: float = 32.0 * exp(-pow(d_k1 / 0.19, 1.7))
+			var d_k2: float = _angle_dist(ang, 0.26)
+			var karst_2: float = 26.5 * exp(-pow(d_k2 / 0.18, 1.75))
+			var d_k3: float = _angle_dist(ang, 1.15)
+			var karst_3: float = 17.0 * exp(-pow(d_k3 / 0.24, 1.8))
+			var crag: float = (ridged_b * 4.2 + ridged_c * 2.6) * clampf((karst_1 + karst_2) / 28.0, 0.15, 1.0)
+			return maxf(rolling * 0.78 + karst_1 + karst_2 + karst_3 + crag, 7.0)
+
+		"urban_boulevard":
+			# Gentle 10m-22m rolling Mekong valley hills + subtle dark-slate distant town silhouettes
+			var h_wave1: float = 0.5 + 0.5 * sin(ang * 3.0 + 0.85)
+			var h_wave2: float = 0.5 + 0.5 * cos(ang * 6.0 - 0.55)
+			var h_wave3: float = 0.5 + 0.5 * sin(ang * 11.0 + 1.3)
+			var low_hills: float = 10.0 + h_wave1 * 5.2 + h_wave2 * 2.8 + h_wave3 * 1.4
+			var d_north: float = _angle_dist(ang, 0.0)
+			var city_mask: float = 1.0 - _smoothstep(0.38, 0.75, d_north)
+			var town_block: float = _smoothstep(0.42, 0.68, 0.5 + 0.5 * sin(ang * 22.0 + cos(ang * 9.0))) * 3.2
+			var pagoda_dome: float = 3.6 * exp(-pow(_angle_dist(ang, 0.12) / 0.09, 2.0))
+			return clampf(low_hills + (town_block + pagoda_dome) * city_mask, 10.0, 22.0)
+
+		_:
+			return maxf(rolling, 8.0)
+
+
+func _angle_dist(a: float, b: float) -> float:
+	var diff: float = fmod(a - b + PI, TAU)
+	if diff < 0.0:
+		diff += TAU
+	return absf(diff - PI)
+
+
+# --- River Water Shader Plane & PBR Wooden Pontoon Bridge ---
 
 func _build_river_and_bridge() -> void:
 	var river_group: Node3D = Node3D.new()
@@ -459,7 +877,7 @@ func _build_river_and_bridge() -> void:
 	river_group.add_child(water_mi)
 	_estimated_draw_calls += 1
 
-	# 2. Wooden Pontoon Bridge at x = 0 spanning the river (2 draw calls total via 2-surface ArrayMesh!)
+	# 2. Wooden Pontoon Bridge at x = 0 spanning the river (2 draw calls via 2-surface ArrayMesh)
 	_ensure_bridge_materials()
 	var deck_w: float = BRIDGE_HALF_WIDTH * 2.0
 	var deck_len: float = _river_width + BRIDGE_OVERLAP * 2.0
@@ -487,9 +905,7 @@ func _build_river_and_bridge() -> void:
 	# Smooth sloped north (-Z) and south (+Z) wooden approach ramps
 	var ramp_mid_y: float = BRIDGE_DECK_Y - ramp_drop * 0.5 - 0.10
 	var ramp_mid_z: float = deck_half_z + BRIDGE_RAMP_LEN * 0.5
-	# South ramp (+Z descends as Z increases -> positive X rotation tilts +Z downward!)
 	_append_box_to_st(st_planks, Vector3(deck_w, 0.20, ramp_hyp), Vector3(0.0, ramp_mid_y, ramp_mid_z), ramp_pitch)
-	# North ramp (-Z descends as Z decreases -> negative X rotation tilts -Z downward!)
 	_append_box_to_st(st_planks, Vector3(deck_w, 0.20, ramp_hyp), Vector3(0.0, ramp_mid_y, -ramp_mid_z), -ramp_pitch)
 
 	# Side horizontal wooden guardrails (2 rails per side, chest-low tactical cover)
@@ -498,7 +914,6 @@ func _build_river_and_bridge() -> void:
 		var sx: float = rail_x * float(side_s)
 		_append_box_to_st(st_planks, Vector3(0.14, 0.12, deck_len + 0.4), Vector3(sx, BRIDGE_DECK_Y + 0.42, 0.0), 0.0)
 		_append_box_to_st(st_planks, Vector3(0.16, 0.14, deck_len + 0.4), Vector3(sx, BRIDGE_DECK_Y + 0.82, 0.0), 0.0)
-		# Low side curb timber along road edge
 		_append_box_to_st(st_logs, Vector3(0.24, 0.18, deck_len + BRIDGE_RAMP_LEN * 1.4), Vector3((BRIDGE_HALF_WIDTH - 0.14) * float(side_s), BRIDGE_DECK_Y + 0.06, 0.0), 0.0)
 
 	# Dark wet timber longitudinal stringers underneath deck
@@ -519,6 +934,10 @@ func _build_river_and_bridge() -> void:
 		var post_z: float = lerpf(-deck_half_z, deck_half_z, pfrac)
 		for side_p in [-1.0, 1.0]:
 			_append_box_to_st(st_logs, Vector3(0.20, 1.25, 0.20), Vector3(rail_x * float(side_p), BRIDGE_DECK_Y + 0.36, post_z), 0.0)
+
+	# Generate tangents so PBR normal maps render cleanly on bridge planks & logs
+	st_planks.generate_tangents()
+	st_logs.generate_tangents()
 
 	var bridge_mesh: ArrayMesh = ArrayMesh.new()
 	st_planks.commit(bridge_mesh)
@@ -542,7 +961,6 @@ func _build_river_and_bridge() -> void:
 	bridge_body.collision_mask = 0
 	bridge_body.set_meta("surface_material", GameConstants.SurfaceMaterial.WOOD)
 
-	# Deck collider (top surface flush at y = BRIDGE_DECK_Y)
 	var deck_col: CollisionShape3D = CollisionShape3D.new()
 	var deck_box: BoxShape3D = BoxShape3D.new()
 	deck_box.size = Vector3(deck_w, 0.32, deck_len)
@@ -550,7 +968,6 @@ func _build_river_and_bridge() -> void:
 	deck_col.position = Vector3(0.0, BRIDGE_DECK_Y - 0.16, 0.0)
 	bridge_body.add_child(deck_col)
 
-	# South ramp collider (+Z)
 	var s_ramp_col: CollisionShape3D = CollisionShape3D.new()
 	var s_ramp_box: BoxShape3D = BoxShape3D.new()
 	s_ramp_box.size = Vector3(deck_w, 0.28, ramp_hyp + 0.2)
@@ -559,7 +976,6 @@ func _build_river_and_bridge() -> void:
 	s_ramp_col.rotation = Vector3(ramp_pitch, 0.0, 0.0)
 	bridge_body.add_child(s_ramp_col)
 
-	# North ramp collider (-Z)
 	var n_ramp_col: CollisionShape3D = CollisionShape3D.new()
 	var n_ramp_box: BoxShape3D = BoxShape3D.new()
 	n_ramp_box.size = Vector3(deck_w, 0.28, ramp_hyp + 0.2)
@@ -583,14 +999,43 @@ func _build_river_and_bridge() -> void:
 func _ensure_bridge_materials() -> void:
 	if _shared_bridge_plank_mat == null:
 		_shared_bridge_plank_mat = StandardMaterial3D.new()
-		_shared_bridge_plank_mat.albedo_color = Color(0.38, 0.27, 0.16)
-		_shared_bridge_plank_mat.roughness = 0.88
 		_shared_bridge_plank_mat.metallic = 0.0
+		_shared_bridge_plank_mat.roughness = 0.90
+		_shared_bridge_plank_mat.uv1_scale = Vector3(2.0, 2.0, 2.0)
+		var plank_alb: Texture2D = _load_pbr_tex("wood_planks_albedo.png")
+		var plank_nrm: Texture2D = _load_pbr_tex("wood_planks_normal.png")
+		var plank_rgh: Texture2D = _load_pbr_tex("wood_planks_rough.png")
+		if plank_alb != null:
+			_shared_bridge_plank_mat.albedo_texture = plank_alb
+			_shared_bridge_plank_mat.albedo_color = Color(0.90, 0.84, 0.76)
+		else:
+			_shared_bridge_plank_mat.albedo_color = Color(0.38, 0.27, 0.16)
+		if plank_nrm != null:
+			_shared_bridge_plank_mat.normal_enabled = true
+			_shared_bridge_plank_mat.normal_texture = plank_nrm
+			_shared_bridge_plank_mat.normal_scale = 1.05
+		if plank_rgh != null:
+			_shared_bridge_plank_mat.roughness_texture = plank_rgh
+
 	if _shared_bridge_log_mat == null:
 		_shared_bridge_log_mat = StandardMaterial3D.new()
-		_shared_bridge_log_mat.albedo_color = Color(0.20, 0.14, 0.09)
-		_shared_bridge_log_mat.roughness = 0.78
 		_shared_bridge_log_mat.metallic = 0.0
+		_shared_bridge_log_mat.roughness = 0.82
+		_shared_bridge_log_mat.uv1_scale = Vector3(1.5, 1.5, 1.5)
+		var log_alb: Texture2D = _load_pbr_tex("tree_bark_albedo.png")
+		var log_nrm: Texture2D = _load_pbr_tex("tree_bark_normal.png")
+		var log_rgh: Texture2D = _load_pbr_tex("tree_bark_rough.png")
+		if log_alb != null:
+			_shared_bridge_log_mat.albedo_texture = log_alb
+			_shared_bridge_log_mat.albedo_color = Color(0.64, 0.58, 0.50)
+		else:
+			_shared_bridge_log_mat.albedo_color = Color(0.20, 0.14, 0.09)
+		if log_nrm != null:
+			_shared_bridge_log_mat.normal_enabled = true
+			_shared_bridge_log_mat.normal_texture = log_nrm
+			_shared_bridge_log_mat.normal_scale = 1.15
+		if log_rgh != null:
+			_shared_bridge_log_mat.roughness_texture = log_rgh
 
 
 func _append_box_to_st(st: SurfaceTool, size: Vector3, center: Vector3, rot_x: float) -> void:
@@ -601,17 +1046,11 @@ func _append_box_to_st(st: SurfaceTool, size: Vector3, center: Vector3, rot_x: f
 
 	# 6 faces with outward normals and clockwise winding when viewed from outside
 	var face_defs: Array = [
-		# Top (+Y)
 		[Vector3.UP, Vector3(-hx, hy, -hz), Vector3(hx, hy, -hz), Vector3(hx, hy, hz), Vector3(-hx, hy, hz)],
-		# Bottom (-Y)
 		[Vector3.DOWN, Vector3(-hx, -hy, hz), Vector3(hx, -hy, hz), Vector3(hx, -hy, -hz), Vector3(-hx, -hy, -hz)],
-		# Front (+Z)
 		[Vector3.BACK, Vector3(-hx, hy, hz), Vector3(hx, hy, hz), Vector3(hx, -hy, hz), Vector3(-hx, -hy, hz)],
-		# Back (-Z)
 		[Vector3.FORWARD, Vector3(hx, hy, -hz), Vector3(-hx, hy, -hz), Vector3(-hx, -hy, -hz), Vector3(hx, -hy, -hz)],
-		# Right (+X)
 		[Vector3.RIGHT, Vector3(hx, hy, hz), Vector3(hx, hy, -hz), Vector3(hx, -hy, -hz), Vector3(hx, -hy, hz)],
-		# Left (-X)
 		[Vector3.LEFT, Vector3(-hx, hy, -hz), Vector3(-hx, hy, hz), Vector3(-hx, -hy, hz), Vector3(-hx, -hy, -hz)],
 	]
 
@@ -708,7 +1147,7 @@ func _build_static_props(chapter_data: Dictionary) -> void:
 	if not (props_raw is Array):
 		return
 
-	var grouped_transforms: Dictionary = {} # model_path -> Array[Transform3D]
+	var grouped_transforms: Dictionary = {}
 	var idx: int = 0
 	for item in (props_raw as Array):
 		if not (item is Dictionary):
@@ -728,7 +1167,6 @@ func _build_static_props(chapter_data: Dictionary) -> void:
 			grouped_transforms[model_path] = []
 		(grouped_transforms[model_path] as Array).append(xform)
 
-		# Individual StaticBody3D collider on LAYER_WORLD_STATIC
 		var body: StaticBody3D = StaticBody3D.new()
 		body.name = "StaticCol_%d" % idx
 		body.transform = xform
@@ -762,7 +1200,7 @@ func _build_static_props(chapter_data: Dictionary) -> void:
 		container.add_child(body)
 		idx += 1
 
-	# Emit 1 MultiMeshInstance3D per unique static GLB model (drastically cuts draw calls!)
+	# Emit 1 MultiMeshInstance3D per unique static GLB model
 	for model_path_v in grouped_transforms.keys():
 		var mpath: String = str(model_path_v)
 		var xforms: Array = grouped_transforms[mpath] as Array
@@ -810,7 +1248,7 @@ func _surface_for_model_path(model_path: String) -> int:
 	return GameConstants.SurfaceMaterial.DIRT
 
 
-# --- Resupply Ammo Crates with Warm-Gold Beacon Strips ---
+# --- Shadow-Free Resupply Ammo Crates with Warm-Gold Beacon Strips ---
 
 func _build_ammo_crates(chapter_data: Dictionary) -> void:
 	var container: Node3D = Node3D.new()
@@ -862,6 +1300,7 @@ func _build_ammo_crates(chapter_data: Dictionary) -> void:
 			var vis: Node3D = crate_ps.instantiate() as Node3D
 			if vis != null:
 				vis.name = "CrateVisual"
+				_disable_shadows_recursive(vis)
 				crate_body.add_child(vis)
 				_estimated_draw_calls += 3
 		else:
@@ -870,10 +1309,10 @@ func _build_ammo_crates(chapter_data: Dictionary) -> void:
 			fb_box.size = Vector3(0.92, 0.46, 0.54)
 			fb_mi.mesh = fb_box
 			fb_mi.position = Vector3(0.0, 0.23, 0.0)
+			fb_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			crate_body.add_child(fb_mi)
 			_estimated_draw_calls += 1
 
-		# Subtle glowing warm-gold beacon strip atop crate so player spots ammo resupply immediately
 		var beacon_mi: MeshInstance3D = MeshInstance3D.new()
 		beacon_mi.name = "BeaconStrip"
 		beacon_mi.mesh = beacon_box
@@ -888,9 +1327,16 @@ func _build_ammo_crates(chapter_data: Dictionary) -> void:
 		idx += 1
 
 
-# --- MultiMeshInstance3D Tropical Indochina Foliage ---
+func _disable_shadows_recursive(node: Node) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for child in node.get_children():
+		_disable_shadows_recursive(child)
 
-func _build_foliage(chapter_data: Dictionary, foliage_cfg: Dictionary) -> void:
+
+# --- MultiMeshInstance3D Alpha-Cutout Tropical Foliage & Dense Undergrowth ---
+
+func _build_foliage(foliage_cfg: Dictionary, exclusions: Array[Vector3]) -> void:
 	var container: Node3D = Node3D.new()
 	container.name = "FoliageMultiMeshes"
 	_level_root.add_child(container)
@@ -900,7 +1346,6 @@ func _build_foliage(chapter_data: Dictionary, foliage_cfg: Dictionary) -> void:
 	var bamboo_count: int = maxi(int(foliage_cfg.get("bamboo_count", 28)), 0)
 	var clearing_x: float = maxf(float(foliage_cfg.get("clearing_radius_x", _road_width * 0.85)), _road_width * 0.65)
 
-	var exclusions: Array[Vector3] = _collect_foliage_exclusions(chapter_data)
 	var placed_xz: Array[Vector2] = []
 
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -942,7 +1387,6 @@ func _build_foliage(chapter_data: Dictionary, foliage_cfg: Dictionary) -> void:
 		while xforms.size() < target_n and attempts < max_attempts:
 			attempts += 1
 			var side: float = -1.0 if rng.randf() < 0.5 else 1.0
-			# Frame the combat corridor richly (~70% in near-mid visual zone, ~30% in deep outer jungle)
 			var band_max: float = minf(min_x + 42.0, max_x)
 			var abs_x: float = rng.randf_range(min_x, band_max) if rng.randf() < 0.72 else rng.randf_range(band_max, max_x)
 			var tx: float = side * abs_x
@@ -951,23 +1395,23 @@ func _build_foliage(chapter_data: Dictionary, foliage_cfg: Dictionary) -> void:
 			if _has_river and absf(tz - _river_z) < (_river_width * 0.5 + 3.4):
 				continue
 
-			var blocked: bool = false
-			for ex in exclusions:
-				var edx: float = tx - ex.x
-				var edz: float = tz - ex.y
-				if edx * edx + edz * edz < ex.z * ex.z:
-					blocked = true
-					break
-			if blocked:
+			# Keep tall trees out of dug combat trench floors
+			if not _trench_segments.is_empty():
+				var tr_chk: Vector3 = _evaluate_trench_effect(tx, tz, 1.0)
+				if tr_chk.z > 0.25:
+					continue
+
+			if _is_inside_exclusions(tx, tz, exclusions, 1.0):
 				continue
 
+			var too_close: bool = false
 			for pt in placed_xz:
 				var pdx: float = tx - pt.x
 				var pdz: float = tz - pt.y
 				if pdx * pdx + pdz * pdz < min_space_sq:
-					blocked = true
+					too_close = true
 					break
-			if blocked:
+			if too_close:
 				continue
 
 			var ty: float = _get_raw_terrain_height(tx, tz) - 0.16
@@ -997,6 +1441,354 @@ func _build_foliage(chapter_data: Dictionary, foliage_cfg: Dictionary) -> void:
 		)
 		container.add_child(mmi)
 		_estimated_draw_calls += maxi(mesh_res.get_surface_count(), 1)
+
+	# Dense alpha-cutout fern & elephant grass undergrowth (260 jungle/combat, 130 urban -> 1 draw call)
+	_build_fern_grass_undergrowth(container, rng, exclusions, placed_xz, clearing_x)
+
+
+func _build_fern_grass_undergrowth(
+	container: Node3D,
+	rng: RandomNumberGenerator,
+	exclusions: Array[Vector3],
+	tree_positions: Array[Vector2],
+	clearing_x: float
+) -> void:
+	var extracted: Dictionary = _extract_mesh_and_local_xform(FERN_GRASS_GLB)
+	var fern_mesh: Mesh = extracted.get("mesh", null) as Mesh
+	var local_xf: Transform3D = extracted.get("local_xform", Transform3D.IDENTITY) as Transform3D
+	if fern_mesh == null:
+		return
+
+	var target_count: int = 260
+	match _biome:
+		"monsoon_outpost", "dipterocarp_jungle", "river_crossing":
+			target_count = 260
+		"town_pagoda", "urban_boulevard":
+			target_count = 130
+
+	var half_w: float = _terrain_size.x * 0.5
+	var half_d: float = _terrain_size.y * 0.5
+	# Tighter lush band near road shoulders, sandbag flanks & trench berms
+	var shoulder_min: float = maxf(_road_width * 0.46, clearing_x - 3.0)
+	var shoulder_mid: float = minf(shoulder_min + 7.5, half_w - 10.0)
+	var flank_max: float = minf(clearing_x + 24.0, half_w - 8.0)
+	var min_z: float = -half_d + 16.0
+	var max_z: float = half_d - 16.0
+
+	var xforms: Array[Transform3D] = []
+	var attempts: int = 0
+	var max_attempts: int = target_count * 16
+
+	while xforms.size() < target_count and attempts < max_attempts:
+		attempts += 1
+		var fx: float = 0.0
+		var fz: float = 0.0
+		var roll: float = rng.randf()
+
+		if roll < 0.44:
+			# Richly overgrown road shoulders & sandbag flanks framing the combat corridor
+			var side: float = -1.0 if rng.randf() < 0.5 else 1.0
+			fx = side * rng.randf_range(shoulder_min, shoulder_mid)
+			fz = rng.randf_range(-62.0, 52.0)
+		elif roll < 0.66 and not tree_positions.is_empty():
+			# Clustered organically around placed tree bases
+			var base_pt: Vector2 = tree_positions[rng.randi() % tree_positions.size()]
+			var ang: float = rng.randf_range(0.0, TAU)
+			var dist: float = rng.randf_range(1.1, 3.8)
+			fx = base_pt.x + cos(ang) * dist
+			fz = base_pt.y + sin(ang) * dist
+		elif roll < 0.82 and not _trench_segments.is_empty():
+			# Hugging dug trench earth berm lips for tactical camouflage
+			var seg: Dictionary = _trench_segments[rng.randi() % _trench_segments.size()]
+			var tx: float = rng.randf_range(float(seg["x_min"]) + 1.0, float(seg["x_max"]) - 1.0)
+			var z_c: float = float(seg["z_base"]) + sin(tx * float(seg["zig_freq"]) + float(seg["phase"])) * float(seg["zig_amp"])
+			var lip_off: float = -rng.randf_range(2.4, 4.4) if rng.randf() < 0.68 else rng.randf_range(2.2, 3.8)
+			fx = tx
+			fz = z_c + lip_off
+		else:
+			# Lush cover flanks within clearing_x - 3.0 .. clearing_x + 24.0
+			var side_f: float = -1.0 if rng.randf() < 0.5 else 1.0
+			fx = side_f * rng.randf_range(shoulder_min, flank_max)
+			fz = rng.randf_range(min_z, max_z)
+
+		# Keep clear of road centerline, map bounds, and submerged river bed
+		if absf(fx) < _road_width * 0.45 or absf(fx) > half_w - 6.0 or fz < min_z or fz > max_z:
+			continue
+		if _has_river and absf(fz - _river_z) < (_river_width * 0.5 + 1.4):
+			continue
+		if _is_inside_exclusions(fx, fz, exclusions, 0.48):
+			continue
+
+		var fy: float = _get_raw_terrain_height(fx, fz) - 0.08
+		var nrm: Vector3 = _get_raw_terrain_normal(fx, fz).lerp(Vector3.UP, 0.55).normalized()
+		var yaw: float = rng.randf_range(0.0, TAU)
+		var sc_xz: float = rng.randf_range(0.95, 1.65)
+		var sc_y: float = rng.randf_range(0.88, 1.52)
+		var basis: Basis = _basis_aligned_to_normal(nrm, yaw).scaled(Vector3(sc_xz, sc_y, sc_xz))
+		xforms.append(Transform3D(basis, Vector3(fx, fy, fz)) * local_xf)
+
+	if xforms.is_empty():
+		return
+
+	var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+	mmi.name = "FernGrassUndergrowth"
+	var mm: MultiMesh = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = fern_mesh
+	mm.instance_count = xforms.size()
+	for i in range(xforms.size()):
+		mm.set_instance_transform(i, xforms[i])
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	container.add_child(mmi)
+	_estimated_draw_calls += maxi(fern_mesh.get_surface_count(), 1)
+
+
+# --- MultiMesh Tactical Battlefield Clutter (Boulders, Barbed Wire, Artillery Craters) ---
+
+func _build_battlefield_clutter(exclusions: Array[Vector3]) -> void:
+	var container: Node3D = Node3D.new()
+	container.name = "BattlefieldClutterMultiMeshes"
+	_level_root.add_child(container)
+
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = _chapter_seed + 4129
+
+	var is_urban: bool = (_biome == "town_pagoda" or _biome == "urban_boulevard")
+	var boulder_count: int = 14 if _biome == "urban_boulevard" else (16 if _biome == "town_pagoda" else (20 if _biome == "dipterocarp_jungle" else 18))
+	var wire_count: int = 8 if _biome == "urban_boulevard" else (10 if (_biome == "dipterocarp_jungle" or _biome == "town_pagoda") else 12)
+	var crater_count: int = 8 if _biome == "urban_boulevard" else (10 if _biome == "dipterocarp_jungle" else 12)
+
+	var half_w: float = _terrain_size.x * 0.5
+	var road_safe_x: float = _road_width * 0.58 + 1.4
+
+	# 1. Poly Haven Photogrammetry Cliff Boulders (14-20 instances, 1 draw call, cast_shadow = OFF)
+	var b_ext: Dictionary = _extract_mesh_and_local_xform(BOULDER_CLIFF_GLB)
+	var b_mesh: Mesh = b_ext.get("mesh", null) as Mesh
+	var b_local: Transform3D = b_ext.get("local_xform", Transform3D.IDENTITY) as Transform3D
+	if b_mesh != null:
+		var b_xforms: Array[Transform3D] = []
+		var b_placed: Array[Vector2] = []
+		var attempts: int = 0
+		while b_xforms.size() < boulder_count and attempts < boulder_count * 22:
+			attempts += 1
+			var side: float = -1.0 if rng.randf() < 0.5 else 1.0
+			var bx: float = side * rng.randf_range(road_safe_x, minf(road_safe_x + 34.0, half_w - 8.0))
+			var bz: float = rng.randf_range(-68.0, 50.0)
+			if _has_river and absf(bz - _river_z) < (_river_width * 0.5 + 1.6):
+				continue
+			if _is_inside_exclusions(bx, bz, exclusions, 0.85):
+				continue
+			if _is_too_close_2d(bx, bz, b_placed, 4.2):
+				continue
+
+			var sc: float = rng.randf_range(0.6, 1.5)
+			var by: float = _get_raw_terrain_height(bx, bz) - 0.25
+			var nrm: Vector3 = _get_raw_terrain_normal(bx, bz).lerp(Vector3.UP, 0.5).normalized()
+			var yaw: float = rng.randf_range(0.0, TAU)
+			var tilt_x: float = rng.randf_range(-0.14, 0.14)
+			var tilt_z: float = rng.randf_range(-0.14, 0.14)
+			var basis: Basis = (_basis_aligned_to_normal(nrm, yaw) * Basis(Vector3.RIGHT, tilt_x) * Basis(Vector3.FORWARD, tilt_z)).scaled(Vector3(sc, sc * rng.randf_range(0.85, 1.15), sc))
+			b_xforms.append(Transform3D(basis, Vector3(bx, by, bz)) * b_local)
+			b_placed.append(Vector2(bx, bz))
+
+		if not b_xforms.is_empty():
+			_emit_clutter_multimesh(container, "CliffBoulders", b_mesh, b_xforms)
+
+	# 2. Defensive Barbed Wire Concertina Obstacles (8-12 instances, 2 draw calls, cast_shadow = OFF)
+	var w_ext: Dictionary = _extract_mesh_and_local_xform(BARBED_WIRE_GLB)
+	var w_mesh: Mesh = w_ext.get("mesh", null) as Mesh
+	var w_local: Transform3D = w_ext.get("local_xform", Transform3D.IDENTITY) as Transform3D
+	if w_mesh != null:
+		var w_xforms: Array[Transform3D] = []
+		var w_placed: Array[Vector2] = []
+		var attempts_w: int = 0
+		while w_xforms.size() < wire_count and attempts_w < wire_count * 26:
+			attempts_w += 1
+			var side_w: float = -1.0 if rng.randf() < 0.5 else 1.0
+			var wx: float = side_w * rng.randf_range(road_safe_x + 0.8, minf(road_safe_x + (16.0 if is_urban else 22.0), half_w - 10.0))
+			var wz: float = rng.randf_range(-56.0, 38.0)
+			if _has_river and absf(wz - _river_z) < (_river_width * 0.5 + 4.0):
+				continue
+			if _get_pocket_mask(wx, wz) < 0.85:
+				continue
+			if _is_inside_exclusions(wx, wz, exclusions, 0.92):
+				continue
+			if _is_too_close_2d(wx, wz, w_placed, 5.0):
+				continue
+
+			var wy: float = _get_raw_terrain_height(wx, wz) - 0.05
+			var wnrm: Vector3 = _get_raw_terrain_normal(wx, wz)
+			# Orient concertina obstacles roughly perpendicular to player advance with natural defensive angle
+			var wyaw: float = deg_to_rad(rng.randf_range(-28.0, 28.0) + (12.0 if side_w < 0.0 else -12.0))
+			var wsc: float = rng.randf_range(0.92, 1.12)
+			var wbasis: Basis = _basis_aligned_to_normal(wnrm, wyaw).scaled(Vector3(wsc, wsc, wsc))
+			w_xforms.append(Transform3D(wbasis, Vector3(wx, wy, wz)) * w_local)
+			w_placed.append(Vector2(wx, wz))
+
+		if not w_xforms.is_empty():
+			_emit_clutter_multimesh(container, "BarbedWireObstacles", w_mesh, w_xforms)
+
+	# 3. Sculpted Artillery Shell Craters (8-12 instances, sunk -0.04m flush, 2 draw calls, cast_shadow = OFF)
+	var c_ext: Dictionary = _extract_mesh_and_local_xform(ARTILLERY_CRATER_GLB)
+	var c_mesh: Mesh = c_ext.get("mesh", null) as Mesh
+	var c_local: Transform3D = c_ext.get("local_xform", Transform3D.IDENTITY) as Transform3D
+	if c_mesh != null:
+		var c_xforms: Array[Transform3D] = []
+		var c_placed: Array[Vector2] = []
+		var attempts_c: int = 0
+		while c_xforms.size() < crater_count and attempts_c < crater_count * 26:
+			attempts_c += 1
+			var side_c: float = -1.0 if rng.randf() < 0.5 else 1.0
+			var cx: float = side_c * rng.randf_range(road_safe_x + 1.8, minf(road_safe_x + 28.0, half_w - 11.0))
+			var cz: float = rng.randf_range(-58.0, 36.0)
+			if _has_river and absf(cz - _river_z) < (_river_width * 0.5 + 4.5):
+				continue
+			if _get_pocket_mask(cx, cz) < 0.85:
+				continue
+			if _is_inside_exclusions(cx, cz, exclusions, 0.95):
+				continue
+			if _is_too_close_2d(cx, cz, c_placed, 11.5):
+				continue
+
+			var cy: float = _get_raw_terrain_height(cx, cz) - 0.04
+			var cnrm: Vector3 = _get_raw_terrain_normal(cx, cz)
+			var cyaw: float = rng.randf_range(0.0, TAU)
+			var csc_xz: float = rng.randf_range(0.78, 1.18)
+			var csc_y: float = rng.randf_range(0.85, 1.08)
+			var cbasis: Basis = _basis_aligned_to_normal(cnrm, cyaw).scaled(Vector3(csc_xz, csc_y, csc_xz))
+			c_xforms.append(Transform3D(cbasis, Vector3(cx, cy, cz)) * c_local)
+			c_placed.append(Vector2(cx, cz))
+
+		if not c_xforms.is_empty():
+			_emit_clutter_multimesh(container, "ArtilleryCraters", c_mesh, c_xforms)
+
+
+func _emit_clutter_multimesh(container: Node3D, node_name: String, mesh_res: Mesh, xforms: Array[Transform3D]) -> void:
+	var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+	mmi.name = node_name
+	var mm: MultiMesh = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh_res
+	mm.instance_count = xforms.size()
+	for i in range(xforms.size()):
+		mm.set_instance_transform(i, xforms[i])
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	container.add_child(mmi)
+	_estimated_draw_calls += maxi(mesh_res.get_surface_count(), 1)
+
+
+# --- Single-Draw-Call Atmospheric Weather GPUParticles3D ---
+
+func _build_weather_atmosphere() -> void:
+	var particles: GPUParticles3D = GPUParticles3D.new()
+	particles.name = "WeatherAtmosphereParticles"
+	particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	particles.fixed_fps = 30
+	particles.visibility_aabb = AABB(Vector3(-60.0, -24.0, -85.0), Vector3(120.0, 52.0, 170.0))
+
+	var proc_mat: ParticleProcessMaterial = ParticleProcessMaterial.new()
+	proc_mat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+
+	var quad: QuadMesh = QuadMesh.new()
+	var draw_mat: StandardMaterial3D = StandardMaterial3D.new()
+	draw_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	draw_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	draw_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	draw_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	if _biome == "monsoon_outpost":
+		# Ch01: Slanted tropical monsoon rain over combat zone (box 48 x 16 x 65)
+		particles.position = Vector3(0.0, 11.5, 10.0)
+		particles.amount = 180
+		particles.lifetime = 0.9
+		particles.preprocess = 0.9
+		particles.transform_align = GPUParticles3D.TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY
+
+		proc_mat.emission_box_extents = Vector3(24.0, 8.0, 32.5)
+		proc_mat.direction = Vector3(0.28, -1.0, -0.18).normalized()
+		proc_mat.spread = 4.0
+		proc_mat.initial_velocity_min = 18.0
+		proc_mat.initial_velocity_max = 24.0
+		proc_mat.gravity = Vector3(2.2, -16.0, -1.4)
+		proc_mat.scale_min = 0.85
+		proc_mat.scale_max = 1.25
+
+		quad.size = Vector2(0.022, 0.86)
+		draw_mat.albedo_color = Color(0.68, 0.78, 0.92, 0.30)
+	elif _biome == "town_pagoda" or _biome == "river_crossing":
+		# Ch03 / Ch04: Rising smoky ash embers drifting in battle smoke
+		particles.position = Vector3(0.0, 3.2, 8.0)
+		particles.amount = 90
+		particles.lifetime = 4.2
+		particles.preprocess = 2.5
+
+		proc_mat.emission_box_extents = Vector3(24.0, 4.0, 34.0)
+		proc_mat.direction = Vector3(0.24, 1.0, -0.16).normalized()
+		proc_mat.spread = 28.0
+		proc_mat.initial_velocity_min = 0.65
+		proc_mat.initial_velocity_max = 1.65
+		proc_mat.gravity = Vector3(0.35, 0.28, -0.22)
+		proc_mat.scale_min = 0.65
+		proc_mat.scale_max = 1.35
+
+		quad.size = Vector2(0.11, 0.11)
+		draw_mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		draw_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		draw_mat.albedo_texture = _ensure_soft_particle_tex()
+		if _biome == "river_crossing":
+			draw_mat.albedo_color = Color(1.35, 0.56, 0.20, 0.74)
+		else:
+			draw_mat.albedo_color = Color(0.96, 0.64, 0.36, 0.58)
+	else:
+		# Ch02 / Ch05: Floating sunlit tropical dust motes
+		particles.position = Vector3(0.0, 4.5, 10.0)
+		particles.amount = 90
+		particles.lifetime = 5.4
+		particles.preprocess = 3.0
+
+		proc_mat.emission_box_extents = Vector3(22.0, 5.0, 32.0)
+		proc_mat.direction = Vector3(0.35, 0.12, -0.20).normalized()
+		proc_mat.spread = 42.0
+		proc_mat.initial_velocity_min = 0.25
+		proc_mat.initial_velocity_max = 0.75
+		proc_mat.gravity = Vector3(0.16, 0.03, -0.10)
+		proc_mat.scale_min = 0.70
+		proc_mat.scale_max = 1.35
+
+		quad.size = Vector2(0.085, 0.085)
+		draw_mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		draw_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		draw_mat.albedo_texture = _ensure_soft_particle_tex()
+		if _biome == "dipterocarp_jungle":
+			draw_mat.albedo_color = Color(1.0, 0.88, 0.62, 0.48)
+		else:
+			draw_mat.albedo_color = Color(0.98, 0.94, 0.84, 0.36)
+
+	quad.material = draw_mat
+	particles.process_material = proc_mat
+	particles.draw_pass_1 = quad
+	particles.emitting = true
+
+	_level_root.add_child(particles)
+	_estimated_draw_calls += 1
+
+
+func _ensure_soft_particle_tex() -> GradientTexture2D:
+	if _soft_particle_tex != null:
+		return _soft_particle_tex
+	var grad: Gradient = Gradient.new()
+	grad.colors = PackedColorArray([Color(1.0, 1.0, 1.0, 1.0), Color(1.0, 1.0, 1.0, 0.0)])
+	grad.offsets = PackedFloat32Array([0.0, 1.0])
+	_soft_particle_tex = GradientTexture2D.new()
+	_soft_particle_tex.gradient = grad
+	_soft_particle_tex.width = 32
+	_soft_particle_tex.height = 32
+	_soft_particle_tex.fill = GradientTexture2D.FILL_RADIAL
+	_soft_particle_tex.fill_from = Vector2(0.5, 0.5)
+	_soft_particle_tex.fill_to = Vector2(0.5, 0.0)
+	return _soft_particle_tex
 
 
 func _collect_foliage_exclusions(chapter_data: Dictionary) -> Array[Vector3]:
@@ -1061,6 +1853,40 @@ func _collect_foliage_exclusions(chapter_data: Dictionary) -> Array[Vector3]:
 	return out
 
 
+func _is_inside_exclusions(x: float, z: float, exclusions: Array[Vector3], radius_scale: float) -> bool:
+	for ex in exclusions:
+		var edx: float = x - ex.x
+		var edz: float = z - ex.y
+		var rad: float = ex.z * radius_scale
+		if edx * edx + edz * edz < rad * rad:
+			return true
+	return false
+
+
+func _is_too_close_2d(x: float, z: float, placed: Array[Vector2], min_dist: float) -> bool:
+	var min_sq: float = min_dist * min_dist
+	for pt in placed:
+		var dx: float = x - pt.x
+		var dz: float = z - pt.y
+		if dx * dx + dz * dz < min_sq:
+			return true
+	return false
+
+
+func _basis_aligned_to_normal(up_nrm: Vector3, yaw_rad: float) -> Basis:
+	var up: Vector3 = up_nrm.normalized()
+	if up.length_squared() < 0.01:
+		up = Vector3.UP
+	var fwd: Vector3 = Vector3(-sin(yaw_rad), 0.0, -cos(yaw_rad))
+	var right: Vector3 = up.cross(fwd)
+	if right.length_squared() < 0.0001:
+		right = Vector3.RIGHT
+	else:
+		right = right.normalized()
+	var ortho_fwd: Vector3 = right.cross(up).normalized()
+	return Basis(right, up, -ortho_fwd).orthonormalized()
+
+
 # --- Invisible Perimeter Boundary Walls ---
 
 func _build_boundary_walls() -> void:
@@ -1094,7 +1920,28 @@ func _build_boundary_walls() -> void:
 	_level_root.add_child(wall_body)
 
 
-# --- GLB Mesh Extraction & Helpers ---
+# --- GLB Mesh Extraction, Alpha-Scissor Enforcement & Helpers ---
+
+func _is_foliage_glb_path(glb_path: String) -> bool:
+	return (
+		glb_path == TREE_DIPTEROCARP_GLB
+		or glb_path == TREE_PALM_GLB
+		or glb_path == BAMBOO_CLUSTER_GLB
+		or glb_path == FERN_GRASS_GLB
+	)
+
+
+func _is_alpha_foliage_material(mat: BaseMaterial3D, is_foliage_glb: bool, glb_path: String) -> bool:
+	if mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+		return true
+	if glb_path == FERN_GRASS_GLB:
+		return true
+	if is_foliage_glb:
+		var mname: String = mat.resource_name.to_lower()
+		if mname.contains("leaf") or mname.contains("fern") or mname.contains("frond") or mname.contains("foliage"):
+			return true
+	return false
+
 
 func _extract_mesh_and_local_xform(glb_path: String) -> Dictionary:
 	if _mesh_extract_cache.has(glb_path):
@@ -1123,20 +1970,41 @@ func _extract_mesh_and_local_xform(glb_path: String) -> Dictionary:
 		var mi: MeshInstance3D = first_d["node"] as MeshInstance3D
 		var mesh_copy: Mesh = mi.mesh
 		if mesh_copy != null:
-			# Preserve any per-surface material overrides cleanly without mutating shared imported resource
-			var has_override: bool = false
-			for s in range(mesh_copy.get_surface_count()):
+			var is_foliage: bool = _is_foliage_glb_path(glb_path)
+			var needs_dup: bool = false
+			var surf_count: int = mesh_copy.get_surface_count()
+
+			for s in range(surf_count):
 				if mi.get_surface_override_material(s) != null:
-					has_override = true
+					needs_dup = true
 					break
-			if has_override:
+				var smat: Material = mesh_copy.surface_get_material(s)
+				if smat is BaseMaterial3D and _is_alpha_foliage_material(smat as BaseMaterial3D, is_foliage, glb_path):
+					needs_dup = true
+					break
+
+			if needs_dup:
 				var dup_mesh: Mesh = mesh_copy.duplicate() as Mesh
 				if dup_mesh != null:
 					for s in range(dup_mesh.get_surface_count()):
-						var ov: Material = mi.get_surface_override_material(s)
-						if ov != null:
-							dup_mesh.surface_set_material(s, ov)
+						var src_mat: Material = mi.get_surface_override_material(s)
+						if src_mat == null:
+							src_mat = dup_mesh.surface_get_material(s)
+						if src_mat is BaseMaterial3D and _is_alpha_foliage_material(src_mat as BaseMaterial3D, is_foliage, glb_path):
+							var m_dup: BaseMaterial3D = (src_mat as BaseMaterial3D).duplicate() as BaseMaterial3D
+							if m_dup != null:
+								# Force sharp alpha-cutout with zero alpha-sorting artifacts on mobile
+								m_dup.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+								m_dup.alpha_scissor_threshold = 0.42
+								m_dup.cull_mode = BaseMaterial3D.CULL_DISABLED
+								if is_foliage:
+									m_dup.backlight_enabled = true
+									m_dup.backlight = Color(0.16, 0.22, 0.08)
+								dup_mesh.surface_set_material(s, m_dup)
+						elif mi.get_surface_override_material(s) != null:
+							dup_mesh.surface_set_material(s, src_mat)
 					mesh_copy = dup_mesh
+
 			result["mesh"] = mesh_copy
 			result["local_xform"] = first_d["xform"] as Transform3D
 			result["multi_node"] = found_list.size() > 1

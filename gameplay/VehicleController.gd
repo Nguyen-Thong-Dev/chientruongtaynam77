@@ -75,14 +75,17 @@ var _rear_col_shape: CollisionShape3D = null
 
 var _visual_pivot: Node3D = null
 var _model_instance: Node3D = null
+var _hull_node: Node3D = null
 var _turret_node: Node3D = null
 var _barrel_node: Node3D = null
 
+var _hull_rest_pos: Vector3 = Vector3.ZERO
 var _barrel_rest_pos: Vector3 = Vector3.ZERO
 var _barrel_rest_rot: Vector3 = Vector3.ZERO
 var _barrel_recoil: float = 0.0
 var _hull_rock_pitch: float = 0.0
 var _hull_rock_vel: float = 0.0
+var _engine_idle_time: float = 0.0
 
 # External & Autoload References
 var _ballistics: ProjectileBallistics = null
@@ -111,7 +114,7 @@ func _ready() -> void:
 	collision_mask = GameConstants.LAYER_WORLD_STATIC | GameConstants.LAYER_DESTRUCTIBLE
 	floor_stop_on_slope = true
 	floor_max_angle = deg_to_rad(42.0)
-	floor_snap_length = 0.40
+	floor_snap_length = 0.48
 
 	set_meta("surface_material", GameConstants.SurfaceMaterial.METAL)
 
@@ -202,6 +205,10 @@ func set_waypoints(pts: Array) -> void:
 			var a: Array = item as Array
 			if a.size() >= 3:
 				_waypoints.append(Vector3(float(a[0]), float(a[1]), float(a[2])))
+
+
+func get_hull_node() -> Node3D:
+	return _hull_node
 
 
 func get_turret_node() -> Node3D:
@@ -461,9 +468,9 @@ func _try_fire_t54_cannon(target_aim: Vector3) -> void:
 		"Phao 100mm T-54"
 	)
 
-	# Visible barrel recoil kickback + hull pitch rock
+	# Visible barrel recoil kickback + punchy hull pitch rock on 100mm discharge
 	_barrel_recoil = 0.58
-	_hull_rock_vel = -deg_to_rad(14.0)
+	_hull_rock_vel = -deg_to_rad(16.0)
 
 	var vfx_id: String = "vn_cannon" if faction == GameConstants.FACTION_VN else "kr_cannon"
 	var eb: Node = _eb()
@@ -584,13 +591,27 @@ func _update_recoil_and_suspension(delta: float) -> void:
 	if is_instance_valid(_barrel_node):
 		_barrel_node.position = _barrel_rest_pos + Vector3(0.0, 0.0, _barrel_recoil)
 
+	# Subtle diesel engine idle tremor (max 0.004m damped vibration on Hull while alive)
+	_engine_idle_time += delta
+	if is_instance_valid(_hull_node):
+		var speed_factor: float = clampf(_current_speed / maxf(move_speed, 1.0), 0.0, 1.0)
+		var vib_freq: float = lerpf(24.0, 38.0, speed_factor)
+		var vib_amp: float = lerpf(0.0030, 0.0040, speed_factor)
+		var tremor_y: float = (sin(_engine_idle_time * vib_freq) * 0.7 + sin(_engine_idle_time * vib_freq * 1.73) * 0.3) * vib_amp
+		_hull_node.position = _hull_rest_pos + Vector3(0.0, tremor_y, 0.0)
+
 	# Spring-damped hull pitch rock on tank cannon discharge
 	if absf(_hull_rock_pitch) > 0.0002 or absf(_hull_rock_vel) > 0.0002:
 		var spring_acc: float = -34.0 * _hull_rock_pitch - 7.5 * _hull_rock_vel
 		_hull_rock_vel += spring_acc * delta
-		_hull_rock_pitch = clampf(_hull_rock_pitch + _hull_rock_vel * delta, deg_to_rad(-4.5), deg_to_rad(4.5))
+		_hull_rock_pitch = clampf(_hull_rock_pitch + _hull_rock_vel * delta, deg_to_rad(-5.0), deg_to_rad(5.0))
 		if is_instance_valid(_visual_pivot):
 			_visual_pivot.rotation.x = _hull_rock_pitch
+	elif _hull_rock_pitch != 0.0 or _hull_rock_vel != 0.0:
+		_hull_rock_pitch = 0.0
+		_hull_rock_vel = 0.0
+		if is_instance_valid(_visual_pivot):
+			_visual_pivot.rotation.x = 0.0
 
 
 func _update_status_telemetry(delta: float) -> void:
@@ -677,7 +698,9 @@ func _on_died(attacker_name: String, weapon_name: String, _is_headshot: bool, _w
 	# Darken all hull/turret/barrel materials to charred steel (safe duplicated materials)
 	_apply_charred_steel_materials()
 
-	# Dramatic knocked-out turret sag
+	# Dramatic knocked-out turret sag & stop engine idle tremor
+	if is_instance_valid(_hull_node):
+		_hull_node.position = _hull_rest_pos
 	if is_instance_valid(_turret_node):
 		_turret_node.rotation.z += deg_to_rad(7.5)
 	if is_instance_valid(_barrel_node):
@@ -757,6 +780,7 @@ func _rebuild_visual_and_colliders() -> void:
 	if is_instance_valid(_model_instance):
 		_model_instance.queue_free()
 		_model_instance = null
+	_hull_node = null
 	_turret_node = null
 	_barrel_node = null
 	if is_instance_valid(_hull_col_shape):
@@ -861,14 +885,28 @@ func _ensure_components_and_rig() -> void:
 		_model_instance.name = "VehicleGLB"
 		_visual_pivot.add_child(_model_instance)
 
+		_hull_node = _model_instance.find_child("Hull", true, false) as Node3D
 		_turret_node = _model_instance.find_child("Turret", true, false) as Node3D
 		_barrel_node = _model_instance.find_child("Barrel", true, false) as Node3D
+		if is_instance_valid(_hull_node):
+			_hull_rest_pos = _hull_node.position
+			_set_shadow_casting_recursive(_hull_node, GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
+		if is_instance_valid(_turret_node):
+			_set_shadow_casting_recursive(_turret_node, GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
 		if is_instance_valid(_barrel_node):
 			_barrel_rest_pos = _barrel_node.position
 			_barrel_rest_rot = _barrel_node.rotation
+			_set_shadow_casting_recursive(_barrel_node, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 
 		if faction == GameConstants.FACTION_KR:
 			_tint_enemy_vehicle_materials(_model_instance)
+
+
+func _set_shadow_casting_recursive(node: Node, mode: GeometryInstance3D.ShadowCastingSetting) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).cast_shadow = mode
+	for child in node.get_children():
+		_set_shadow_casting_recursive(child, mode)
 
 
 func _create_fallback_vehicle_mesh() -> Node3D:

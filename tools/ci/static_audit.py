@@ -39,6 +39,18 @@ EXPECTED_GLBS = [
     "assets/models/env/fuel_barrel.glb",
     "assets/models/env/mortar_82mm.glb",
     "assets/models/env/dshk_nest.glb",
+    "assets/models/env/fern_grass_clump.glb",
+    "assets/models/env/boulder_cliff.glb",
+    "assets/models/env/barbed_wire.glb",
+    "assets/models/env/artillery_crater.glb",
+]
+
+EXPECTED_HDRIS = [
+    "assets/hdri/ch01_night_monsoon.hdr",
+    "assets/hdri/ch02_jungle_dawn.hdr",
+    "assets/hdri/ch03_overcast_morning.hdr",
+    "assets/hdri/ch04_crimson_dusk.hdr",
+    "assets/hdri/ch05_clear_morning.hdr",
 ]
 
 
@@ -121,12 +133,35 @@ def check_audio(require_audio: bool) -> list[str]:
     return errors
 
 
+def check_v2_hdris_and_pbr(require_assets: bool) -> list[str]:
+    errors: list[str] = []
+    hdri_ok = 0
+    for rel in EXPECTED_HDRIS:
+        ap = os.path.join(ROOT, rel)
+        if not os.path.isfile(ap) or os.path.getsize(ap) < 1024:
+            if require_assets:
+                errors.append(f"[HDRI MISSING/CORRUPT] {rel}")
+        else:
+            hdri_ok += 1
+    pbr_dir = os.path.join(ROOT, "assets", "textures", "pbr")
+    pbr_pngs = [f for f in os.listdir(pbr_dir) if f.endswith(".png")] if os.path.isdir(pbr_dir) else []
+    fol_dir = os.path.join(ROOT, "assets", "textures", "foliage")
+    fol_pngs = [f for f in os.listdir(fol_dir) if f.endswith(".png")] if os.path.isdir(fol_dir) else []
+    if require_assets and len(pbr_pngs) < 36:
+        errors.append(f"[PBR INSUFFICIENT] Found {len(pbr_pngs)} PBR PNGs, expected >= 36.")
+    if require_assets and len(fol_pngs) < 3:
+        errors.append(f"[FOLIAGE INSUFFICIENT] Found {len(fol_pngs)} foliage alpha PNGs, expected >= 3.")
+    print(f"[AUDIT] v2.0 Poly Haven HDRIs: {hdri_ok}/{len(EXPECTED_HDRIS)}, PBR Maps: {len(pbr_pngs)}, Alpha Foliage Cards: {len(fol_pngs)}.")
+    return errors
+
+
 def main() -> int:
     require_assets = "--require-assets" in sys.argv
     errors = []
     errors.extend(check_emoji_and_json())
     errors.extend(check_glbs(require_assets))
     errors.extend(check_audio(require_assets))
+    errors.extend(check_v2_hdris_and_pbr(require_assets))
     if errors:
         for e in errors:
             print(e, file=sys.stderr)

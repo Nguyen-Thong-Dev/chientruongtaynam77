@@ -32,10 +32,13 @@ var _breached_glb_path: String = ""
 var _intact_box_size: Vector3 = Vector3(2.6, 1.15, 0.75)
 var _breached_mode: String = "disable" # "disable", "split_pillars", "low_box", "topple", "barrel_explode"
 var _breached_low_height: float = 0.25
+var _ground_embed_y: float = -0.06
+var _cast_intact_shadow: bool = true
 
 var _ballistics_ref: Node = null
 
 var _visual_root: Node3D = null
+var _visual_base_pos: Vector3 = Vector3.ZERO
 var _intact_visual: Node3D = null
 var _breached_visual: Node3D = null
 var _chipped_overlay_mat: StandardMaterial3D = null
@@ -120,6 +123,9 @@ func _build_from_current_config() -> void:
 	_intact_box_size = cfg.get("intact_box", Vector3(2.6, 1.15, 0.75)) as Vector3
 	_breached_mode = str(cfg.get("breached_mode", "disable"))
 	_breached_low_height = float(cfg.get("breached_low_height", 0.25))
+	_ground_embed_y = float(cfg.get("ground_embed_y", -0.06))
+	_cast_intact_shadow = bool(cfg.get("cast_intact_shadow", true))
+	_visual_base_pos = Vector3(0.0, _ground_embed_y, 0.0)
 
 	# Collision setup & tactical groups
 	collision_layer = GameConstants.LAYER_DESTRUCTIBLE | GameConstants.LAYER_PROJECTILE_HITBOX
@@ -132,19 +138,28 @@ func _build_from_current_config() -> void:
 	set_meta("prop_type", prop_type)
 	set_meta("prop_id", prop_id)
 
-	# Visual container & models
+	# Visual container & models (subtle grounding embed seats cover flush into sloped terrain/trenches)
 	_visual_root = Node3D.new()
 	_visual_root.name = "VisualRoot"
+	_visual_root.position = _visual_base_pos
 	add_child(_visual_root)
 
 	_intact_visual = _instantiate_glb_or_fallback(_intact_glb_path, _intact_box_size, Color(0.45, 0.36, 0.25), "IntactVisual")
 	_visual_root.add_child(_intact_visual)
+	var intact_shadow_mode: GeometryInstance3D.ShadowCastingSetting = (
+		GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		if _cast_intact_shadow
+		else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	)
+	_set_shadow_casting_recursive(_intact_visual, intact_shadow_mode)
 
 	if _breached_glb_path != "":
 		var breached_size: Vector3 = Vector3(_intact_box_size.x, maxf(_breached_low_height, 0.25), _intact_box_size.z)
 		_breached_visual = _instantiate_glb_or_fallback(_breached_glb_path, breached_size, Color(0.24, 0.20, 0.16), "BreachedVisual")
 		_breached_visual.visible = false
 		_visual_root.add_child(_breached_visual)
+		# Breached rubble skips shadow pass to keep mobile Vulkan draw calls under 350
+		_set_shadow_casting_recursive(_breached_visual, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 
 	# Charred overlay material for CHIPPED stage (does not mutate shared GLB materials)
 	_chipped_overlay_mat = StandardMaterial3D.new()
@@ -460,18 +475,18 @@ func _trigger_breach(hit_pos: Vector3, attacker_name: String) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	# 1. Damped impact jolt feedback on visual root
+	# 1. Damped impact jolt feedback on visual root (preserves terrain grounding embed)
 	if _jolt_timer > 0.0 and is_instance_valid(_visual_root):
 		_jolt_timer = maxf(_jolt_timer - delta, 0.0)
 		var frac: float = _jolt_timer / JOLT_DURATION
 		var amp: float = _jolt_strength * frac
-		_visual_root.position = Vector3(
+		_visual_root.position = _visual_base_pos + Vector3(
 			sin(_jolt_timer * 75.0) * amp,
 			absf(cos(_jolt_timer * 60.0)) * amp * 0.35,
 			cos(_jolt_timer * 68.0) * amp
 		)
 		if _jolt_timer <= 0.0:
-			_visual_root.position = Vector3.ZERO
+			_visual_root.position = _visual_base_pos
 
 	# 2. BF6 Set-Piece Collapsible Watchtower smooth ease-in gravity topple (0 -> 82 deg over 1.1s)
 	if _is_toppling:
@@ -760,6 +775,13 @@ func _set_material_overlay_recursive(node: Node, overlay: Material) -> void:
 		_set_material_overlay_recursive(child, overlay)
 
 
+func _set_shadow_casting_recursive(node: Node, mode: GeometryInstance3D.ShadowCastingSetting) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).cast_shadow = mode
+	for child in node.get_children():
+		_set_shadow_casting_recursive(child, mode)
+
+
 func _get_prop_config(type_key: String) -> Dictionary:
 	match type_key:
 		"sandbag_wall":
@@ -774,6 +796,8 @@ func _get_prop_config(type_key: String) -> Dictionary:
 				"intact_box": Vector3(2.6, 1.15, 0.75),
 				"breached_mode": "disable",
 				"breached_low_height": 0.25,
+				"ground_embed_y": -0.06,
+				"cast_intact_shadow": true,
 			}
 		"brick_wall":
 			return {
@@ -787,6 +811,8 @@ func _get_prop_config(type_key: String) -> Dictionary:
 				"intact_box": Vector3(3.6, 2.2, 0.55),
 				"breached_mode": "split_pillars",
 				"breached_low_height": 0.25,
+				"ground_embed_y": -0.06,
+				"cast_intact_shadow": true,
 			}
 		"bunker_log":
 			return {
@@ -800,6 +826,8 @@ func _get_prop_config(type_key: String) -> Dictionary:
 				"intact_box": Vector3(4.6, 2.4, 3.6),
 				"breached_mode": "low_box",
 				"breached_low_height": 0.65,
+				"ground_embed_y": -0.06,
+				"cast_intact_shadow": true,
 			}
 		"watchtower":
 			return {
@@ -813,6 +841,8 @@ func _get_prop_config(type_key: String) -> Dictionary:
 				"intact_box": Vector3(2.9, 5.6, 2.9),
 				"breached_mode": "topple",
 				"breached_low_height": 0.4,
+				"ground_embed_y": -0.06,
+				"cast_intact_shadow": true,
 			}
 		"fuel_barrel":
 			return {
@@ -826,6 +856,8 @@ func _get_prop_config(type_key: String) -> Dictionary:
 				"intact_box": Vector3(0.68, 0.96, 0.68),
 				"breached_mode": "barrel_explode",
 				"breached_low_height": 0.0,
+				"ground_embed_y": 0.0,
+				"cast_intact_shadow": false,
 			}
 		"dshk_nest":
 			return {
@@ -839,6 +871,8 @@ func _get_prop_config(type_key: String) -> Dictionary:
 				"intact_box": Vector3(2.4, 1.25, 2.2),
 				"breached_mode": "disable",
 				"breached_low_height": 0.25,
+				"ground_embed_y": -0.06,
+				"cast_intact_shadow": true,
 			}
 		"mortar_82mm":
 			return {
@@ -852,6 +886,8 @@ func _get_prop_config(type_key: String) -> Dictionary:
 				"intact_box": Vector3(1.8, 1.1, 1.8),
 				"breached_mode": "disable",
 				"breached_low_height": 0.25,
+				"ground_embed_y": 0.0,
+				"cast_intact_shadow": false,
 			}
 		_:
 			return {
@@ -865,6 +901,8 @@ func _get_prop_config(type_key: String) -> Dictionary:
 				"intact_box": Vector3(2.6, 1.15, 0.75),
 				"breached_mode": "disable",
 				"breached_low_height": 0.25,
+				"ground_embed_y": -0.06,
+				"cast_intact_shadow": true,
 			}
 
 

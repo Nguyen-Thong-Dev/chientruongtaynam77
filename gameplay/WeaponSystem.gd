@@ -46,6 +46,7 @@ var _reload_timer: float = 0.0
 var _reload_duration: float = 1.0
 var _throw_cooldown: float = 0.0
 var _muzzle_flash_timer: float = 0.0
+var _muzzle_flash_base_scale: float = 1.0
 var _mortar_ready_ratio: float = 1.0
 
 # Procedural kinesthetic animation state
@@ -150,21 +151,90 @@ func _build_viewmodel_rig() -> void:
 
 	_muzzle_flash_mesh = MeshInstance3D.new()
 	_muzzle_flash_mesh.name = "MuzzleFlashStar"
-	var fm: BoxMesh = BoxMesh.new()
-	fm.size = Vector3(0.09, 0.09, 0.16)
 	var fmat: StandardMaterial3D = StandardMaterial3D.new()
 	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fmat.albedo_color = Color(1.0, 0.88, 0.45)
+	fmat.vertex_color_use_as_albedo = true
+	fmat.albedo_color = Color(2.6, 1.85, 0.78, 0.96)
 	fmat.emission_enabled = true
-	fmat.emission = Color(1.0, 0.68, 0.18)
-	fmat.emission_energy_multiplier = 4.5
+	fmat.emission = Color(1.0, 0.72, 0.22)
+	fmat.emission_energy_multiplier = 4.8
 	fmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	fmat.albedo_color.a = 0.88
-	_muzzle_flash_mesh.mesh = fm
+	fmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	fmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	fmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_muzzle_flash_mesh.mesh = _build_muzzle_flash_starburst_mesh()
 	_muzzle_flash_mesh.material_override = fmat
 	_muzzle_flash_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_muzzle_flash_mesh.visible = false
 	muzzle_point.add_child(_muzzle_flash_mesh)
+
+
+func _build_muzzle_flash_starburst_mesh() -> ArrayMesh:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var col_core: Color = Color(1.0, 0.97, 0.84, 1.0)
+	var col_mid: Color = Color(1.0, 0.66, 0.16, 0.88)
+	var col_tip: Color = Color(1.0, 0.28, 0.04, 0.0)
+
+	# 3 crossed elongated diamond flame fins along -Z (0, 60, 120 deg around barrel axis)
+	var fin_angles: Array[float] = [0.0, PI / 3.0, 2.0 * PI / 3.0]
+	var fin_len: float = 0.21
+	var fin_half_w: float = 0.046
+	var z_root: float = 0.008
+	var z_mid: float = -0.058
+	var z_tip: float = -fin_len
+
+	for ang in fin_angles:
+		var axis_x: float = cos(ang) * fin_half_w
+		var axis_y: float = sin(ang) * fin_half_w
+		var p_root: Vector3 = Vector3(0.0, 0.0, z_root)
+		var p_center: Vector3 = Vector3(0.0, 0.0, z_mid)
+		var p_wing_a: Vector3 = Vector3(axis_x, axis_y, z_mid)
+		var p_wing_b: Vector3 = Vector3(-axis_x, -axis_y, z_mid)
+		var p_tip: Vector3 = Vector3(0.0, 0.0, z_tip)
+
+		# 4 triangles per fin radiating from hot center spine to soft wings & needle tip
+		_push_flash_tri(st, p_root, col_core, p_wing_a, col_mid, p_center, col_core)
+		_push_flash_tri(st, p_root, col_core, p_center, col_core, p_wing_b, col_mid)
+		_push_flash_tri(st, p_center, col_core, p_wing_a, col_mid, p_tip, col_tip)
+		_push_flash_tri(st, p_center, col_core, p_tip, col_tip, p_wing_b, col_mid)
+
+	# 6-point radial cross-starburst disc right at muzzle exit (cinematic in ADS & hip-fire)
+	var spike_count: int = 6
+	var p_disc_center: Vector3 = Vector3(0.0, 0.0, -0.018)
+	var inner_r: float = 0.016
+	for idx in range(spike_count):
+		var a0: float = (float(idx) / float(spike_count)) * TAU
+		var a_mid: float = a0 + (PI / float(spike_count))
+		var a1: float = ((float(idx) + 1.0) / float(spike_count)) * TAU
+		var outer_r: float = 0.074 if (idx % 2 == 0) else 0.056
+
+		var v_in0: Vector3 = Vector3(cos(a0) * inner_r, sin(a0) * inner_r, -0.024)
+		var v_tip: Vector3 = Vector3(cos(a_mid) * outer_r, sin(a_mid) * outer_r, -0.042)
+		var v_in1: Vector3 = Vector3(cos(a1) * inner_r, sin(a1) * inner_r, -0.024)
+
+		_push_flash_tri(st, p_disc_center, col_core, v_in0, col_mid, v_tip, col_tip)
+		_push_flash_tri(st, p_disc_center, col_core, v_tip, col_tip, v_in1, col_mid)
+
+	return st.commit()
+
+
+func _push_flash_tri(
+	st: SurfaceTool,
+	v0: Vector3,
+	c0: Color,
+	v1: Vector3,
+	c1: Color,
+	v2: Vector3,
+	c2: Color
+) -> void:
+	st.set_color(c0)
+	st.add_vertex(v0)
+	st.set_color(c1)
+	st.add_vertex(v1)
+	st.set_color(c2)
+	st.add_vertex(v2)
 
 
 func configure_loadout(primary_id: String, secondary_id: String) -> void:
@@ -228,7 +298,7 @@ func equip_slot(slot_idx: int) -> void:
 		_fp_arms_node.position = _arr_to_vec3(st.get("arms_offset", [0.0, 0.0, 0.0]), Vector3.ZERO)
 
 	if is_instance_valid(muzzle_point):
-		muzzle_point.position = _arr_to_vec3(st.get("muzzle_offset", [0.0, 0.02, -0.55]), Vector3(0.0, 0.02, -0.55))
+		muzzle_point.position = _arr_to_vec3(st.get("muzzle_offset", [0.0, 0.024, -0.58]), Vector3(0.0, 0.024, -0.58))
 
 	var ammo: Dictionary = _get_current_ammo_entry()
 	var disp: String = str(st.get("display_name", w_id.to_upper()))
@@ -536,8 +606,26 @@ func _try_fire() -> void:
 	if is_instance_valid(muzzle_light):
 		muzzle_light.light_energy = 2.8
 	if is_instance_valid(_muzzle_flash_mesh):
+		var w_flash_scale: float = 1.0
+		match w_id:
+			GameConstants.WEAPON_K54:
+				w_flash_scale = 0.62
+			GameConstants.WEAPON_M79:
+				w_flash_scale = 0.85
+			GameConstants.WEAPON_RPD:
+				w_flash_scale = 1.15
+			GameConstants.WEAPON_B41:
+				w_flash_scale = 1.35
+			_:
+				w_flash_scale = 1.0
+		_muzzle_flash_base_scale = w_flash_scale * randf_range(0.88, 1.18)
 		_muzzle_flash_mesh.visible = true
 		_muzzle_flash_mesh.rotation.z = randf() * TAU
+		_muzzle_flash_mesh.scale = Vector3(
+			_muzzle_flash_base_scale,
+			_muzzle_flash_base_scale,
+			_muzzle_flash_base_scale * randf_range(0.92, 1.16)
+		)
 
 	if eb != null:
 		eb.emit_signal("weapon_fired", w_id, muzzle_pos, shoot_dir, true)
@@ -692,8 +780,11 @@ func _update_muzzle_flash(delta: float) -> void:
 		var ratio: float = _muzzle_flash_timer / MUZZLE_FLASH_DURATION
 		if is_instance_valid(muzzle_light):
 			muzzle_light.light_energy = 2.8 * ratio
-		if _muzzle_flash_timer <= 0.0 and is_instance_valid(_muzzle_flash_mesh):
-			_muzzle_flash_mesh.visible = false
+		if is_instance_valid(_muzzle_flash_mesh):
+			var dyn_s: float = _muzzle_flash_base_scale * lerpf(0.62, 1.0, ratio)
+			_muzzle_flash_mesh.scale = Vector3(dyn_s, dyn_s, dyn_s)
+			if _muzzle_flash_timer <= 0.0:
+				_muzzle_flash_mesh.visible = false
 	else:
 		if is_instance_valid(muzzle_light) and muzzle_light.light_energy > 0.0:
 			muzzle_light.light_energy = 0.0
@@ -728,30 +819,36 @@ func _update_viewmodel_kinesthetics(delta: float) -> void:
 		var bob_rate: float = 11.5 if _is_sprinting else 7.8
 		_bob_time += delta * bob_rate * clampf(_move_speed_ratio, 0.35, 1.25)
 
-	var damp: float = lerpf(1.0, 0.14, ads_weight)
-	var breath_x: float = sin(_sway_time) * 0.0022 * damp
-	var breath_y: float = cos(_sway_time * 2.0) * 0.0018 * damp
+	var damp: float = lerpf(1.0, 0.12, ads_weight)
+	if is_cover_mounted:
+		damp *= 0.45
+	var breath_x: float = sin(_sway_time) * 0.0020 * damp
+	var breath_y: float = cos(_sway_time * 2.0) * 0.0016 * damp
 
-	var bob_amp: float = _move_speed_ratio * (0.016 if _is_sprinting else 0.009) * damp
+	var bob_amp: float = _move_speed_ratio * (0.015 if _is_sprinting else 0.0085) * damp
 	if not _is_grounded or _is_sliding:
 		bob_amp *= 0.25
 	var bob_x: float = cos(_bob_time) * bob_amp
 	var bob_y: float = absf(sin(_bob_time)) * bob_amp * 1.15
 
-	# Reload tilt curve (smooth sine hump 0 -> 1 -> 0)
+	# Crisp reload dip/cant curve with subtle bolt-rack pulse near completion
 	var reload_curve: float = 0.0
+	var reload_rack_z: float = 0.0
 	if is_reloading and _reload_duration > 0.01:
 		var prog: float = clampf(1.0 - (_reload_timer / _reload_duration), 0.0, 1.0)
-		reload_curve = sin(prog * PI)
+		reload_curve = pow(sin(prog * PI), 0.85)
+		if prog > 0.78 and prog < 0.94:
+			var rack_t: float = (prog - 0.78) / 0.16
+			reload_rack_z = sin(rack_t * PI) * 0.022
 
-	var hip_pos: Vector3 = _arr_to_vec3(st.get("hip_pos", [0.20, -0.21, -0.34]), Vector3(0.20, -0.21, -0.34))
-	var ads_pos: Vector3 = _arr_to_vec3(st.get("ads_pos", [0.0, -0.074, -0.26]), Vector3(0.0, -0.074, -0.26))
+	var hip_pos: Vector3 = _arr_to_vec3(st.get("hip_pos", [0.19, -0.20, -0.34]), Vector3(0.19, -0.20, -0.34))
+	var ads_pos: Vector3 = _arr_to_vec3(st.get("ads_pos", [0.0, -0.068, -0.26]), Vector3(0.0, -0.068, -0.26))
 	var base_pos: Vector3 = hip_pos.lerp(ads_pos, ads_weight)
 
 	var pos_offset: Vector3 = Vector3(
 		breath_x + bob_x + _look_sway_offset.x * damp,
-		breath_y - bob_y + _look_sway_offset.y * damp - reload_curve * 0.13 - _equip_dip * 0.16,
-		_recoil_kick_z + reload_curve * 0.04
+		breath_y - bob_y + _look_sway_offset.y * damp - reload_curve * 0.12 - _equip_dip * 0.15,
+		_recoil_kick_z + reload_curve * 0.036 + reload_rack_z
 	)
 	if _actions_blocked:
 		pos_offset.y -= 0.22
@@ -760,10 +857,11 @@ func _update_viewmodel_kinesthetics(delta: float) -> void:
 	var sprint_tilt_x: float = deg_to_rad(-10.0) if (_is_sprinting and not _is_sliding) else 0.0
 	var sprint_tilt_y: float = deg_to_rad(18.0) if (_is_sprinting and not _is_sliding) else 0.0
 	var slide_roll: float = deg_to_rad(-12.0) if _is_sliding else 0.0
+	var ads_kick_damp: float = lerpf(1.0, 0.65, ads_weight)
 
-	var rot_x: float = _recoil_kick_pitch + sprint_tilt_x * (1.0 - ads_weight) - reload_curve * deg_to_rad(22.0) - _equip_dip * deg_to_rad(26.0)
-	var rot_y: float = sprint_tilt_y * (1.0 - ads_weight) + _look_sway_offset.x * 1.4 * damp + reload_curve * deg_to_rad(14.0)
-	var rot_z: float = _recoil_kick_roll + slide_roll * (1.0 - ads_weight) + reload_curve * deg_to_rad(28.0)
+	var rot_x: float = _recoil_kick_pitch * ads_kick_damp + sprint_tilt_x * (1.0 - ads_weight) - reload_curve * deg_to_rad(20.0) - _equip_dip * deg_to_rad(24.0)
+	var rot_y: float = sprint_tilt_y * (1.0 - ads_weight) + _look_sway_offset.x * 1.4 * damp + reload_curve * deg_to_rad(13.0)
+	var rot_z: float = _recoil_kick_roll * ads_kick_damp + slide_roll * (1.0 - ads_weight) + reload_curve * deg_to_rad(26.0)
 	viewmodel_pivot.rotation = Vector3(rot_x, rot_y, rot_z)
 
 
@@ -995,8 +1093,8 @@ func _build_fallback_stats() -> void:
 			"damage": 40.0, "headshot_mult": 2.6, "rpm": 600.0, "automatic": true,
 			"mag_size": 30, "reserve_max": 180, "reload_time": 2.1,
 			"spread_hip": 2.5, "spread_ads": 0.32, "recoil_pitch": 1.35, "recoil_yaw": 0.55,
-			"recoil_kick_z": 0.048, "ads_fov": 48.0, "muzzle_offset": [0.0, 0.02, -0.60],
-			"hip_pos": [0.20, -0.21, -0.34], "ads_pos": [0.0, -0.074, -0.26],
+			"recoil_kick_z": 0.048, "ads_fov": 48.0, "muzzle_offset": [0.0, 0.024, -0.58],
+			"hip_pos": [0.19, -0.20, -0.34], "ads_pos": [0.0, -0.068, -0.26],
 			"arms_offset": [0.0, 0.0, 0.0], "is_projectile": false,
 			"projectile_speed": 0.0, "blast_radius": 0.0, "blast_damage": 0.0,
 			"penetration_power": 1.25, "range_max": 240.0, "damage_type": 0,
@@ -1007,9 +1105,9 @@ func _build_fallback_stats() -> void:
 			"damage": 36.0, "headshot_mult": 2.3, "rpm": 650.0, "automatic": true,
 			"mag_size": 100, "reserve_max": 300, "reload_time": 3.6,
 			"spread_hip": 3.6, "spread_ads": 0.62, "recoil_pitch": 1.05, "recoil_yaw": 0.72,
-			"recoil_kick_z": 0.038, "ads_fov": 52.0, "muzzle_offset": [0.0, 0.03, -0.71],
-			"hip_pos": [0.22, -0.23, -0.36], "ads_pos": [0.0, -0.078, -0.28],
-			"arms_offset": [0.0, -0.005, -0.015], "is_projectile": false,
+			"recoil_kick_z": 0.038, "ads_fov": 52.0, "muzzle_offset": [0.0, 0.028, -0.69],
+			"hip_pos": [0.21, -0.22, -0.35], "ads_pos": [0.0, -0.068, -0.32],
+			"arms_offset": [0.0, -0.004, -0.02], "is_projectile": false,
 			"projectile_speed": 0.0, "blast_radius": 0.0, "blast_damage": 0.0,
 			"penetration_power": 1.45, "range_max": 280.0, "damage_type": 0,
 		},
@@ -1019,9 +1117,9 @@ func _build_fallback_stats() -> void:
 			"damage": 450.0, "headshot_mult": 1.0, "rpm": 24.0, "automatic": false,
 			"mag_size": 1, "reserve_max": 5, "reload_time": 2.9,
 			"spread_hip": 1.8, "spread_ads": 0.25, "recoil_pitch": 3.4, "recoil_yaw": 0.75,
-			"recoil_kick_z": 0.11, "ads_fov": 44.0, "muzzle_offset": [0.0, 0.02, -0.82],
-			"hip_pos": [0.24, -0.20, -0.26], "ads_pos": [0.044, -0.088, -0.20],
-			"arms_offset": [0.0, -0.01, -0.14], "is_projectile": true,
+			"recoil_kick_z": 0.11, "ads_fov": 44.0, "muzzle_offset": [0.0, 0.020, -0.83],
+			"hip_pos": [0.23, -0.20, -0.26], "ads_pos": [0.036, -0.088, -0.22],
+			"arms_offset": [0.0, -0.015, -0.14], "is_projectile": true,
 			"projectile_speed": 68.0, "blast_radius": 7.5, "blast_damage": 380.0,
 			"penetration_power": 4.5, "range_max": 240.0, "damage_type": 5,
 		},
@@ -1031,9 +1129,9 @@ func _build_fallback_stats() -> void:
 			"damage": 165.0, "headshot_mult": 1.2, "rpm": 35.0, "automatic": false,
 			"mag_size": 1, "reserve_max": 12, "reload_time": 1.9,
 			"spread_hip": 2.1, "spread_ads": 0.42, "recoil_pitch": 2.4, "recoil_yaw": 0.48,
-			"recoil_kick_z": 0.085, "ads_fov": 56.0, "muzzle_offset": [0.0, 0.025, -0.43],
-			"hip_pos": [0.20, -0.21, -0.32], "ads_pos": [0.0, -0.066, -0.24],
-			"arms_offset": [0.0, 0.0, 0.02], "is_projectile": true,
+			"recoil_kick_z": 0.085, "ads_fov": 56.0, "muzzle_offset": [0.0, 0.024, -0.43],
+			"hip_pos": [0.19, -0.20, -0.32], "ads_pos": [0.0, -0.064, -0.24],
+			"arms_offset": [0.0, 0.0, 0.01], "is_projectile": true,
 			"projectile_speed": 38.0, "blast_radius": 5.5, "blast_damage": 155.0,
 			"penetration_power": 2.4, "range_max": 150.0, "damage_type": 1,
 		},
@@ -1043,9 +1141,9 @@ func _build_fallback_stats() -> void:
 			"damage": 32.0, "headshot_mult": 2.4, "rpm": 360.0, "automatic": false,
 			"mag_size": 8, "reserve_max": 48, "reload_time": 1.45,
 			"spread_hip": 1.9, "spread_ads": 0.38, "recoil_pitch": 1.6, "recoil_yaw": 0.45,
-			"recoil_kick_z": 0.042, "ads_fov": 60.0, "muzzle_offset": [0.0, 0.03, -0.18],
-			"hip_pos": [0.18, -0.18, -0.34], "ads_pos": [0.0, -0.049, -0.24],
-			"arms_offset": [0.0, 0.015, -0.02], "is_projectile": false,
+			"recoil_kick_z": 0.042, "ads_fov": 60.0, "muzzle_offset": [0.0, 0.030, -0.175],
+			"hip_pos": [0.17, -0.18, -0.33], "ads_pos": [0.0, -0.050, -0.23],
+			"arms_offset": [0.0, 0.012, -0.03], "is_projectile": false,
 			"projectile_speed": 0.0, "blast_radius": 0.0, "blast_damage": 0.0,
 			"penetration_power": 0.65, "range_max": 90.0, "damage_type": 0,
 		},

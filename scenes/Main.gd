@@ -21,6 +21,32 @@ var _active_battle: Node = null
 var _current_chapter_id: String = GameConstants.CHAPTER_IDS[0]
 var _pending_briefing_chapter_id: String = ""
 var _signals_connected: bool = false
+var _warm_resource_cache: Array[Resource] = []
+
+const WARM_CACHE_PATHS: Array[String] = [
+	"res://assets/models/characters/soldier_vn_body.glb",
+	"res://assets/models/characters/enemy_kr_body.glb",
+	"res://assets/models/weapons/fp_arms.glb",
+	"res://assets/models/weapons/akm_rifle.glb",
+	"res://assets/models/weapons/rpd_lmg.glb",
+	"res://assets/models/weapons/b41_rpg7.glb",
+	"res://assets/models/weapons/k54_pistol.glb",
+	"res://assets/models/vehicles/tank_t54.glb",
+	"res://assets/models/vehicles/apc_m113.glb",
+	"res://assets/models/env/tree_dipterocarp.glb",
+	"res://assets/models/env/tree_palm.glb",
+	"res://assets/models/env/bamboo_cluster.glb",
+	"res://assets/models/env/fern_grass_clump.glb",
+	"res://assets/models/env/boulder_cliff.glb",
+	"res://assets/models/env/barbed_wire.glb",
+	"res://assets/models/env/artillery_crater.glb",
+	"res://assets/models/env/sandbag_wall_intact.glb",
+	"res://assets/models/env/brick_wall_intact.glb",
+	"res://assets/models/env/bunker_log.glb",
+	"res://assets/models/env/stilt_house.glb",
+	"res://assets/models/env/crate_ammo.glb",
+	"res://assets/models/env/fuel_barrel.glb",
+]
 
 var _cached_eb: Node = null
 var _cached_catalog: Node = null
@@ -83,6 +109,17 @@ func _exit_tree() -> void:
 	_disconnect_event_bus()
 	if is_instance_valid(_active_battle):
 		_destroy_active_battle()
+	_warm_resource_cache.clear()
+
+
+func _ensure_warm_resource_cache() -> void:
+	if not _warm_resource_cache.is_empty():
+		return
+	for p in WARM_CACHE_PATHS:
+		if ResourceLoader.exists(p):
+			var r: Resource = load(p)
+			if r != null:
+				_warm_resource_cache.append(r)
 
 
 # ==============================================================================
@@ -94,6 +131,7 @@ func start_chapter_direct(chapter_id: String) -> Node:
 	if target_id == "":
 		target_id = GameConstants.CHAPTER_IDS[0]
 
+	_ensure_warm_resource_cache()
 	_destroy_active_battle()
 	_hide_menu_overlays()
 

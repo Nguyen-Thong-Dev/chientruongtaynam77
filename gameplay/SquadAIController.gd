@@ -69,10 +69,10 @@ var _muzzle_point: Node3D = null
 
 var _base_head_pos: Vector3 = Vector3(0.0, 1.44, 0.0)
 var _base_torso_pos: Vector3 = Vector3(0.0, 0.92, 0.0)
-var _base_arm_l_pos: Vector3 = Vector3(-0.24, 1.35, 0.0)
-var _base_arm_r_pos: Vector3 = Vector3(0.24, 1.35, 0.0)
-var _base_leg_l_pos: Vector3 = Vector3(-0.11, 0.92, 0.0)
-var _base_leg_r_pos: Vector3 = Vector3(0.11, 0.92, 0.0)
+var _base_arm_l_pos: Vector3 = Vector3(-0.186, 1.32, 0.0)
+var _base_arm_r_pos: Vector3 = Vector3(0.186, 1.32, 0.0)
+var _base_leg_l_pos: Vector3 = Vector3(-0.105, 0.92, 0.0)
+var _base_leg_r_pos: Vector3 = Vector3(0.105, 0.92, 0.0)
 var _base_mount_pos: Vector3 = Vector3(0.12, 1.18, -0.30)
 
 var _base_head_rot: Vector3 = Vector3.ZERO
@@ -126,7 +126,10 @@ var _drag_target_pos: Vector3 = Vector3.ZERO
 var _anim_time: float = 0.0
 var _stride_phase: float = 0.0
 var _crouch_blend: float = 0.0
+var _sprint_blend: float = 0.0
+var _aim_blend: float = 0.0
 var _downed_blend: float = 0.0
+var _kia_blend: float = 0.0
 var _drag_blend: float = 0.0
 var _recoil_kick: float = 0.0
 
@@ -222,7 +225,7 @@ func _ready() -> void:
 	collision_mask = GameConstants.LAYER_WORLD_STATIC | GameConstants.LAYER_DESTRUCTIBLE | GameConstants.LAYER_VEHICLE
 	floor_stop_on_slope = true
 	floor_max_angle = deg_to_rad(46.0)
-	floor_snap_length = 0.25
+	floor_snap_length = 0.32
 
 	if not is_in_group("squad"):
 		add_to_group("squad")
@@ -355,9 +358,34 @@ func _rebuild_character_model(res_path: String) -> void:
 		_base_mount_pos = _weapon_mount.position
 		_base_mount_rot = _weapon_mount.rotation
 
+	# Mobile shadow budget: Torso + Legs cast full silhouette; Head + Arms skip shadow pass
+	_apply_soldier_shadow_budget()
+
 	_muzzle_point = Node3D.new()
 	_muzzle_point.name = "MuzzlePoint"
 	_weapon_mount.add_child(_muzzle_point)
+
+
+func _apply_soldier_shadow_budget() -> void:
+	if is_instance_valid(_node_torso):
+		_set_shadow_casting_recursive(_node_torso, GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
+	if is_instance_valid(_node_leg_l):
+		_set_shadow_casting_recursive(_node_leg_l, GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
+	if is_instance_valid(_node_leg_r):
+		_set_shadow_casting_recursive(_node_leg_r, GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
+	if is_instance_valid(_node_head):
+		_set_shadow_casting_recursive(_node_head, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+	if is_instance_valid(_node_arm_l):
+		_set_shadow_casting_recursive(_node_arm_l, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+	if is_instance_valid(_node_arm_r):
+		_set_shadow_casting_recursive(_node_arm_r, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+
+
+func _set_shadow_casting_recursive(node: Node, mode: GeometryInstance3D.ShadowCastingSetting) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).cast_shadow = mode
+	for child in node.get_children():
+		_set_shadow_casting_recursive(child, mode)
 
 
 func _rebuild_weapon_model(w_id: String) -> void:
@@ -383,24 +411,62 @@ func _rebuild_weapon_model(w_id: String) -> void:
 		_weapon_model.add_child(mi)
 
 	_weapon_model.name = "SquadWeapon_" + w_id
+	_weapon_model.rotation = Vector3.ZERO
 	if w_id == GameConstants.WEAPON_B41:
-		_weapon_model.position = Vector3(0.04, 0.12, 0.06)
+		# Rest RPG-7 launcher cleanly above right shoulder pointing straight -Z
+		_weapon_model.scale = Vector3(0.95, 0.95, 0.95)
+		_weapon_model.position = Vector3(0.04, 0.14, 0.04)
+	elif w_id == GameConstants.WEAPON_RPD:
+		_weapon_model.scale = Vector3(0.90, 0.90, 0.90)
+		_weapon_model.position = Vector3(-0.015, -0.016, 0.065)
 	else:
-		_weapon_model.position = Vector3.ZERO
+		# Seat AKM / M79 / K54 snugly into right shoulder pocket with ArmR on grip & ArmL on handguard
+		_weapon_model.scale = Vector3(0.90, 0.90, 0.90)
+		_weapon_model.position = Vector3(-0.015, -0.014, 0.065)
 	_weapon_mount.add_child(_weapon_model)
+	_set_shadow_casting_recursive(_weapon_model, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 
 	if is_instance_valid(_muzzle_point):
 		match w_id:
 			GameConstants.WEAPON_RPD:
-				_muzzle_point.position = Vector3(0.0, 0.03, -0.72)
+				_muzzle_point.position = Vector3(-0.015, 0.010, -0.56)
 			GameConstants.WEAPON_B41:
-				_muzzle_point.position = Vector3(0.04, 0.14, -0.82)
+				_muzzle_point.position = Vector3(0.04, 0.16, -0.78)
 			GameConstants.WEAPON_M79:
-				_muzzle_point.position = Vector3(0.0, 0.03, -0.45)
+				_muzzle_point.position = Vector3(-0.015, 0.008, -0.33)
 			GameConstants.WEAPON_K54:
-				_muzzle_point.position = Vector3(0.0, 0.03, -0.22)
+				_muzzle_point.position = Vector3(-0.015, 0.013, -0.11)
 			_:
-				_muzzle_point.position = Vector3(0.0, 0.02, -0.62)
+				_muzzle_point.position = Vector3(-0.015, 0.008, -0.46)
+
+	_apply_initial_ready_pose()
+
+
+func _compute_mount_shoulder_arc(pitch_rad: float) -> Vector3:
+	var dy0: float = _base_mount_pos.y - _base_arm_r_pos.y
+	var dz0: float = _base_mount_pos.z - _base_arm_r_pos.z
+	var c_p: float = cos(pitch_rad)
+	var s_p: float = sin(pitch_rad)
+	return Vector3(
+		0.0,
+		dy0 * (c_p - 1.0) - dz0 * s_p,
+		dy0 * s_p + dz0 * (c_p - 1.0)
+	)
+
+
+func _apply_initial_ready_pose() -> void:
+	# Clean tactical low-ready forward -Z stance even before first physics tick
+	var ready_pitch: float = deg_to_rad(-11.0)
+	var arc: Vector3 = _compute_mount_shoulder_arc(ready_pitch)
+	if is_instance_valid(_node_arm_l):
+		_node_arm_l.position = _base_arm_l_pos
+		_node_arm_l.rotation = _base_arm_l_rot + Vector3(ready_pitch, 0.0, 0.0)
+	if is_instance_valid(_node_arm_r):
+		_node_arm_r.position = _base_arm_r_pos
+		_node_arm_r.rotation = _base_arm_r_rot + Vector3(ready_pitch, 0.0, 0.0)
+	if is_instance_valid(_weapon_mount):
+		_weapon_mount.position = _base_mount_pos + arc
+		_weapon_mount.rotation = _base_mount_rot + Vector3(ready_pitch, 0.0, 0.0)
 
 
 func _resolve_weapon_model_path(w_id: String) -> String:
@@ -1450,82 +1516,97 @@ func _update_procedural_animation(delta: float) -> void:
 		_stride_phase = lerpf(_stride_phase, 0.0, minf(delta * 6.0, 1.0))
 
 	_crouch_blend = lerpf(_crouch_blend, 1.0 if (_is_crouching and is_alive()) else 0.0, minf(delta * 10.0, 1.0))
+	var want_sprint: bool = (_is_sprinting and is_alive() and horiz_speed > 1.8)
+	_sprint_blend = lerpf(_sprint_blend, 1.0 if want_sprint else 0.0, minf(delta * 8.0, 1.0))
+	var want_aim: bool = is_alive() and ((is_instance_valid(_target_enemy) and _target_enemy_visible) or (current_order == GameConstants.SquadOrder.SUPPRESS and _suppress_timer > 0.0))
+	_aim_blend = lerpf(_aim_blend, 1.0 if want_aim else 0.0, minf(delta * 8.5, 1.0))
 	var target_down: float = 1.0 if (is_downed or is_dead) else 0.0
-	_downed_blend = lerpf(_downed_blend, target_down, minf(delta * 12.0, 1.0))
+	_downed_blend = lerpf(_downed_blend, target_down, minf(delta * 10.0, 1.0))
+	_kia_blend = lerpf(_kia_blend, 1.0 if is_dead else 0.0, minf(delta * 8.0, 1.0))
 	_drag_blend = lerpf(_drag_blend, 1.0 if (is_downed and is_being_dragged) else 0.0, minf(delta * 10.0, 1.0))
 	_recoil_kick = lerpf(_recoil_kick, 0.0, minf(delta * 15.0, 1.0))
 
-	# Whole-body downed collapse (-78 deg X lowered to floor) + drag sway
-	var drag_sway_z: float = sin(_anim_time * 7.5) * 3.5 * _drag_blend
+	# Whole-body downed crawl/brace (-70 deg X) or KIA collapse (-85 deg X) with feet cleanly grounded
+	var drag_sway_z: float = sin(_anim_time * 7.5) * 3.2 * _drag_blend
+	var target_collapse_deg: float = lerpf(-70.0, -85.0, _kia_blend)
+	var target_collapse_y: float = lerpf(0.16, 0.12, _kia_blend)
 	_model_pivot.rotation_degrees = Vector3(
-		lerpf(0.0, -78.0, _downed_blend),
+		lerpf(0.0, target_collapse_deg, _downed_blend),
 		0.0,
 		drag_sway_z
 	)
-	_model_pivot.position.y = lerpf(0.0, 0.22, _downed_blend)
+	_model_pivot.position.y = lerpf(0.0, target_collapse_y, _downed_blend)
 
-	var stride_swing: float = sin(_stride_phase) * 0.58 * speed_ratio * (1.0 - _downed_blend)
-	var bob_y: float = absf(sin(_stride_phase)) * 0.036 * speed_ratio * (1.0 - _downed_blend)
-	var breath: float = sin(_anim_time * 2.1) * 0.008 * (1.0 - _downed_blend)
-	var crouch_drop: float = 0.34 * _crouch_blend
+	var alive_w: float = 1.0 - _downed_blend
+	var brace_w: float = _downed_blend * (1.0 - _kia_blend)
+	var stride_swing: float = sin(_stride_phase) * 0.56 * speed_ratio * alive_w
+	var bob_y: float = absf(sin(_stride_phase)) * 0.034 * speed_ratio * alive_w
+	var breath: float = sin(_anim_time * 2.1) * 0.007 * alive_w
+	var crouch_drop: float = 0.30 * _crouch_blend * alive_w
 	var upper_y_off: float = bob_y + breath - crouch_drop
 
 	if is_instance_valid(_node_leg_l):
-		_node_leg_l.position = _base_leg_l_pos + Vector3(0.0, -0.22 * _crouch_blend, 0.0)
+		_node_leg_l.position = _base_leg_l_pos + Vector3(0.0, -0.20 * _crouch_blend * alive_w, 0.0)
 		_node_leg_l.rotation = _base_leg_l_rot + Vector3(
-			stride_swing + 0.68 * _crouch_blend + 0.14 * _downed_blend,
+			stride_swing + 0.64 * _crouch_blend * alive_w + 0.16 * brace_w + 0.08 * _kia_blend,
 			0.0,
-			-0.08 * _downed_blend
+			-0.07 * _downed_blend
 		)
 
 	if is_instance_valid(_node_leg_r):
-		_node_leg_r.position = _base_leg_r_pos + Vector3(0.0, -0.22 * _crouch_blend, 0.0)
+		_node_leg_r.position = _base_leg_r_pos + Vector3(0.0, -0.20 * _crouch_blend * alive_w, 0.0)
 		_node_leg_r.rotation = _base_leg_r_rot + Vector3(
-			-stride_swing - 0.52 * _crouch_blend - 0.10 * _downed_blend,
+			-stride_swing - 0.50 * _crouch_blend * alive_w - 0.12 * brace_w - 0.05 * _kia_blend,
 			0.0,
-			0.08 * _downed_blend
+			0.07 * _downed_blend
 		)
 
+	var torso_lean_x: float = (-0.14 * _crouch_blend - 0.15 * _sprint_blend - 0.06 * _aim_blend) * alive_w
 	if is_instance_valid(_node_torso):
 		_node_torso.position = _base_torso_pos + Vector3(0.0, upper_y_off, 0.0)
 		_node_torso.rotation = _base_torso_rot + Vector3(
-			-0.14 * _crouch_blend + _recoil_kick * 0.06,
-			cos(_stride_phase) * 0.05 * speed_ratio * (1.0 - _downed_blend),
+			torso_lean_x + _recoil_kick * 0.07 + 0.10 * brace_w,
+			(cos(_stride_phase) * 0.05 * speed_ratio - 0.07 * _aim_blend) * alive_w,
 			0.0
 		)
 
 	if is_instance_valid(_node_head):
 		_node_head.position = _base_head_pos + Vector3(0.0, upper_y_off, 0.0)
 		_node_head.rotation = _base_head_rot + Vector3(
-			0.08 * _crouch_blend + 0.20 * _downed_blend,
-			sin(_anim_time * 0.9) * 0.05 * (1.0 - _downed_blend),
-			0.12 * _downed_blend
+			(0.08 * _crouch_blend + 0.09 * _sprint_blend + 0.04 * _aim_blend) * alive_w + 0.34 * brace_w - 0.12 * _kia_blend,
+			sin(_anim_time * 0.9) * 0.05 * alive_w + sin(_anim_time * 1.4) * 0.08 * brace_w,
+			0.08 * brace_w + 0.16 * _kia_blend
 		)
 
-	var arm_recoil: float = _recoil_kick * 0.12
-	var drag_arm_pull: float = 0.52 * _drag_blend
+	var drag_arm_pull: float = 0.54 * _drag_blend
+	var brace_arm_x: float = -0.38 * brace_w * (1.0 - _drag_blend)
+	# Idle low-ready (-11 deg) smoothly raises to dead-straight -Z (0 deg) when engaging/aiming
+	var ready_pitch: float = lerpf(deg_to_rad(-11.0), 0.0, _aim_blend) - deg_to_rad(5.0) * _sprint_blend
+	var mount_pitch: float = (ready_pitch + _recoil_kick * 0.20) * alive_w
+	var mount_arc: Vector3 = _compute_mount_shoulder_arc(mount_pitch)
+
 	if is_instance_valid(_node_arm_l):
-		_node_arm_l.position = _base_arm_l_pos + Vector3(0.0, upper_y_off, 0.0)
+		_node_arm_l.position = _base_arm_l_pos + Vector3(0.0, upper_y_off, _recoil_kick * 0.022 * alive_w)
 		_node_arm_l.rotation = _base_arm_l_rot + Vector3(
-			arm_recoil - stride_swing * 0.18 + drag_arm_pull,
+			(ready_pitch + _recoil_kick * 0.14 - stride_swing * 0.12) * alive_w + brace_arm_x + drag_arm_pull - 0.25 * _kia_blend,
 			0.0,
-			-0.32 * _downed_blend
+			-0.28 * _downed_blend
 		)
 
 	if is_instance_valid(_node_arm_r):
-		_node_arm_r.position = _base_arm_r_pos + Vector3(0.0, upper_y_off, 0.0)
+		_node_arm_r.position = _base_arm_r_pos + Vector3(0.0, upper_y_off, _recoil_kick * 0.036 * alive_w)
 		_node_arm_r.rotation = _base_arm_r_rot + Vector3(
-			arm_recoil + stride_swing * 0.18 + drag_arm_pull,
+			(ready_pitch + _recoil_kick * 0.22 + stride_swing * 0.10) * alive_w + brace_arm_x + drag_arm_pull - 0.20 * _kia_blend,
 			0.0,
-			0.32 * _downed_blend
+			0.28 * _downed_blend
 		)
 
 	if is_instance_valid(_weapon_mount):
-		_weapon_mount.position = _base_mount_pos + Vector3(0.0, upper_y_off, _recoil_kick * 0.075)
+		_weapon_mount.position = _base_mount_pos + mount_arc + Vector3(0.0, upper_y_off, _recoil_kick * 0.080 * alive_w)
 		_weapon_mount.rotation = _base_mount_rot + Vector3(
-			_recoil_kick * 0.16 - 0.35 * _downed_blend,
+			mount_pitch - 0.32 * _downed_blend,
 			0.0,
-			0.25 * _downed_blend
+			0.22 * _downed_blend
 		)
 
 

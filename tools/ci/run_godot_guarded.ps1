@@ -31,7 +31,7 @@ try {
         $e = Get-Content $tmpErr -Raw
         if ($e) { Write-Host $e.TrimEnd() }
     }
-    if ($code -eq 0 -and ($e -match "SCRIPT ERROR:" -or $e -match "Parse Error:" -or $e -match "Failed to load script")) {
+    if ($code -eq 0 -and ($e -match "SCRIPT ERROR:" -or $e -match "Parse Error:" -or $e -match "Failed to load script" -or $e -match "CrashHandlerException" -or $e -match "Vulkan device was lost" -or $o -match "CrashHandlerException")) {
         $code = 1
     }
     exit $code
