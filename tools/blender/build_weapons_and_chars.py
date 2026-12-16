@@ -1,4 +1,4 @@
-"""Blender 5.3 Procedural PBR Asset Builder — Pack 1 (Weapons + FP Arms) & Pack 2 (Articulated Characters).
+﻿"""Blender 5.3 Procedural PBR Asset Builder â€” Pack 1 (Weapons + FP Arms) & Pack 2 (Articulated Characters).
 Uses physically accurate sRGB->Linear military color grading and crisp smooth/sharp shading per primitive.
 """
 
@@ -8,7 +8,7 @@ import math
 import os
 from mathutils import Vector, Matrix, Euler
 
-ROOT = r"C:\Users\Administrator\.gemini\antigravity\scratch\ChienTruongTayNam77_FPS\assets\models"
+ROOT = r"C:\ChienTruongTayNam77_FPS\assets\models"
 WEAPONS_DIR = os.path.join(ROOT, "weapons")
 CHARS_DIR = os.path.join(ROOT, "characters")
 os.makedirs(WEAPONS_DIR, exist_ok=True)
@@ -270,7 +270,7 @@ def build_pack1_weapons():
     smk = finish_mesh("Smoke_Grenade", bm, mats)
     export_hierarchy([smk], os.path.join(WEAPONS_DIR, "smoke_grenade.glb"))
 
-    # 8. FIRST-PERSON SOLDIER ARMS (Swept naturally from lower-bottom edges forward into rifle grips — zero end-cap facing camera!)
+    # 8. FIRST-PERSON SOLDIER ARMS (Swept naturally from lower-bottom edges forward into rifle grips â€” zero end-cap facing camera!)
     clear_all()
     mats = [M["vn_tunic"], M["skin"], M["vn_webbing"]]
     bm = bmesh.new()

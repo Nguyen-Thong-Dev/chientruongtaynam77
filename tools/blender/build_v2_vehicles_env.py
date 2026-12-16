@@ -1,4 +1,4 @@
-"""Photorealistic AAA v2.0 Asset Builder — Batch 3 (Weathered Armored Vehicles) & Batch 4 (Alpha-Cutout Foliage, Destructibles & Battlefield Props).
+﻿"""Photorealistic AAA v2.0 Asset Builder â€” Batch 3 (Weathered Armored Vehicles) & Batch 4 (Alpha-Cutout Foliage, Destructibles & Battlefield Props).
 Uses REAL Poly Haven PBR Albedo + Normal + Roughness maps + REAL Photographic Alpha-Cutout Foliage Cards!
 Safe for live Blender MCP (NEVER calls read_factory_settings!).
 """
@@ -10,7 +10,7 @@ import os
 import random
 from mathutils import Vector, Matrix, Euler
 
-ROOT = r"C:\Users\Administrator\.gemini\antigravity\scratch\ChienTruongTayNam77_FPS"
+ROOT = r"C:\ChienTruongTayNam77_FPS"
 PBR_DIR = os.path.join(ROOT, "assets", "textures", "pbr")
 FOL_DIR = os.path.join(ROOT, "assets", "textures", "foliage")
 VEH_DIR = os.path.join(ROOT, "assets", "models", "vehicles")

@@ -1,4 +1,4 @@
-"""Blender 5.3 Procedural PBR Asset Builder — Pack 3 (Armored Vehicles) & Pack 4 (16 Tactical/Destructible Env Props).
+﻿"""Blender 5.3 Procedural PBR Asset Builder â€” Pack 3 (Armored Vehicles) & Pack 4 (16 Tactical/Destructible Env Props).
 Uses physically accurate sRGB->Linear gritty military colors, sharp armored hulls, and organic jittered foliage.
 """
 
@@ -9,7 +9,7 @@ import os
 import random
 from mathutils import Vector, Matrix, Euler
 
-ROOT = r"C:\Users\Administrator\.gemini\antigravity\scratch\ChienTruongTayNam77_FPS\assets\models"
+ROOT = r"C:\ChienTruongTayNam77_FPS\assets\models"
 VEH_DIR = os.path.join(ROOT, "vehicles")
 ENV_DIR = os.path.join(ROOT, "env")
 os.makedirs(VEH_DIR, exist_ok=True)
@@ -113,7 +113,7 @@ def add_sphere(bm, radius, segs=14, rings=10, center=(0, 0, 0), scale=(1, 1, 1),
 
 
 def add_foliage_cluster(bm, radius, center, scale=(1, 1, 1), mat_idx=0, seed=1):
-    """Organic faceted foliage crown (icosphere with subtle vertex jitter) — crisp stylized-realistic jungle silhouette."""
+    """Organic faceted foliage crown (icosphere with subtle vertex jitter) â€” crisp stylized-realistic jungle silhouette."""
     rng = random.Random(seed)
     m = Matrix.Translation(center) @ Matrix.Diagonal((scale[0], scale[1], scale[2], 1.0))
     ret = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=radius, matrix=m)

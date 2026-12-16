@@ -1,4 +1,4 @@
-"""Photorealistic AAA v2.0 Asset Builder — Batch 1 (Hero FP Weapons + Anatomical Hands) & Batch 2 (Anatomical Soldiers).
+﻿"""Photorealistic AAA v2.0 Asset Builder â€” Batch 1 (Hero FP Weapons + Anatomical Hands) & Batch 2 (Anatomical Soldiers).
 Uses REAL Poly Haven 512px Albedo + Normal (nor_gl) + Roughness PBR maps with box-projected world UVs!
 Safe for live Blender MCP (NEVER calls read_factory_settings!).
 """
@@ -9,7 +9,7 @@ import math
 import os
 from mathutils import Vector, Matrix, Euler
 
-ROOT = r"C:\Users\Administrator\.gemini\antigravity\scratch\ChienTruongTayNam77_FPS"
+ROOT = r"C:\ChienTruongTayNam77_FPS"
 PBR_DIR = os.path.join(ROOT, "assets", "textures", "pbr")
 WEAPONS_DIR = os.path.join(ROOT, "assets", "models", "weapons")
 CHARS_DIR = os.path.join(ROOT, "assets", "models", "characters")
@@ -203,7 +203,7 @@ def add_sphere(bm, radius, segs=16, rings=12, center=(0, 0, 0), scale=(1, 1, 1),
 
 
 def add_capsule_limb(bm, p0, p1, r0, r1, segs=14, mat_idx=0):
-    """Smooth organic tapered capsule segment from p0 to p1 with spherical end joints — zero harsh stick cylinders!"""
+    """Smooth organic tapered capsule segment from p0 to p1 with spherical end joints â€” zero harsh stick cylinders!"""
     v0, v1 = Vector(p0), Vector(p1)
     d = v1 - v0
     length = d.length
@@ -522,7 +522,7 @@ def build_v2_soldier(is_enemy: bool, out_path: str):
         add_box(bm, (0.086, 0.030, 0.17), (-0.042, 0.135, 0.36), rot=(math.radians(6), 0, math.radians(14)), mat_idx=4, bevel=0.008, smooth=True)
     finish_mesh("Torso", bm, mats_torso, parent=root, location=(0, 0, 0.92), uv_scale=2.4)
 
-    # --- ANATOMICAL HEAD (Continuous Sculpted Human Head Loft — sturdy athletic neck, zero cartoon dot eyes!) ---
+    # --- ANATOMICAL HEAD (Continuous Sculpted Human Head Loft â€” sturdy athletic neck, zero cartoon dot eyes!) ---
     mats_head = [M["skin"], M["hair"], M["vn_helmet"], M["star_red"], M["star_gold"], M["kr_cap"]]
     bm = bmesh.new()
     # Athletic neck smoothly seated into collar

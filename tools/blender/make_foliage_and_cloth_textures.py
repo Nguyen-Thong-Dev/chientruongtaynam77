@@ -11,7 +11,7 @@ except ImportError:
     HAS_PIL = False
 
 BRAIN = r"C:\Users\Administrator\.gemini\antigravity\brain\ce7b87dc-9243-48d6-b896-951e3a6a42ac"
-ROOT = r"C:\Users\Administrator\.gemini\antigravity\scratch\ChienTruongTayNam77_FPS"
+ROOT = r"C:\ChienTruongTayNam77_FPS"
 FOL_DIR = os.path.join(ROOT, "assets", "textures", "foliage")
 PBR_DIR = os.path.join(ROOT, "assets", "textures", "pbr")
 os.makedirs(FOL_DIR, exist_ok=True)
