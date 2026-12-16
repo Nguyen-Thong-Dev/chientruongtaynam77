@@ -1,0 +1,325 @@
+{
+	"chapter_id": "ch01_xa_mat_1977",
+	"chapter_number": 1,
+	"date_label": "24/09/1977",
+	"location_label": "CHỐT BIÊN PHÒNG XA MÁT — TÂN BIÊN, TÂY NINH",
+	"title": "ĐÊM XA MÁT",
+	"subtitle": "Giữ vững cửa khẩu biên giới Tây Ninh giữa màn mưa đêm tập kích",
+	"briefing_paragraphs": [
+		"Đêm 24 tháng 9 năm 1977, lợi dụng cơn mưa rừng tây nam tầm tã, nhiều toán quân Pol Pot bất ngờ vượt biên giới tập kích vào khu vực cửa khẩu và chốt biên phòng Xa Mát thuộc huyện Tân Biên, tỉnh Tây Ninh.",
+		"Dưới ánh pháo sáng dù cam rực cháy giữa bầu trời đêm, Tiểu đội 3 'Bão Lửa' nhận lệnh khẩn cấp bám giữ tuyến bao cát phía nam, đẩy lùi mũi xung phong đầu tiên và không để địch chọc thủng trục lộ biên giới.",
+		"Sau khi bẻ gãy đợt tập kích, tổ xung kích phải sử dụng hỏa lực B41 đánh sập tháp canh quan sát mà địch vừa chiếm giữ, rồi tiến lên giành lại cột cờ biên giới phía bắc chốt Xa Mát."
+	],
+	"default_loadout": {
+		"primary": "akm",
+		"secondary": "b41"
+	},
+	"terrain": {
+		"size": [180.0, 220.0],
+		"height_amp": 3.4,
+		"has_river": false,
+		"river_z": 0.0,
+		"river_width": 0.0,
+		"road_width": 14.0,
+		"biome": "monsoon_outpost"
+	},
+	"player_spawn": [0.0, 0.0, 48.0],
+	"squad_spawns": [
+		[-3.2, 0.0, 50.5],
+		[3.2, 0.0, 50.5],
+		[0.0, 0.0, 52.2]
+	],
+	"destructibles": [
+		{
+			"id": "sb_xamat_01",
+			"type": "sandbag_wall",
+			"pos": [-3.6, 0.0, 39.5],
+			"rot_y": 8.0
+		},
+		{
+			"id": "sb_xamat_02",
+			"type": "sandbag_wall",
+			"pos": [3.6, 0.0, 39.5],
+			"rot_y": -8.0
+		},
+		{
+			"id": "sb_xamat_03",
+			"type": "sandbag_wall",
+			"pos": [-4.2, 0.0, 19.0],
+			"rot_y": 14.0
+		},
+		{
+			"id": "sb_xamat_04",
+			"type": "sandbag_wall",
+			"pos": [4.5, 0.0, 17.5],
+			"rot_y": -12.0
+		},
+		{
+			"id": "barrel_xamat_01",
+			"type": "fuel_barrel",
+			"pos": [-2.2, 0.0, 18.2],
+			"rot_y": 0.0
+		},
+		{
+			"id": "barrel_xamat_02",
+			"type": "fuel_barrel",
+			"pos": [-1.2, 0.0, 17.8],
+			"rot_y": 35.0
+		},
+		{
+			"id": "dshk_xamat_01",
+			"type": "dshk_nest",
+			"pos": [-7.5, 0.0, -15.5],
+			"rot_y": 168.0
+		},
+		{
+			"id": "tower_xamat_01",
+			"type": "watchtower",
+			"pos": [6.5, 0.0, -18.0],
+			"rot_y": 165.0
+		},
+		{
+			"id": "barrel_xamat_03",
+			"type": "fuel_barrel",
+			"pos": [4.2, 0.0, -16.8],
+			"rot_y": 15.0
+		},
+		{
+			"id": "sb_xamat_05",
+			"type": "sandbag_wall",
+			"pos": [-1.5, 0.0, -13.0],
+			"rot_y": 0.0
+		},
+		{
+			"id": "sb_xamat_06",
+			"type": "sandbag_wall",
+			"pos": [4.8, 0.0, -25.5],
+			"rot_y": -18.0
+		},
+		{
+			"id": "bunker_xamat_01",
+			"type": "bunker_log",
+			"pos": [-8.5, 0.0, -49.0],
+			"rot_y": 160.0
+		},
+		{
+			"id": "sb_xamat_07",
+			"type": "sandbag_wall",
+			"pos": [4.5, 0.0, -44.0],
+			"rot_y": -15.0
+		},
+		{
+			"id": "barrel_xamat_04",
+			"type": "fuel_barrel",
+			"pos": [-5.2, 0.0, -47.2],
+			"rot_y": 40.0
+		}
+	],
+	"static_props": [
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [-15.5, 0.0, 32.0],
+			"rot_y": 82.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [16.0, 0.0, 24.0],
+			"rot_y": -78.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/brick_wall_breached.glb",
+			"pos": [10.5, 0.0, 8.0],
+			"rot_y": -25.0,
+			"collider": [3.6, 2.2, 0.55]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [-16.5, 0.0, -4.0],
+			"rot_y": 95.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [17.0, 0.0, -26.0],
+			"rot_y": -90.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/pagoda_gate.glb",
+			"pos": [0.0, 0.0, -34.0],
+			"rot_y": 0.0,
+			"collider": [6.2, 6.0, 1.35]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [-15.5, 0.0, -56.0],
+			"rot_y": 65.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [14.5, 0.0, -55.0],
+			"rot_y": -68.0,
+			"collider": [5.8, 4.6, 4.4]
+		}
+	],
+	"foliage": {
+		"seed": 19770924,
+		"dipterocarp_count": 38,
+		"palm_count": 16,
+		"bamboo_count": 32,
+		"clearing_radius_x": 14.5
+	},
+	"ammo_crates": [
+		[4.2, 0.0, 41.5],
+		[-4.8, 0.0, 4.0],
+		[4.8, 0.0, -29.0]
+	],
+	"vehicles": [],
+	"objectives": [
+		{
+			"id": "obj_ch01_01",
+			"type": "clear_wave",
+			"title": "ĐẨY LÙI ĐỢT TẬP KÍCH ĐÊM",
+			"subtitle": "Tiêu diệt toán bộ binh địch đang tràn vào tuyến bao cát phía nam chốt Xa Mát",
+			"target_pos": [0.0, 0.0, 16.0],
+			"setpiece_id": "xamat_night_raid",
+			"radio_on_start": {
+				"callsign": "HUNG-30",
+				"text": "Báo động toàn chốt! Địch vượt biên tập kích dưới mưa, pháo sáng đã bắn lên! Vào tuyến bao cát giữ chặt cửa khẩu!"
+			},
+			"radio_on_complete": {
+				"callsign": "HUNG-30",
+				"text": "Đợt xung phong đầu của chúng bị bẻ gãy rồi! Phía trước địch đang chiếm tháp canh gỗ và đặt đại liên!"
+			},
+			"enemies": [
+				{
+					"id": "ch01_o1_e1",
+					"archetype": "kr_rifleman",
+					"pos": [-4.5, 0.0, 16.8]
+				},
+				{
+					"id": "ch01_o1_e2",
+					"archetype": "kr_rifleman",
+					"pos": [0.8, 0.0, 14.5]
+				},
+				{
+					"id": "ch01_o1_e3",
+					"archetype": "kr_rifleman",
+					"pos": [5.0, 0.0, 15.5]
+				},
+				{
+					"id": "ch01_o1_e4",
+					"archetype": "kr_rpd",
+					"pos": [-1.8, 0.0, 12.0]
+				},
+				{
+					"id": "ch01_o1_e5",
+					"archetype": "kr_officer",
+					"pos": [3.2, 0.0, 10.5]
+				}
+			]
+		},
+		{
+			"id": "obj_ch01_02",
+			"type": "destroy_prop",
+			"title": "ĐÁNH SẬP THÁP CANH ĐỊCH",
+			"subtitle": "Dùng B41 hoặc bắn nổ thùng nhiên liệu để quật ngã tháp canh quan sát của địch",
+			"target_pos": [6.5, 0.0, -18.0],
+			"target_prop_id": "tower_xamat_01",
+			"setpiece_id": "xamat_watchtower_collapse",
+			"radio_on_start": {
+				"callsign": "DUNG-33",
+				"text": "Phát hiện địch trên tháp canh cánh phải và ổ DShK cánh trái! Dùng B41 hoặc thổi tung thùng xăng chân tháp ngay QUAN-31!"
+			},
+			"radio_on_complete": {
+				"callsign": "NAM-32",
+				"text": "Tháp canh đổ sập rồi! Hỏa điểm cao bị xóa sổ, toàn tiểu đội vượt cổng chốt tiến lên giành lại cột cờ!"
+			},
+			"enemies": [
+				{
+					"id": "ch01_o2_e1",
+					"archetype": "kr_dshk_gunner",
+					"pos": [-7.5, 0.0, -17.0]
+				},
+				{
+					"id": "ch01_o2_e2",
+					"archetype": "kr_rifleman",
+					"pos": [-1.5, 0.0, -14.8]
+				},
+				{
+					"id": "ch01_o2_e3",
+					"archetype": "kr_rpd",
+					"pos": [3.0, 0.0, -21.0]
+				},
+				{
+					"id": "ch01_o2_e4",
+					"archetype": "kr_b40",
+					"pos": [8.5, 0.0, -22.5]
+				},
+				{
+					"id": "ch01_o2_e5",
+					"archetype": "kr_rifleman",
+					"pos": [-4.5, 0.0, -24.0]
+				},
+				{
+					"id": "ch01_o2_e6",
+					"archetype": "kr_officer",
+					"pos": [1.2, 0.0, -26.5]
+				}
+			]
+		},
+		{
+			"id": "obj_ch01_03",
+			"type": "capture_zone",
+			"title": "GIÀNH LẠI CỘT CỜ BIÊN GIỚI",
+			"subtitle": "Quét sạch tàn quân địch và giữ vững khu vực cột cờ cửa khẩu Xa Mát",
+			"target_pos": [0.0, 0.0, -48.0],
+			"capture_radius": 9.5,
+			"capture_time": 10.0,
+			"setpiece_id": "xamat_flagpole_reclaim",
+			"radio_on_start": {
+				"callsign": "HUNG-30",
+				"text": "Tuyến cuối của chúng ngay sân cột cờ phía bắc! Có lô cốt gỗ cánh trái, ném khói áp sát và chiếm lại chốt Xa Mát!"
+			},
+			"radio_on_complete": {
+				"callsign": "HUNG-30",
+				"text": "Chốt Xa Mát đã trở về tay ta! Toàn tiểu đội củng cố công sự, báo về Trung đoàn: biên giới Tây Ninh vẫn đứng vững!"
+			},
+			"enemies": [
+				{
+					"id": "ch01_o3_e1",
+					"archetype": "kr_rifleman",
+					"pos": [-4.0, 0.0, -44.5]
+				},
+				{
+					"id": "ch01_o3_e2",
+					"archetype": "kr_rifleman",
+					"pos": [4.5, 0.0, -46.0]
+				},
+				{
+					"id": "ch01_o3_e3",
+					"archetype": "kr_rpd",
+					"pos": [-7.2, 0.0, -52.5]
+				},
+				{
+					"id": "ch01_o3_e4",
+					"archetype": "kr_b40",
+					"pos": [6.5, 0.0, -51.5]
+				},
+				{
+					"id": "ch01_o3_e5",
+					"archetype": "kr_rifleman",
+					"pos": [0.0, 0.0, -53.5]
+				},
+				{
+					"id": "ch01_o3_e6",
+					"archetype": "kr_officer",
+					"pos": [-1.8, 0.0, -55.0]
+				}
+			]
+		}
+	]
+}

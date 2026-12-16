@@ -1,0 +1,186 @@
+name: Build iOS Unsigned IPA & Update SideStore
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_tag:
+        description: "Release version tag (e.g. v1.0.0)"
+        required: false
+        default: "v1.0.0"
+        type: string
+      runner:
+        description: "macOS runner pool"
+        required: false
+        default: "macos-15-intel"
+        type: choice
+        options:
+          - "macos-15-intel"
+          - "macos-15"
+          - "macos-latest"
+      release_notes:
+        description: "Optional SideStore release notes"
+        required: false
+        default: ""
+        type: string
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build-ios-ipa:
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.runner || 'macos-15-intel' }}
+    permissions:
+      contents: write
+    env:
+      GODOT_VERSION: "4.7.2"
+      GODOT_FULL_TAG: "4.7.2-stable"
+      APP_NAME: "ChienTruongTayNam77"
+      MIN_IOS_VERSION: "16.0"
+      IPA_MAX_MB: "160"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release tag & semantic version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            RAW_TAG="${{ inputs.version_tag }}"
+            [ -z "$RAW_TAG" ] && RAW_TAG="v1.0.0"
+          else
+            RAW_TAG="${GITHUB_REF_NAME}"
+          fi
+          case "$RAW_TAG" in
+            v*) RELEASE_TAG="$RAW_TAG" ;;
+            *)  RELEASE_TAG="v$RAW_TAG" ;;
+          esac
+          APP_VERSION="${RELEASE_TAG#v}"
+          echo "RELEASE_TAG=${RELEASE_TAG}" >> "$GITHUB_ENV"
+          echo "APP_VERSION=${APP_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Static Audit & Asset Verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/ci/static_audit.py --require-assets
+
+      - name: Cache Godot 4.7.2 macOS binary & export templates
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/godot-4.7.2
+          key: godot-4.7.2-${{ runner.os }}
+
+      - name: Download & install Godot 4.7.2-stable + Export Templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          CACHE_DIR="$HOME/.cache/godot-4.7.2"
+          TEMPLATE_DIR="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$CACHE_DIR" "$TEMPLATE_DIR"
+          if [ ! -x "$CACHE_DIR/Godot.app/Contents/MacOS/Godot" ]; then
+            curl -fL --retry 3 "https://github.com/godotengine/godot/releases/download/${GODOT_FULL_TAG}/Godot_v${GODOT_FULL_TAG}_macos.universal.zip" -o "$CACHE_DIR/godot.zip"
+            rm -rf "$CACHE_DIR/Godot.app"
+            unzip -q "$CACHE_DIR/godot.zip" -d "$CACHE_DIR"
+            rm -f "$CACHE_DIR/godot.zip"
+            chmod +x "$CACHE_DIR/Godot.app/Contents/MacOS/Godot"
+          fi
+          if [ ! -f "$CACHE_DIR/templates/ios.zip" ]; then
+            curl -fL --retry 3 "https://github.com/godotengine/godot/releases/download/${GODOT_FULL_TAG}/Godot_v${GODOT_FULL_TAG}_export_templates.tpz" -o "$CACHE_DIR/templates.tpz"
+            rm -rf "$CACHE_DIR/templates"
+            unzip -q "$CACHE_DIR/templates.tpz" -d "$CACHE_DIR"
+            rm -f "$CACHE_DIR/templates.tpz"
+          fi
+          cp -Rf "$CACHE_DIR/templates/." "$TEMPLATE_DIR/"
+          echo "GODOT_BIN=$CACHE_DIR/Godot.app/Contents/MacOS/Godot" >> "$GITHUB_ENV"
+
+      - name: Sync iOS export preset version
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, re
+          ver = os.environ["APP_VERSION"]
+          min_ios = os.environ.get("MIN_IOS_VERSION", "16.0")
+          with open("export_presets.cfg", "r", encoding="utf-8") as f:
+              txt = f.read()
+          txt = re.sub(r'application/short_version="[^"]*"', f'application/short_version="{ver}"', txt)
+          txt = re.sub(r'application/version="[^"]*"', f'application/version="{ver}"', txt)
+          txt = re.sub(r'application/min_ios_version="[^"]*"', f'application/min_ios_version="{min_ios}"', txt)
+          with open("export_presets.cfg", "w", encoding="utf-8") as f:
+              f.write(txt)
+          PY
+
+      - name: Import project & export unsigned iOS Xcode project
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/ios
+          "$GODOT_BIN" --headless --audio-driver Dummy --import
+          "$GODOT_BIN" --headless --audio-driver Dummy --export-release "iOS" "build/ios/${APP_NAME}.xcodeproj"
+
+      - name: Build unsigned .app via xcodebuild & package .ipa
+        shell: bash
+        run: |
+          set -euo pipefail
+          XCODE_OUT="$(pwd)/build/ios/xcode_out"
+          mkdir -p "$XCODE_OUT"
+          xcodebuild \
+            -project "build/ios/${APP_NAME}.xcodeproj" \
+            -configuration Release \
+            -sdk iphoneos \
+            -arch arm64 \
+            CONFIGURATION_BUILD_DIR="$XCODE_OUT" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            DEVELOPMENT_TEAM="" \
+            build
+          APP_PATH="$(find "$XCODE_OUT" -maxdepth 2 -name "*.app" -type d | head -n 1)"
+          IPA_NAME="${APP_NAME}-${APP_VERSION}.ipa"
+          IPA_PATH="$(pwd)/build/${IPA_NAME}"
+          rm -rf build/ipa "$IPA_PATH"
+          mkdir -p build/ipa/Payload
+          cp -R "$APP_PATH" build/ipa/Payload/
+          (cd build/ipa && zip -r -y "$IPA_PATH" Payload)
+          echo "IPA_PATH=${IPA_PATH}" >> "$GITHUB_ENV"
+          echo "IPA_NAME=${IPA_NAME}" >> "$GITHUB_ENV"
+
+      - name: Create or update GitHub Release with IPA
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: "Chien Truong Tay Nam 77-79 ${{ env.RELEASE_TAG }}"
+          files: ${{ env.IPA_PATH }}
+          generate_release_notes: true
+
+      - name: Update SideStore apps.json & commit to main
+        shell: bash
+        env:
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: |
+          set -euo pipefail
+          git checkout -- .
+          git fetch origin main
+          git checkout -B main origin/main
+          python3 scripts/update_apps_json.py \
+            --repo "${GITHUB_REPOSITORY}" \
+            --branch "main" \
+            --apps-json apps.json \
+            --tag "${RELEASE_TAG}" \
+            --version "${APP_VERSION}" \
+            --min-os "${MIN_IOS_VERSION}" \
+            --ipa "${IPA_PATH}" \
+            --notes "${RELEASE_NOTES}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(sidestore): update apps.json for ${RELEASE_TAG}"
+            git push origin main
+          fi

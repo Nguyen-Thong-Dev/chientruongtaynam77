@@ -1,0 +1,55 @@
+; Engine configuration file.
+; Chien Truong Tay Nam 77-79: Tieu Doi Xung Kich (AAA Mobile FPS Campaign)
+
+config_version=5
+
+[application]
+
+config/name="Chien Truong Tay Nam 77-79"
+config/description="Battlefield-style AAA Mobile FPS Campaign: Tieu Doi 3 (1977-1979)"
+config/version="1.0.0"
+run/main_scene="res://scenes/Main.tscn"
+config/features=PackedStringArray("4.7", "Mobile")
+config/icon="res://assets/textures/app_icon.png"
+
+[autoload]
+
+EventBus="*res://core/EventBus.gd"
+DataCatalog="*res://core/DataCatalog.gd"
+CampaignState="*res://core/CampaignState.gd"
+AudioManager="*res://world/AudioManager.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/size/resizable=true
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=0
+window/vsync/vsync_mode=1
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=false
+
+[layer_names]
+
+3d_physics/layer_1="WORLD_STATIC"
+3d_physics/layer_2="DESTRUCTIBLE"
+3d_physics/layer_3="PLAYER"
+3d_physics/layer_4="SQUAD_ALLY"
+3d_physics/layer_5="ENEMY"
+3d_physics/layer_6="VEHICLE"
+3d_physics/layer_7="PROJECTILE_HITBOX"
+3d_physics/layer_8="SMOKE_OCCLUDER"
+
+[rendering]
+
+renderer/rendering_method="mobile"
+renderer/rendering_method.mobile="mobile"
+textures/vram_compression/import_etc2_astc=true
+anti_aliasing/quality/msaa_3d=1
+lights_and_shadows/directional_shadow/size=2048
+lights_and_shadows/directional_shadow/size.mobile=2048
+environment/defaults/default_clear_color=Color(0.08, 0.09, 0.1, 1)

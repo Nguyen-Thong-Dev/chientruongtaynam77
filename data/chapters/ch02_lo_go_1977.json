@@ -1,0 +1,319 @@
+{
+	"chapter_id": "ch02_lo_go_1977",
+	"chapter_number": 2,
+	"date_label": "19/12/1977",
+	"location_label": "RỪNG KHỘP LÒ GÒ — TÂY NINH",
+	"title": "LỬA RỪNG LÒ GÒ",
+	"subtitle": "Phản kích xuyên rừng khộp cùng Sư đoàn 302, đập tan cụm lô cốt biên giới",
+	"briefing_paragraphs": [
+		"Sáng 19 tháng 12 năm 1977, trong nắng bình minh vàng rực xuyên qua tán rừng dầu khộp Lò Gò, các đơn vị Sư đoàn 302 mở đợt phản kích quyết liệt nhằm quét sạch các bàn đạp lấn chiếm của quân Khmer Đỏ dọc biên giới Tây Ninh.",
+		"Địch đã cài cắm nhiều ổ phục kích giữa những lùm tre dày đặc dọc đường mòn đất đỏ và dựng cụm lô cốt gỗ đất kiên cố có đại liên DShK 12.7mm khống chế trục tiến quân của ta.",
+		"Tiểu đội 3 'Bão Lửa' đi đầu mở cửa: phá vỡ vòng phục kích đường mòn, tiêu diệt lô cốt trung tâm Lò Gò bằng hỏa lực B41 và cối 82mm, sau đó đánh chiếm điểm cao biên giới phía bắc."
+	],
+	"default_loadout": {
+		"primary": "rpd",
+		"secondary": "b41"
+	},
+	"terrain": {
+		"size": [180.0, 220.0],
+		"height_amp": 5.2,
+		"has_river": false,
+		"river_z": 0.0,
+		"river_width": 0.0,
+		"road_width": 12.0,
+		"biome": "dipterocarp_jungle"
+	},
+	"player_spawn": [0.0, 0.0, 48.0],
+	"squad_spawns": [
+		[-3.0, 0.0, 50.5],
+		[3.0, 0.0, 50.5],
+		[0.0, 0.0, 52.0]
+	],
+	"destructibles": [
+		{
+			"id": "sb_logo_01",
+			"type": "sandbag_wall",
+			"pos": [-3.4, 0.0, 38.0],
+			"rot_y": 10.0
+		},
+		{
+			"id": "sb_logo_02",
+			"type": "sandbag_wall",
+			"pos": [3.8, 0.0, 36.5],
+			"rot_y": -14.0
+		},
+		{
+			"id": "sb_logo_03",
+			"type": "sandbag_wall",
+			"pos": [-4.8, 0.0, 17.5],
+			"rot_y": 22.0
+		},
+		{
+			"id": "sb_logo_04",
+			"type": "sandbag_wall",
+			"pos": [4.6, 0.0, 16.0],
+			"rot_y": -20.0
+		},
+		{
+			"id": "barrel_logo_01",
+			"type": "fuel_barrel",
+			"pos": [2.8, 0.0, 15.2],
+			"rot_y": 0.0
+		},
+		{
+			"id": "barrel_logo_02",
+			"type": "fuel_barrel",
+			"pos": [-6.2, 0.0, 13.0],
+			"rot_y": 28.0
+		},
+		{
+			"id": "bunker_logo_01",
+			"type": "bunker_log",
+			"pos": [0.0, 0.0, -20.0],
+			"rot_y": 180.0
+		},
+		{
+			"id": "dshk_logo_01",
+			"type": "dshk_nest",
+			"pos": [-7.8, 0.0, -16.5],
+			"rot_y": 166.0
+		},
+		{
+			"id": "barrel_logo_03",
+			"type": "fuel_barrel",
+			"pos": [3.2, 0.0, -18.2],
+			"rot_y": 12.0
+		},
+		{
+			"id": "barrel_logo_04",
+			"type": "fuel_barrel",
+			"pos": [4.3, 0.0, -18.8],
+			"rot_y": 48.0
+		},
+		{
+			"id": "watchtower_logo_01",
+			"type": "watchtower",
+			"pos": [9.5, 0.0, -24.5],
+			"rot_y": -155.0
+		},
+		{
+			"id": "sb_logo_05",
+			"type": "sandbag_wall",
+			"pos": [-4.5, 0.0, -34.0],
+			"rot_y": 12.0
+		},
+		{
+			"id": "mortar_logo_01",
+			"type": "mortar_82mm",
+			"pos": [6.0, 0.0, -50.0],
+			"rot_y": 180.0
+		},
+		{
+			"id": "sb_logo_06",
+			"type": "sandbag_wall",
+			"pos": [-2.5, 0.0, -45.5],
+			"rot_y": -8.0
+		}
+	],
+	"static_props": [
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [-14.5, 0.0, 24.0],
+			"rot_y": 72.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/bunker_log_breached.glb",
+			"pos": [11.5, 0.0, 14.0],
+			"rot_y": -145.0,
+			"collider": [4.6, 1.0, 3.6]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [15.0, 0.0, 0.0],
+			"rot_y": -85.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/sandbag_wall_breached.glb",
+			"pos": [-9.5, 0.0, -4.0],
+			"rot_y": 30.0,
+			"collider": [2.6, 0.55, 0.75]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [-15.5, 0.0, -32.0],
+			"rot_y": 100.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [14.8, 0.0, -45.0],
+			"rot_y": -75.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/pagoda_gate.glb",
+			"pos": [-13.0, 0.0, -57.0],
+			"rot_y": 30.0,
+			"collider": [6.2, 6.0, 1.35]
+		}
+	],
+	"foliage": {
+		"seed": 19771219,
+		"dipterocarp_count": 56,
+		"palm_count": 14,
+		"bamboo_count": 46,
+		"clearing_radius_x": 12.5
+	},
+	"ammo_crates": [
+		[-3.6, 0.0, 40.5],
+		[4.5, 0.0, 2.0],
+		[-4.8, 0.0, -32.0]
+	],
+	"vehicles": [],
+	"objectives": [
+		{
+			"id": "obj_ch02_01",
+			"type": "clear_wave",
+			"title": "PHÁ VỠ PHỤC KÍCH ĐƯỜNG MÒN",
+			"subtitle": "Tiêu diệt chốt phục kích của Khmer Đỏ ẩn nấp hai bên đường mòn rừng khộp",
+			"target_pos": [0.0, 0.0, 15.0],
+			"setpiece_id": "logo_trail_ambush",
+			"radio_on_start": {
+				"callsign": "HUNG-30",
+				"text": "Sư đoàn 302 đã phát lệnh tổng phản kích! Cẩn thận hai bên bìa rừng khộp phía trước, có dấu hiệu phục kích!"
+			},
+			"radio_on_complete": {
+				"callsign": "NAM-32",
+				"text": "Quét sạch ổ phục kích đầu đường mòn rồi! Phía trước lộ ra lô cốt gỗ đất cực kiên cố có đại liên DShK bảo vệ!"
+			},
+			"enemies": [
+				{
+					"id": "ch02_o1_e1",
+					"archetype": "kr_rifleman",
+					"pos": [-5.2, 0.0, 15.5]
+				},
+				{
+					"id": "ch02_o1_e2",
+					"archetype": "kr_rifleman",
+					"pos": [4.8, 0.0, 14.0]
+				},
+				{
+					"id": "ch02_o1_e3",
+					"archetype": "kr_rpd",
+					"pos": [0.5, 0.0, 11.5]
+				},
+				{
+					"id": "ch02_o1_e4",
+					"archetype": "kr_rifleman",
+					"pos": [-3.0, 0.0, 9.5]
+				},
+				{
+					"id": "ch02_o1_e5",
+					"archetype": "kr_officer",
+					"pos": [3.5, 0.0, 8.5]
+				}
+			]
+		},
+		{
+			"id": "obj_ch02_02",
+			"type": "destroy_prop",
+			"title": "PHÁ HỦY LÔ CỐT GỖ ĐẤT LÒ GÒ",
+			"subtitle": "Phối hợp B41, thùng xăng và hỏa lực cối 82mm đánh sập lô cốt trung tâm địch",
+			"target_pos": [0.0, 0.0, -20.0],
+			"target_prop_id": "bunker_logo_01",
+			"setpiece_id": "logo_bunker_breach",
+			"radio_on_start": {
+				"callsign": "DUNG-33",
+				"text": "Lô cốt gỗ đất án ngữ giữa trục đường! Đạn súng trường khó xuyên, dùng B41 hoặc chỉ thị cối 82mm đập tan nó ngay!"
+			},
+			"radio_on_complete": {
+				"callsign": "HUNG-30",
+				"text": "Lô cốt Lò Gò nổ tung rồi! Tranh thủ khói bụi chưa tan, toàn tiểu đội xung phong đánh chiếm đồi biên giới phía bắc!"
+			},
+			"enemies": [
+				{
+					"id": "ch02_o2_e1",
+					"archetype": "kr_dshk_gunner",
+					"pos": [-7.8, 0.0, -18.0]
+				},
+				{
+					"id": "ch02_o2_e2",
+					"archetype": "kr_rifleman",
+					"pos": [-3.2, 0.0, -16.5]
+				},
+				{
+					"id": "ch02_o2_e3",
+					"archetype": "kr_rpd",
+					"pos": [5.5, 0.0, -21.5]
+				},
+				{
+					"id": "ch02_o2_e4",
+					"archetype": "kr_b40",
+					"pos": [7.5, 0.0, -26.5]
+				},
+				{
+					"id": "ch02_o2_e5",
+					"archetype": "kr_rifleman",
+					"pos": [-4.5, 0.0, -25.0]
+				},
+				{
+					"id": "ch02_o2_e6",
+					"archetype": "kr_officer",
+					"pos": [0.5, 0.0, -26.0]
+				}
+			]
+		},
+		{
+			"id": "obj_ch02_03",
+			"type": "capture_zone",
+			"title": "CHIẾM ĐỒI BIÊN GIỚI LÒ GÒ",
+			"subtitle": "Tiêu diệt khẩu đội cối 82mm và làm chủ hoàn toàn điểm cao biên giới",
+			"target_pos": [0.0, 0.0, -48.0],
+			"capture_radius": 9.5,
+			"capture_time": 10.0,
+			"setpiece_id": "logo_hillock_secure",
+			"radio_on_start": {
+				"callsign": "NAM-32",
+				"text": "Trên đồi phía trước địch có khẩu đội cối 82mm đang chỉnh tầm! Áp sát nhanh, không cho chúng kịp bắn chặn!"
+			},
+			"radio_on_complete": {
+				"callsign": "HUNG-30",
+				"text": "Điểm cao Lò Gò đã thuộc về ta! Toàn tuyến rừng khộp được khai thông cho đại quân Sư đoàn 302 tiến lên!"
+			},
+			"enemies": [
+				{
+					"id": "ch02_o3_e1",
+					"archetype": "kr_mortar_crew",
+					"pos": [4.6, 0.0, -51.2]
+				},
+				{
+					"id": "ch02_o3_e2",
+					"archetype": "kr_rifleman",
+					"pos": [-2.8, 0.0, -47.2]
+				},
+				{
+					"id": "ch02_o3_e3",
+					"archetype": "kr_rpd",
+					"pos": [-6.5, 0.0, -51.0]
+				},
+				{
+					"id": "ch02_o3_e4",
+					"archetype": "kr_b40",
+					"pos": [7.5, 0.0, -47.0]
+				},
+				{
+					"id": "ch02_o3_e5",
+					"archetype": "kr_rifleman",
+					"pos": [0.8, 0.0, -53.5]
+				},
+				{
+					"id": "ch02_o3_e6",
+					"archetype": "kr_officer",
+					"pos": [-1.5, 0.0, -55.0]
+				}
+			]
+		}
+	]
+}

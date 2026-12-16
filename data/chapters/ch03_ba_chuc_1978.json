@@ -1,0 +1,344 @@
+{
+	"chapter_id": "ch03_ba_chuc_1978",
+	"chapter_number": 3,
+	"date_label": "28/04/1978",
+	"location_label": "THỊ TRẤN BA CHÚC — TRI TÔN, AN GIANG",
+	"title": "BÌNH MINH BA CHÚC",
+	"subtitle": "Đột phá hẻm gạch, dập tắt trận địa cối và giải cứu đồng bào tại chùa Tam Bửu",
+	"briefing_paragraphs": [
+		"Cuối tháng 4 năm 1978, sau nhiều ngày quân Pol Pot tràn sang gây thảm họa tang thương tại thị trấn Ba Chúc dưới chân núi Tượng, huyện Tri Tôn, An Giang, các mũi chủ lực của ta thần tốc áp sát giải phóng thị trấn trong buổi sáng mù khói đạn.",
+		"Địch lợi dụng các dãy tường gạch và sân nhà dân lập ổ đại liên 12.7mm ghìm chặt trục phố chính, đồng thời bố trí trận địa cối 82mm bắn chặn đường tiến về khu vực chùa Tam Bửu.",
+		"Tiểu đội 3 được trang bị súng phóng lựu M79 40mm để phá tường gạch mở lối đánh thọc sườn, dập tắt ổ đại liên và trận địa cối địch, kịp thời giải vây khu trú ẩn chùa Tam Bửu."
+	],
+	"default_loadout": {
+		"primary": "akm",
+		"secondary": "m79"
+	},
+	"terrain": {
+		"size": [180.0, 220.0],
+		"height_amp": 2.6,
+		"has_river": false,
+		"river_z": 0.0,
+		"river_width": 0.0,
+		"road_width": 16.0,
+		"biome": "town_pagoda"
+	},
+	"player_spawn": [0.0, 0.0, 48.0],
+	"squad_spawns": [
+		[-3.2, 0.0, 50.5],
+		[3.2, 0.0, 50.5],
+		[0.0, 0.0, 52.0]
+	],
+	"destructibles": [
+		{
+			"id": "sb_bachuc_01",
+			"type": "sandbag_wall",
+			"pos": [-4.2, 0.0, 38.5],
+			"rot_y": 8.0
+		},
+		{
+			"id": "sb_bachuc_02",
+			"type": "sandbag_wall",
+			"pos": [4.2, 0.0, 38.5],
+			"rot_y": -8.0
+		},
+		{
+			"id": "wall_bachuc_01",
+			"type": "brick_wall",
+			"pos": [-5.4, 0.0, 23.0],
+			"rot_y": 0.0
+		},
+		{
+			"id": "wall_bachuc_02",
+			"type": "brick_wall",
+			"pos": [5.4, 0.0, 23.0],
+			"rot_y": 0.0
+		},
+		{
+			"id": "wall_bachuc_03",
+			"type": "brick_wall",
+			"pos": [0.0, 0.0, 24.5],
+			"rot_y": 0.0
+		},
+		{
+			"id": "dshk_bachuc_01",
+			"type": "dshk_nest",
+			"pos": [0.0, 0.0, 12.0],
+			"rot_y": 180.0
+		},
+		{
+			"id": "barrel_bachuc_01",
+			"type": "fuel_barrel",
+			"pos": [2.8, 0.0, 12.6],
+			"rot_y": 20.0
+		},
+		{
+			"id": "sb_bachuc_03",
+			"type": "sandbag_wall",
+			"pos": [-5.5, 0.0, 13.5],
+			"rot_y": 18.0
+		},
+		{
+			"id": "wall_bachuc_04",
+			"type": "brick_wall",
+			"pos": [-4.8, 0.0, -8.5],
+			"rot_y": 14.0
+		},
+		{
+			"id": "wall_bachuc_05",
+			"type": "brick_wall",
+			"pos": [5.0, 0.0, -8.5],
+			"rot_y": -14.0
+		},
+		{
+			"id": "mortar_bachuc_01",
+			"type": "mortar_82mm",
+			"pos": [3.5, 0.0, -22.0],
+			"rot_y": 180.0
+		},
+		{
+			"id": "mortar_bachuc_02",
+			"type": "mortar_82mm",
+			"pos": [-3.8, 0.0, -23.0],
+			"rot_y": 180.0
+		},
+		{
+			"id": "barrel_bachuc_02",
+			"type": "fuel_barrel",
+			"pos": [1.2, 0.0, -21.4],
+			"rot_y": 0.0
+		},
+		{
+			"id": "sb_bachuc_04",
+			"type": "sandbag_wall",
+			"pos": [0.0, 0.0, -16.5],
+			"rot_y": 0.0
+		},
+		{
+			"id": "wall_bachuc_06",
+			"type": "brick_wall",
+			"pos": [0.0, 0.0, -37.0],
+			"rot_y": 0.0
+		}
+	],
+	"static_props": [
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [-12.5, 0.0, 34.0],
+			"rot_y": 90.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [12.5, 0.0, 32.0],
+			"rot_y": -90.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [-13.0, 0.0, 12.0],
+			"rot_y": 90.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [13.0, 0.0, 10.0],
+			"rot_y": -90.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/pagoda_gate.glb",
+			"pos": [0.0, 0.0, 1.0],
+			"rot_y": 0.0,
+			"collider": [6.2, 6.0, 1.35]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [-13.5, 0.0, -16.0],
+			"rot_y": 90.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [13.5, 0.0, -18.0],
+			"rot_y": -90.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/pagoda_gate.glb",
+			"pos": [0.0, 0.0, -44.0],
+			"rot_y": 0.0,
+			"collider": [6.2, 6.0, 1.35]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [-12.5, 0.0, -54.0],
+			"rot_y": 75.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [12.5, 0.0, -54.0],
+			"rot_y": -75.0,
+			"collider": [5.8, 4.6, 4.4]
+		}
+	],
+	"foliage": {
+		"seed": 19780428,
+		"dipterocarp_count": 26,
+		"palm_count": 28,
+		"bamboo_count": 24,
+		"clearing_radius_x": 16.5
+	},
+	"ammo_crates": [
+		[4.6, 0.0, 39.0],
+		[-5.2, 0.0, 4.0],
+		[5.2, 0.0, -30.5]
+	],
+	"vehicles": [],
+	"objectives": [
+		{
+			"id": "obj_ch03_01",
+			"type": "destroy_prop",
+			"title": "PHÁ Ổ ĐẠI LIÊN 12.7 LY TRONG SÂN",
+			"subtitle": "Phá tường gạch bằng M79 mở cửa đột phá và diệt ổ đại liên DShK khóa đầu phố",
+			"target_pos": [0.0, 0.0, 12.0],
+			"target_prop_id": "dshk_bachuc_01",
+			"setpiece_id": "bachuc_courtyard_breach",
+			"radio_on_start": {
+				"callsign": "HUNG-30",
+				"text": "Ổ đại liên 12.7mm địch đang quét rát qua sân gạch phía trước! Phá tường gạch mở lối đánh thọc sườn, cứu lấy thị trấn Ba Chúc!"
+			},
+			"radio_on_complete": {
+				"callsign": "NAM-32",
+				"text": "Ổ đại liên câm họng rồi! Nghe tiếng đạn cối địch đề-pa ngay sân sau cổng tam quan, tiến lên dập tắt chúng ngay!"
+			},
+			"enemies": [
+				{
+					"id": "ch03_o1_e1",
+					"archetype": "kr_dshk_gunner",
+					"pos": [0.0, 0.0, 10.6]
+				},
+				{
+					"id": "ch03_o1_e2",
+					"archetype": "kr_rifleman",
+					"pos": [-5.5, 0.0, 11.8]
+				},
+				{
+					"id": "ch03_o1_e3",
+					"archetype": "kr_rifleman",
+					"pos": [5.2, 0.0, 15.0]
+				},
+				{
+					"id": "ch03_o1_e4",
+					"archetype": "kr_rifleman",
+					"pos": [-3.0, 0.0, 16.5]
+				},
+				{
+					"id": "ch03_o1_e5",
+					"archetype": "kr_officer",
+					"pos": [4.0, 0.0, 8.0]
+				}
+			]
+		},
+		{
+			"id": "obj_ch03_02",
+			"type": "destroy_prop",
+			"title": "TIÊU DIỆT TRẬN ĐỊA CỐI 82 LY ĐỊCH",
+			"subtitle": "Vượt cổng phố và phá hủy khẩu đội cối 82mm đang pháo kích khu dân cư",
+			"target_pos": [3.5, 0.0, -22.0],
+			"target_prop_id": "mortar_bachuc_01",
+			"setpiece_id": "bachuc_mortar_silenced",
+			"radio_on_start": {
+				"callsign": "DUNG-33",
+				"text": "Trận địa cối 82mm của chúng đặt ngay phía sau hai bức tường gạch! Bắn nổ thùng xăng giữa trận địa để thổi bay khẩu đội!"
+			},
+			"radio_on_complete": {
+				"callsign": "DUNG-33",
+				"text": "Khẩu đội cối địch tan xác rồi! Phía bắc là cổng chùa Tam Bửu, đồng bào đang kẹt bên trong, xung phong!"
+			},
+			"enemies": [
+				{
+					"id": "ch03_o2_e1",
+					"archetype": "kr_mortar_crew",
+					"pos": [4.6, 0.0, -23.5]
+				},
+				{
+					"id": "ch03_o2_e2",
+					"archetype": "kr_mortar_crew",
+					"pos": [-4.8, 0.0, -24.5]
+				},
+				{
+					"id": "ch03_o2_e3",
+					"archetype": "kr_rifleman",
+					"pos": [-3.5, 0.0, -13.5]
+				},
+				{
+					"id": "ch03_o2_e4",
+					"archetype": "kr_rpd",
+					"pos": [0.0, 0.0, -18.2]
+				},
+				{
+					"id": "ch03_o2_e5",
+					"archetype": "kr_b40",
+					"pos": [6.5, 0.0, -25.5]
+				},
+				{
+					"id": "ch03_o2_e6",
+					"archetype": "kr_rifleman",
+					"pos": [-6.5, 0.0, -19.0]
+				}
+			]
+		},
+		{
+			"id": "obj_ch03_03",
+			"type": "capture_zone",
+			"title": "BẢO VỆ KHU TRÚ ẨN CHÙA TAM BỬU",
+			"subtitle": "Vượt cổng tam quan, tiêu diệt tàn quân địch và bảo vệ an toàn sân chùa Tam Bửu",
+			"target_pos": [0.0, 0.0, -53.0],
+			"capture_radius": 10.0,
+			"capture_time": 10.0,
+			"setpiece_id": "bachuc_pagoda_rescued",
+			"radio_on_start": {
+				"callsign": "HUNG-30",
+				"text": "Phá bức tường chắn cuối cùng rồi tràn qua cổng chùa Tam Bửu! Không cho bất kỳ tên địch nào tiến vào sân chùa!"
+			},
+			"radio_on_complete": {
+				"callsign": "HUNG-30",
+				"text": "Chùa Tam Bửu đã an toàn! Gọi quân y và đội cứu hộ tiến vào ngay. Ba Chúc đã được giải phóng!"
+			},
+			"enemies": [
+				{
+					"id": "ch03_o3_e1",
+					"archetype": "kr_rifleman",
+					"pos": [-4.5, 0.0, -49.0]
+				},
+				{
+					"id": "ch03_o3_e2",
+					"archetype": "kr_rifleman",
+					"pos": [4.5, 0.0, -49.5]
+				},
+				{
+					"id": "ch03_o3_e3",
+					"archetype": "kr_rpd",
+					"pos": [-6.2, 0.0, -55.0]
+				},
+				{
+					"id": "ch03_o3_e4",
+					"archetype": "kr_rpd",
+					"pos": [6.0, 0.0, -54.5]
+				},
+				{
+					"id": "ch03_o3_e5",
+					"archetype": "kr_b40",
+					"pos": [1.8, 0.0, -57.5]
+				},
+				{
+					"id": "ch03_o3_e6",
+					"archetype": "kr_officer",
+					"pos": [-1.5, 0.0, -58.0]
+				}
+			]
+		}
+	]
+}

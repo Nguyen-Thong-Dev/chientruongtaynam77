@@ -1,0 +1,403 @@
+{
+	"chapter_id": "ch05_phnom_penh_1979",
+	"chapter_number": 5,
+	"date_label": "07/01/1979",
+	"location_label": "CỬA NGÕ THỦ ĐÔ PHNÔM PÊNH — CAMPUCHIA",
+	"title": "THẦN TỐC PHNÔM PÊNH",
+	"subtitle": "Tổng tiến công hiệp đồng binh chủng trên đại lộ tiến vào Quảng trường Giải phóng",
+	"briefing_paragraphs": [
+		"Sáng 7 tháng 1 năm 1979, dưới bầu trời mùa khô trong xanh rực nắng, các mũi thọc sâu tăng thiết giáp và bộ binh Quân tình nguyện Việt Nam cùng lực lượng vũ trang cách mạng Campuchia đồng loạt tiến thẳng vào cửa ngõ thủ đô Phnôm Pênh.",
+		"Chế độ diệt chủng Pol Pot tung lực lượng ngoan cố cuối cùng gồm xe bọc thép M113, chiến lũy tường gạch và hầm chỉ huy kiên cố chắn ngang đại lộ hòng trì hoãn cuộc tháo chạy.",
+		"Cùng xe tăng T-54 và thiết giáp M113 dẫn đầu đại lộ, Tiểu đội 3 'Bão Lửa' phải diệt gọn thiết giáp địch, đánh sập hầm chỉ huy cửa ngõ và bắn pháo sáng chiến thắng trên Quảng trường Giải phóng!"
+	],
+	"default_loadout": {
+		"primary": "rpd",
+		"secondary": "b41"
+	},
+	"terrain": {
+		"size": [180.0, 220.0],
+		"height_amp": 2.2,
+		"has_river": false,
+		"river_z": 0.0,
+		"river_width": 0.0,
+		"road_width": 20.0,
+		"biome": "urban_boulevard"
+	},
+	"player_spawn": [0.0, 0.0, 48.0],
+	"squad_spawns": [
+		[-3.6, 0.0, 50.5],
+		[3.6, 0.0, 50.5],
+		[0.0, 0.0, 52.2]
+	],
+	"destructibles": [
+		{
+			"id": "sb_pp_01",
+			"type": "sandbag_wall",
+			"pos": [-6.8, 0.0, 35.0],
+			"rot_y": 8.0
+		},
+		{
+			"id": "sb_pp_02",
+			"type": "sandbag_wall",
+			"pos": [6.8, 0.0, 35.0],
+			"rot_y": -8.0
+		},
+		{
+			"id": "wall_pp_01",
+			"type": "brick_wall",
+			"pos": [-7.8, 0.0, 18.0],
+			"rot_y": 10.0
+		},
+		{
+			"id": "wall_pp_02",
+			"type": "brick_wall",
+			"pos": [7.8, 0.0, 18.0],
+			"rot_y": -10.0
+		},
+		{
+			"id": "barrel_pp_01",
+			"type": "fuel_barrel",
+			"pos": [-6.0, 0.0, 15.8],
+			"rot_y": 0.0
+		},
+		{
+			"id": "dshk_pp_01",
+			"type": "dshk_nest",
+			"pos": [8.8, 0.0, 9.5],
+			"rot_y": -166.0
+		},
+		{
+			"id": "wall_pp_03",
+			"type": "brick_wall",
+			"pos": [-7.4, 0.0, -10.0],
+			"rot_y": 0.0
+		},
+		{
+			"id": "wall_pp_04",
+			"type": "brick_wall",
+			"pos": [7.4, 0.0, -10.0],
+			"rot_y": 0.0
+		},
+		{
+			"id": "barrel_pp_02",
+			"type": "fuel_barrel",
+			"pos": [5.4, 0.0, -11.5],
+			"rot_y": 25.0
+		},
+		{
+			"id": "mortar_pp_01",
+			"type": "mortar_82mm",
+			"pos": [-9.5, 0.0, -16.5],
+			"rot_y": 180.0
+		},
+		{
+			"id": "bunker_command_01",
+			"type": "bunker_log",
+			"pos": [0.0, 0.0, -28.0],
+			"rot_y": 180.0
+		},
+		{
+			"id": "dshk_pp_02",
+			"type": "dshk_nest",
+			"pos": [-8.2, 0.0, -26.0],
+			"rot_y": 165.0
+		},
+		{
+			"id": "watchtower_pp_01",
+			"type": "watchtower",
+			"pos": [9.8, 0.0, -27.5],
+			"rot_y": -162.0
+		},
+		{
+			"id": "barrel_pp_03",
+			"type": "fuel_barrel",
+			"pos": [3.4, 0.0, -26.5],
+			"rot_y": 10.0
+		},
+		{
+			"id": "barrel_pp_04",
+			"type": "fuel_barrel",
+			"pos": [-3.4, 0.0, -26.5],
+			"rot_y": 44.0
+		},
+		{
+			"id": "sb_pp_03",
+			"type": "sandbag_wall",
+			"pos": [0.0, 0.0, -46.5],
+			"rot_y": 0.0
+		}
+	],
+	"static_props": [
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [-16.5, 0.0, 32.0],
+			"rot_y": 90.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [16.5, 0.0, 32.0],
+			"rot_y": -90.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [-16.8, 0.0, 14.0],
+			"rot_y": 90.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [16.8, 0.0, 14.0],
+			"rot_y": -90.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/pagoda_gate.glb",
+			"pos": [-14.8, 0.0, -2.0],
+			"rot_y": 90.0,
+			"collider": [6.2, 6.0, 1.35]
+		},
+		{
+			"model": "res://assets/models/env/pagoda_gate.glb",
+			"pos": [14.8, 0.0, -2.0],
+			"rot_y": -90.0,
+			"collider": [6.2, 6.0, 1.35]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [-16.8, 0.0, -22.0],
+			"rot_y": 90.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [16.8, 0.0, -22.0],
+			"rot_y": -90.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/pagoda_gate.glb",
+			"pos": [0.0, 0.0, -40.0],
+			"rot_y": 0.0,
+			"collider": [6.2, 6.0, 1.35]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [0.0, 0.0, -65.0],
+			"rot_y": 180.0,
+			"collider": [5.8, 4.6, 4.4]
+		}
+	],
+	"foliage": {
+		"seed": 19790107,
+		"dipterocarp_count": 24,
+		"palm_count": 32,
+		"bamboo_count": 18,
+		"clearing_radius_x": 19.5
+	},
+	"ammo_crates": [
+		[-5.6, 0.0, 39.5],
+		[6.4, 0.0, 12.0],
+		[-6.0, 0.0, -14.5],
+		[5.8, 0.0, -37.5]
+	],
+	"vehicles": [
+		{
+			"id": "vn_t54_01",
+			"type": "tank_t54",
+			"faction": "vn",
+			"pos": [-2.8, 0.0, 40.0],
+			"rot_y": 0.0,
+			"waypoints": [
+				[-2.8, 0.0, 22.0],
+				[-2.8, 0.0, 2.0],
+				[-2.8, 0.0, -16.0]
+			]
+		},
+		{
+			"id": "vn_m113_01",
+			"type": "apc_m113",
+			"faction": "vn",
+			"pos": [3.2, 0.0, 43.0],
+			"rot_y": 0.0,
+			"waypoints": [
+				[3.2, 0.0, 24.0],
+				[3.2, 0.0, 4.0],
+				[3.5, 0.0, -14.0]
+			]
+		},
+		{
+			"id": "kr_m113_02",
+			"type": "apc_m113",
+			"faction": "kr",
+			"pos": [2.0, 0.0, 8.0],
+			"rot_y": 180.0,
+			"waypoints": [
+				[2.0, 0.0, 12.0],
+				[-2.5, 0.0, 4.0],
+				[2.5, 0.0, -4.0]
+			]
+		}
+	],
+	"objectives": [
+		{
+			"id": "obj_ch05_01",
+			"type": "destroy_vehicle",
+			"title": "TIÊU DIỆT THIẾT GIÁP ĐỊCH TRÊN ĐẠI LỘ",
+			"subtitle": "Hiệp đồng cùng T-54 đánh tan xe thiết giáp M113 địch chắn ngang đại lộ Phnôm Pênh",
+			"target_pos": [2.0, 0.0, 8.0],
+			"target_vehicle_id": "kr_m113_02",
+			"setpiece_id": "phnompenh_boulevard_clash",
+			"radio_on_start": {
+				"callsign": "HUNG-30",
+				"text": "Thần tốc tiến vào Phnôm Pênh! Thiết giáp M113 địch đang chặn giữa đại lộ, phối hợp T-54 thổi tung nó ngay!"
+			},
+			"radio_on_complete": {
+				"callsign": "NAM-32",
+				"text": "Thiết giáp địch thành đống sắt vụn rồi! Phía trước là hầm chỉ huy cửa ngõ của chúng, hỏa lực rất dày!"
+			},
+			"enemies": [
+				{
+					"id": "ch05_o1_e1",
+					"archetype": "kr_dshk_gunner",
+					"pos": [8.8, 0.0, 8.0]
+				},
+				{
+					"id": "ch05_o1_e2",
+					"archetype": "kr_b40",
+					"pos": [-6.5, 0.0, 14.0]
+				},
+				{
+					"id": "ch05_o1_e3",
+					"archetype": "kr_b40",
+					"pos": [5.8, 0.0, 12.5]
+				},
+				{
+					"id": "ch05_o1_e4",
+					"archetype": "kr_rifleman",
+					"pos": [-4.2, 0.0, 10.0]
+				},
+				{
+					"id": "ch05_o1_e5",
+					"archetype": "kr_rifleman",
+					"pos": [0.5, 0.0, 14.5]
+				},
+				{
+					"id": "ch05_o1_e6",
+					"archetype": "kr_officer",
+					"pos": [-2.5, 0.0, 4.0]
+				}
+			]
+		},
+		{
+			"id": "obj_ch05_02",
+			"type": "destroy_prop",
+			"title": "PHÁ HỦY HẦM CHỈ HUY CỬA NGÕ",
+			"subtitle": "Dùng B41, cối 82mm và hỏa lực tăng T-54 san phẳng hầm chỉ huy chặn lối vào quảng trường",
+			"target_pos": [0.0, 0.0, -28.0],
+			"target_prop_id": "bunker_command_01",
+			"setpiece_id": "phnompenh_command_bunker_fall",
+			"radio_on_start": {
+				"callsign": "DUNG-33",
+				"text": "Hầm chỉ huy địch nằm ngay giữa đại lộ, có đại liên và tháp canh yểm trợ! Gọi pháo cối 82mm hoặc bắn B41 thẳng vào công sự!"
+			},
+			"radio_on_complete": {
+				"callsign": "HUNG-30",
+				"text": "Hầm chỉ huy sụp đổ rồi! Cổng Quảng trường Giải phóng ngay trước mặt, toàn tiểu đội 3 xung phong trận cuối!"
+			},
+			"enemies": [
+				{
+					"id": "ch05_o2_e1",
+					"archetype": "kr_dshk_gunner",
+					"pos": [-8.2, 0.0, -27.5]
+				},
+				{
+					"id": "ch05_o2_e2",
+					"archetype": "kr_mortar_crew",
+					"pos": [-9.5, 0.0, -18.0]
+				},
+				{
+					"id": "ch05_o2_e3",
+					"archetype": "kr_rifleman",
+					"pos": [-5.2, 0.0, -14.0]
+				},
+				{
+					"id": "ch05_o2_e4",
+					"archetype": "kr_rpd",
+					"pos": [5.5, 0.0, -24.0]
+				},
+				{
+					"id": "ch05_o2_e5",
+					"archetype": "kr_b40",
+					"pos": [7.5, 0.0, -31.0]
+				},
+				{
+					"id": "ch05_o2_e6",
+					"archetype": "kr_rifleman",
+					"pos": [-4.0, 0.0, -32.0]
+				},
+				{
+					"id": "ch05_o2_e7",
+					"archetype": "kr_officer",
+					"pos": [1.5, 0.0, -33.5]
+				}
+			]
+		},
+		{
+			"id": "obj_ch05_03",
+			"type": "capture_zone",
+			"title": "BẮN PHÁO SÁNG CHIẾN THẮNG TẠI QUẢNG TRƯỜNG GIẢI PHÓNG",
+			"subtitle": "Tiêu diệt tàn quân ngoan cố cuối cùng và làm chủ hoàn toàn Quảng trường Giải phóng Phnôm Pênh",
+			"target_pos": [0.0, 0.0, -54.0],
+			"capture_radius": 11.0,
+			"capture_time": 10.0,
+			"setpiece_id": "phnompenh_victory_flare",
+			"radio_on_start": {
+				"callsign": "HUNG-30",
+				"text": "Vượt cổng đá tiến vào Quảng trường Giải phóng! Quét sạch ổ kháng cự cuối cùng và bắn pháo sáng báo tin thắng lợi!"
+			},
+			"radio_on_complete": {
+				"callsign": "HUNG-30",
+				"text": "Pháo sáng chiến thắng đã rực sáng trên bầu trời Phnôm Pênh! Ngày 7 tháng 1 năm 1979 — hoàn thành xuất sắc nhiệm vụ, Tiểu đội 3 Bão Lửa!"
+			},
+			"enemies": [
+				{
+					"id": "ch05_o3_e1",
+					"archetype": "kr_rifleman",
+					"pos": [-4.5, 0.0, -49.0]
+				},
+				{
+					"id": "ch05_o3_e2",
+					"archetype": "kr_rifleman",
+					"pos": [4.5, 0.0, -49.0]
+				},
+				{
+					"id": "ch05_o3_e3",
+					"archetype": "kr_rpd",
+					"pos": [-7.5, 0.0, -54.5]
+				},
+				{
+					"id": "ch05_o3_e4",
+					"archetype": "kr_rpd",
+					"pos": [7.5, 0.0, -54.5]
+				},
+				{
+					"id": "ch05_o3_e5",
+					"archetype": "kr_b40",
+					"pos": [0.0, 0.0, -58.5]
+				},
+				{
+					"id": "ch05_o3_e6",
+					"archetype": "kr_officer",
+					"pos": [-3.8, 0.0, -57.5]
+				},
+				{
+					"id": "ch05_o3_e7",
+					"archetype": "kr_officer",
+					"pos": [3.8, 0.0, -57.5]
+				}
+			]
+		}
+	]
+}

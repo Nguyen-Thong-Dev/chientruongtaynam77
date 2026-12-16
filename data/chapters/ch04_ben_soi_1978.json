@@ -1,0 +1,356 @@
+{
+	"chapter_id": "ch04_ben_soi_1978",
+	"chapter_number": 4,
+	"date_label": "23/12/1978",
+	"location_label": "SÔNG VÀM CỎ ĐÔNG — BẾN SỎI, TÂY NINH",
+	"title": "PHÒNG TUYẾN BẾN SỎI",
+	"subtitle": "Hiệp đồng xe tăng T-54 vượt cầu phao sông Vàm Cỏ Đông dưới ánh hoàng hôn rực lửa",
+	"briefing_paragraphs": [
+		"Chiều 23 tháng 12 năm 1978, trong ánh hoàng hôn đỏ rực phản chiếu trên dòng sông Vàm Cỏ Đông tại Bến Sỏi, Tây Ninh, lực lượng công binh vừa bắc xong cầu phao gỗ cho mũi thọc sâu cơ giới mở màn chiến dịch phản công chiến lược.",
+		"Bên bờ bắc, quân Khmer Đỏ bố trí thiết giáp M113 cùng hai ổ đại liên DShK 12.7mm và lô cốt khóa chặt đầu cầu, sẵn sàng bắn cháy đội hình vượt sông của ta.",
+		"Tiểu đội 3 phối hợp cùng xe tăng T-54 và xe thiết giáp M113 của ta giữ vững bờ nam, tiêu diệt thiết giáp địch bên bờ bắc rồi vượt cầu phao chiếm gọn đầu cầu chiến lược."
+	],
+	"default_loadout": {
+		"primary": "akm",
+		"secondary": "b41"
+	},
+	"terrain": {
+		"size": [180.0, 220.0],
+		"height_amp": 3.0,
+		"has_river": true,
+		"river_z": -8.0,
+		"river_width": 18.0,
+		"road_width": 15.0,
+		"biome": "river_crossing"
+	},
+	"player_spawn": [0.0, 0.0, 48.0],
+	"squad_spawns": [
+		[-3.6, 0.0, 50.5],
+		[3.6, 0.0, 50.5],
+		[0.0, 0.0, 52.2]
+	],
+	"destructibles": [
+		{
+			"id": "sb_bensoi_01",
+			"type": "sandbag_wall",
+			"pos": [-6.2, 0.0, 34.0],
+			"rot_y": 10.0
+		},
+		{
+			"id": "sb_bensoi_02",
+			"type": "sandbag_wall",
+			"pos": [6.2, 0.0, 34.0],
+			"rot_y": -10.0
+		},
+		{
+			"id": "sb_bensoi_03",
+			"type": "sandbag_wall",
+			"pos": [-7.5, 0.0, 13.0],
+			"rot_y": 14.0
+		},
+		{
+			"id": "sb_bensoi_04",
+			"type": "sandbag_wall",
+			"pos": [7.5, 0.0, 13.0],
+			"rot_y": -14.0
+		},
+		{
+			"id": "barrel_bensoi_01",
+			"type": "fuel_barrel",
+			"pos": [-6.2, 0.0, 17.5],
+			"rot_y": 0.0
+		},
+		{
+			"id": "dshk_bensoi_01",
+			"type": "dshk_nest",
+			"pos": [-8.5, 0.0, -25.5],
+			"rot_y": 168.0
+		},
+		{
+			"id": "dshk_bensoi_02",
+			"type": "dshk_nest",
+			"pos": [8.5, 0.0, -25.5],
+			"rot_y": -168.0
+		},
+		{
+			"id": "barrel_bensoi_02",
+			"type": "fuel_barrel",
+			"pos": [6.2, 0.0, -26.2],
+			"rot_y": 32.0
+		},
+		{
+			"id": "bunker_bensoi_01",
+			"type": "bunker_log",
+			"pos": [-10.0, 0.0, -45.0],
+			"rot_y": 162.0
+		},
+		{
+			"id": "watchtower_bensoi_01",
+			"type": "watchtower",
+			"pos": [11.5, 0.0, -42.0],
+			"rot_y": -158.0
+		},
+		{
+			"id": "sb_bensoi_05",
+			"type": "sandbag_wall",
+			"pos": [-5.2, 0.0, -49.0],
+			"rot_y": 10.0
+		},
+		{
+			"id": "sb_bensoi_06",
+			"type": "sandbag_wall",
+			"pos": [5.2, 0.0, -49.0],
+			"rot_y": -10.0
+		},
+		{
+			"id": "barrel_bensoi_03",
+			"type": "fuel_barrel",
+			"pos": [-7.4, 0.0, -43.2],
+			"rot_y": 18.0
+		}
+	],
+	"static_props": [
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [-16.5, 0.0, 34.0],
+			"rot_y": 84.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [16.8, 0.0, 28.0],
+			"rot_y": -82.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [-18.0, 0.0, 10.0],
+			"rot_y": 95.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [18.0, 0.0, 11.5],
+			"rot_y": -95.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [-17.5, 0.0, -32.0],
+			"rot_y": 80.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [17.8, 0.0, -34.0],
+			"rot_y": -85.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/pagoda_gate.glb",
+			"pos": [-14.5, 0.0, -56.0],
+			"rot_y": 24.0,
+			"collider": [6.2, 6.0, 1.35]
+		},
+		{
+			"model": "res://assets/models/env/brick_wall_breached.glb",
+			"pos": [13.0, 0.0, -54.0],
+			"rot_y": -25.0,
+			"collider": [3.6, 2.2, 0.55]
+		}
+	],
+	"foliage": {
+		"seed": 19781223,
+		"dipterocarp_count": 32,
+		"palm_count": 26,
+		"bamboo_count": 38,
+		"clearing_radius_x": 16.5
+	},
+	"ammo_crates": [
+		[-5.4, 0.0, 39.5],
+		[6.0, 0.0, 9.5],
+		[-6.2, 0.0, -28.0],
+		[5.8, 0.0, -45.0]
+	],
+	"vehicles": [
+		{
+			"id": "vn_t54_01",
+			"type": "tank_t54",
+			"faction": "vn",
+			"pos": [-2.2, 0.0, 41.0],
+			"rot_y": 0.0,
+			"waypoints": [
+				[-2.0, 0.0, 24.0],
+				[-1.6, 0.0, 8.0],
+				[-1.4, 0.0, -8.0],
+				[-1.8, 0.0, -26.0],
+				[-2.5, 0.0, -40.0]
+			]
+		},
+		{
+			"id": "vn_m113_01",
+			"type": "apc_m113",
+			"faction": "vn",
+			"pos": [3.0, 0.0, 44.0],
+			"rot_y": 0.0,
+			"waypoints": [
+				[2.4, 0.0, 26.0],
+				[2.0, 0.0, 10.0],
+				[1.8, 0.0, -8.0],
+				[2.4, 0.0, -26.0],
+				[3.2, 0.0, -41.0]
+			]
+		},
+		{
+			"id": "kr_m113_01",
+			"type": "apc_m113",
+			"faction": "kr",
+			"pos": [4.5, 0.0, -34.0],
+			"rot_y": 180.0,
+			"waypoints": [
+				[4.5, 0.0, -28.0],
+				[-3.5, 0.0, -32.0],
+				[3.5, 0.0, -36.0]
+			]
+		}
+	],
+	"objectives": [
+		{
+			"id": "obj_ch04_01",
+			"type": "clear_wave",
+			"title": "GIỮ VỮNG BỜ NAM VÀM CỎ ĐÔNG",
+			"subtitle": "Quét sạch toán biệt kích địch đang áp sát đầu cầu phao phía nam",
+			"target_pos": [0.0, 0.0, 16.0],
+			"setpiece_id": "bensoi_south_bank_hold",
+			"radio_on_start": {
+				"callsign": "HUNG-30",
+				"text": "Xe tăng T-54 và M113 của ta đã vào đội hình! Dọn sạch địch ở bờ nam để bảo vệ cầu phao gỗ Bến Sỏi!"
+			},
+			"radio_on_complete": {
+				"callsign": "NAM-32",
+				"text": "Bờ nam sạch bóng địch! Bên kia sông có xe thiết giáp M113 Khmer Đỏ đang xả đạn 12.7mm vào cầu phao!"
+			},
+			"enemies": [
+				{
+					"id": "ch04_o1_e1",
+					"archetype": "kr_rifleman",
+					"pos": [-6.5, 0.0, 15.0]
+				},
+				{
+					"id": "ch04_o1_e2",
+					"archetype": "kr_rifleman",
+					"pos": [6.5, 0.0, 15.2]
+				},
+				{
+					"id": "ch04_o1_e3",
+					"archetype": "kr_rpd",
+					"pos": [-3.0, 0.0, 11.5]
+				},
+				{
+					"id": "ch04_o1_e4",
+					"archetype": "kr_b40",
+					"pos": [4.8, 0.0, 10.0]
+				},
+				{
+					"id": "ch04_o1_e5",
+					"archetype": "kr_rifleman",
+					"pos": [0.0, 0.0, 8.5]
+				}
+			]
+		},
+		{
+			"id": "obj_ch04_02",
+			"type": "destroy_vehicle",
+			"title": "TIÊU DIỆT THIẾT GIÁP M113 ĐỊCH BÊN BỜ BẮC",
+			"subtitle": "Hiệp đồng cùng T-54 hoặc dùng B41 bắn cháy xe bọc thép M113 của địch",
+			"target_pos": [4.5, 0.0, -32.0],
+			"target_vehicle_id": "kr_m113_01",
+			"setpiece_id": "bensoi_armor_duel",
+			"radio_on_start": {
+				"callsign": "DUNG-33",
+				"text": "Thiết giáp M113 địch chắn ngay bờ bắc! Phối hợp cùng pháo 100mm của T-54 và khóa B41 hạ gục nó ngay QUAN-31!"
+			},
+			"radio_on_complete": {
+				"callsign": "HUNG-30",
+				"text": "Thiết giáp địch bốc cháy dữ dội rồi! Toàn tiểu đội bám sát sườn T-54 xung phong vượt cầu phao sang bờ bắc!"
+			},
+			"enemies": [
+				{
+					"id": "ch04_o2_e1",
+					"archetype": "kr_dshk_gunner",
+					"pos": [-8.5, 0.0, -27.0]
+				},
+				{
+					"id": "ch04_o2_e2",
+					"archetype": "kr_b40",
+					"pos": [-5.2, 0.0, -29.5]
+				},
+				{
+					"id": "ch04_o2_e3",
+					"archetype": "kr_b40",
+					"pos": [7.0, 0.0, -30.5]
+				},
+				{
+					"id": "ch04_o2_e4",
+					"archetype": "kr_rifleman",
+					"pos": [-1.5, 0.0, -28.0]
+				},
+				{
+					"id": "ch04_o2_e5",
+					"archetype": "kr_rpd",
+					"pos": [2.2, 0.0, -31.0]
+				}
+			]
+		},
+		{
+			"id": "obj_ch04_03",
+			"type": "capture_zone",
+			"title": "VƯỢT CẦU PHAO CHIẾM ĐẦU CẦU BỜ BẮC",
+			"subtitle": "Băng qua cầu phao Vàm Cỏ Đông, quét sạch tuyến lô cốt và giữ vững đầu cầu bờ bắc",
+			"target_pos": [0.0, 0.0, -49.0],
+			"capture_radius": 10.0,
+			"capture_time": 10.0,
+			"setpiece_id": "bensoi_bridgehead_seized",
+			"radio_on_start": {
+				"callsign": "HUNG-30",
+				"text": "Tất cả tràn qua cầu phao! Đè bẹp tuyến phòng ngự bờ bắc để mở cửa tiến quân qua biên giới!"
+			},
+			"radio_on_complete": {
+				"callsign": "HUNG-30",
+				"text": "Đầu cầu Bến Sỏi đã nằm trọn trong tay ta! Đại quân cơ giới đang ùn ùn vượt sông Vàm Cỏ Đông tiến thẳng về phía trước!"
+			},
+			"enemies": [
+				{
+					"id": "ch04_o3_e1",
+					"archetype": "kr_dshk_gunner",
+					"pos": [8.5, 0.0, -27.0]
+				},
+				{
+					"id": "ch04_o3_e2",
+					"archetype": "kr_rifleman",
+					"pos": [-5.5, 0.0, -51.0]
+				},
+				{
+					"id": "ch04_o3_e3",
+					"archetype": "kr_rifleman",
+					"pos": [5.5, 0.0, -51.0]
+				},
+				{
+					"id": "ch04_o3_e4",
+					"archetype": "kr_rpd",
+					"pos": [-7.5, 0.0, -47.5]
+				},
+				{
+					"id": "ch04_o3_e5",
+					"archetype": "kr_b40",
+					"pos": [7.5, 0.0, -46.5]
+				},
+				{
+					"id": "ch04_o3_e6",
+					"archetype": "kr_officer",
+					"pos": [0.0, 0.0, -54.5]
+				}
+			]
+		}
+	]
+}

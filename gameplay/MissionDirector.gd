@@ -1,0 +1,1039 @@
+class_name MissionDirector
+extends Node
+
+# Campaign Mission Director for Chien Truong Tay Nam 77-79 (5 Historical Chapters)
+# Orchestrates chapter vehicles, sequential tactical objectives, enemy wave spawning,
+# Battlefield-style dynamic combat intensity, setpieces, stats/rank scoring & defeat evaluation.
+
+const DEFAULT_CAPTURE_RADIUS: float = 9.5
+const DEFAULT_CAPTURE_TIME: float = 6.5
+const CH01_FLARE_INTERVAL: float = 22.0
+const DOWNED_NO_RESCUER_TIMEOUT: float = 18.0
+const INTENSITY_EMIT_INTERVAL: float = 0.45
+
+var _chapter_data: Dictionary = {}
+var _chapter_id: String = ""
+var _world_root: Node3D = null
+var _level_builder: Node = null
+var _player: PlayerController = null
+var _ballistics: ProjectileBallistics = null
+var _destructibles_map: Dictionary = {} # prop_id -> DestructibleProp
+
+var _enemies_root: Node3D = null
+var _vehicles_root: Node3D = null
+
+var _objectives: Array[Dictionary] = []
+var _active_objective_index: int = -1
+var _active_objective: Dictionary = {}
+var _active_target_pos: Vector3 = Vector3.ZERO
+var _active_target_prop_existed: bool = false
+var _active_target_vehicle_existed: bool = false
+var _capture_progress: float = 0.0
+var _last_emitted_progress: float = -1.0
+var _last_emitted_target_pos: Vector3 = Vector3.ZERO
+
+var _objective_enemies: Array[EnemyAIController] = []
+var _objective_initial_enemy_count: int = 0
+var _all_enemies: Array[EnemyAIController] = []
+var _vehicles_map: Dictionary = {} # vehicle_id -> VehicleController
+var _vehicles_list: Array[VehicleController] = []
+
+var _mission_active: bool = false
+var _mission_finished: bool = false
+var _signals_connected: bool = false
+
+# Telemetry & Mission Statistics
+var kills: int = 0
+var headshots: int = 0
+var squad_revives: int = 0
+var destructibles_breached: int = 0
+var vehicles_destroyed: int = 0
+var elapsed_sec: float = 0.0
+var score: int = 0
+var rank: String = "B"
+var _player_was_downed: bool = false
+
+# Dynamic Pacing, Flares & Defeat Timers
+var _combat_intensity: float = 0.20
+var _last_emitted_intensity: float = -1.0
+var _intensity_emit_timer: float = 0.0
+var _recent_firefight_heat: float = 0.0
+var _ch01_flare_timer: float = 0.0
+var _ch01_flare_side: float = 1.0
+var _player_downed_elapsed: float = 0.0
+
+var _cached_eb: Node = null
+var _cached_state: Node = null
+var _cached_catalog: Node = null
+var _cached_audio: Node = null
+
+
+func _eb() -> Node:
+	if not is_instance_valid(_cached_eb):
+		if not is_inside_tree():
+			return null
+		var tree: SceneTree = get_tree()
+		if tree != null and tree.root != null:
+			_cached_eb = tree.root.get_node_or_null("EventBus")
+	return _cached_eb
+
+
+func _state() -> Node:
+	if not is_instance_valid(_cached_state):
+		if not is_inside_tree():
+			return null
+		var tree: SceneTree = get_tree()
+		if tree != null and tree.root != null:
+			_cached_state = tree.root.get_node_or_null("CampaignState")
+	return _cached_state
+
+
+func _catalog() -> Node:
+	if not is_instance_valid(_cached_catalog):
+		if not is_inside_tree():
+			return null
+		var tree: SceneTree = get_tree()
+		if tree != null and tree.root != null:
+			_cached_catalog = tree.root.get_node_or_null("DataCatalog")
+	return _cached_catalog
+
+
+func _audio() -> Node:
+	if not is_instance_valid(_cached_audio):
+		if not is_inside_tree():
+			return null
+		var tree: SceneTree = get_tree()
+		if tree != null and tree.root != null:
+			_cached_audio = tree.root.get_node_or_null("AudioManager")
+	return _cached_audio
+
+
+func _ready() -> void:
+	if not is_in_group("mission_director"):
+		add_to_group("mission_director")
+
+
+func _exit_tree() -> void:
+	cleanup_mission()
+
+
+# ==============================================================================
+# PUBLIC API
+# ==============================================================================
+
+func start_chapter(
+	chapter_data: Dictionary,
+	world_root: Node3D,
+	level_builder: Node,
+	player_ref: PlayerController,
+	ballistics_ref: ProjectileBallistics,
+	destructibles_map: Dictionary
+) -> void:
+	cleanup_mission()
+
+	_chapter_data = chapter_data.duplicate(true)
+	_chapter_id = str(_chapter_data.get("chapter_id", "ch01_xa_mat_1977"))
+	_world_root = world_root
+	_level_builder = level_builder
+	_player = player_ref
+	_ballistics = ballistics_ref
+	_destructibles_map = destructibles_map.duplicate()
+
+	var container_parent: Node = _world_root if is_instance_valid(_world_root) else self
+	_enemies_root = Node3D.new()
+	_enemies_root.name = "MissionEnemies"
+	container_parent.add_child(_enemies_root)
+
+	_vehicles_root = Node3D.new()
+	_vehicles_root.name = "MissionVehicles"
+	container_parent.add_child(_vehicles_root)
+
+	_objectives.clear()
+	var raw_objs: Variant = _chapter_data.get("objectives", [])
+	if raw_objs is Array:
+		for item in (raw_objs as Array):
+			if item is Dictionary:
+				_objectives.append((item as Dictionary).duplicate(true))
+
+	kills = 0
+	headshots = 0
+	squad_revives = 0
+	destructibles_breached = 0
+	vehicles_destroyed = 0
+	elapsed_sec = 0.0
+	score = 0
+	rank = "B"
+	_player_was_downed = false
+
+	_combat_intensity = 0.22
+	_last_emitted_intensity = -1.0
+	_intensity_emit_timer = 0.0
+	_recent_firefight_heat = 0.0
+	_ch01_flare_timer = 8.0
+	_player_downed_elapsed = 0.0
+	_active_objective_index = -1
+	_active_objective = {}
+	_active_target_pos = Vector3.ZERO
+	_capture_progress = 0.0
+	_last_emitted_progress = -1.0
+	_mission_active = true
+	_mission_finished = false
+
+	_connect_event_bus()
+	_spawn_chapter_vehicles()
+
+	var eb: Node = _eb()
+	if eb != null:
+		eb.emit_signal("combat_intensity_changed", _combat_intensity)
+
+	if _objectives.size() > 0:
+		_activate_objective(0)
+	else:
+		_finish_mission_victory()
+
+
+func get_active_objective() -> Dictionary:
+	if _active_objective.is_empty():
+		return {}
+	var res: Dictionary = _active_objective.duplicate(true)
+	res["index"] = _active_objective_index
+	res["total"] = _objectives.size()
+	res["world_pos"] = _active_target_pos
+	res["progress"] = _compute_current_objective_progress()
+	res["is_completed"] = _mission_finished
+	return res
+
+
+func get_alive_enemy_count() -> int:
+	var count: int = 0
+	for en in _all_enemies:
+		if is_instance_valid(en) and en.is_alive():
+			count += 1
+	return count
+
+
+func get_stats() -> Dictionary:
+	return {
+		"chapter_id": _chapter_id,
+		"kills": kills,
+		"headshots": headshots,
+		"squad_revives": squad_revives,
+		"revives": squad_revives,
+		"destructibles_breached": destructibles_breached,
+		"destructibles": destructibles_breached,
+		"vehicles_destroyed": vehicles_destroyed,
+		"elapsed_sec": elapsed_sec,
+		"time_sec": elapsed_sec,
+		"score": score,
+		"rank": rank,
+	}
+
+
+func get_vehicles() -> Array:
+	var out: Array = []
+	for veh in _vehicles_list:
+		if is_instance_valid(veh):
+			out.append(veh)
+	return out
+
+
+func get_all_enemies() -> Array:
+	var out: Array = []
+	for en in _all_enemies:
+		if is_instance_valid(en):
+			out.append(en)
+	return out
+
+
+func get_chapter_id() -> String:
+	return _chapter_id
+
+
+func get_active_objective_index() -> int:
+	return _active_objective_index
+
+
+func get_total_objectives() -> int:
+	return _objectives.size()
+
+
+func is_mission_finished() -> bool:
+	return _mission_finished
+
+
+func force_complete_current_objective() -> void:
+	if not _mission_active or _mission_finished:
+		return
+	if _active_objective_index < 0 or _active_objective_index >= _objectives.size():
+		return
+
+	# Cleanly retire leftover enemies from the skipped objective so waves never pile up
+	for en in _objective_enemies:
+		if is_instance_valid(en):
+			_retire_enemy_safely(en)
+	_objective_enemies.clear()
+
+	_complete_current_objective()
+
+
+func _retire_enemy_safely(en: EnemyAIController) -> void:
+	en.is_dead = true
+	if is_instance_valid(en.damageable):
+		en.damageable.is_dead = true
+	if en.is_in_group("enemy"):
+		en.remove_from_group("enemy")
+	en.collision_layer = 0
+	en.collision_mask = 0
+	en.set_physics_process(false)
+	en.set_process(false)
+	en.visible = false
+	en.queue_free()
+
+
+func cleanup_mission() -> void:
+	_disconnect_event_bus()
+	_mission_active = false
+	_mission_finished = false
+	_active_objective_index = -1
+	_active_objective = {}
+	_active_target_pos = Vector3.ZERO
+	_capture_progress = 0.0
+	_last_emitted_progress = -1.0
+	_player_downed_elapsed = 0.0
+
+	for en in _all_enemies:
+		if is_instance_valid(en):
+			_retire_enemy_safely(en)
+	_all_enemies.clear()
+	_objective_enemies.clear()
+
+	for veh in _vehicles_list:
+		if is_instance_valid(veh):
+			veh.is_dead = true
+			if is_instance_valid(veh.damageable):
+				veh.damageable.is_dead = true
+			veh.set_physics_process(false)
+			veh.set_process(false)
+			veh.visible = false
+			veh.queue_free()
+	_vehicles_list.clear()
+	_vehicles_map.clear()
+
+	if is_instance_valid(_enemies_root):
+		_enemies_root.queue_free()
+	_enemies_root = null
+
+	if is_instance_valid(_vehicles_root):
+		_vehicles_root.queue_free()
+	_vehicles_root = null
+
+	_objectives.clear()
+	_destructibles_map.clear()
+	_chapter_data.clear()
+	_world_root = null
+	_level_builder = null
+	_player = null
+	_ballistics = null
+
+
+# ==============================================================================
+# MAIN LOOP: OBJECTIVES, INTENSITY, FLARES & DEFEAT EVALUATION
+# ==============================================================================
+
+func _process(delta: float) -> void:
+	if not _mission_active or _mission_finished:
+		return
+
+	elapsed_sec += delta
+	_recent_firefight_heat = maxf(_recent_firefight_heat - delta * 0.18, 0.0)
+
+	if _evaluate_defeat(delta):
+		return
+
+	_update_ch01_periodic_flares(delta)
+	_update_active_objective(delta)
+	_update_combat_intensity(delta)
+
+
+func _update_active_objective(delta: float) -> void:
+	if _active_objective.is_empty():
+		return
+
+	var obj_id: String = str(_active_objective.get("id", "obj_%d" % _active_objective_index))
+	var obj_type: String = str(_active_objective.get("type", "clear_wave")).strip_edges().to_lower()
+	var title: String = str(_active_objective.get("title", "Muc tieu chien dau"))
+	var subtitle: String = str(_active_objective.get("subtitle", ""))
+
+	var completed: bool = false
+	var progress: float = 0.0
+
+	match obj_type:
+		"clear_wave":
+			var alive: int = _count_alive_objective_enemies()
+			var denom: int = maxi(_objective_initial_enemy_count, 1)
+			progress = clampf(1.0 - (float(alive) / float(denom)), 0.0, 1.0)
+			if alive <= 0:
+				completed = true
+
+		"destroy_prop":
+			var prop_id: String = str(_active_objective.get("target_prop_id", ""))
+			var prop: DestructibleProp = _resolve_target_prop(prop_id)
+			if is_instance_valid(prop):
+				_active_target_prop_existed = true
+				if prop.is_breached():
+					progress = 1.0
+					completed = true
+				else:
+					_active_target_pos = prop.global_position
+					progress = clampf(1.0 - prop.get_hp_ratio(), 0.0, 0.99)
+			elif _active_target_prop_existed:
+				progress = 1.0
+				completed = true
+			else:
+				# Fallback if level_builder/prop was not spawned in standalone test: track wave enemies
+				var alive_p: int = _count_alive_objective_enemies()
+				var denom_p: int = maxi(_objective_initial_enemy_count, 1)
+				progress = clampf(1.0 - (float(alive_p) / float(denom_p)), 0.0, 1.0)
+				if alive_p <= 0:
+					completed = true
+
+		"destroy_vehicle":
+			var veh_id: String = str(_active_objective.get("target_vehicle_id", ""))
+			var veh: VehicleController = _resolve_target_vehicle(veh_id)
+			if is_instance_valid(veh):
+				_active_target_vehicle_existed = true
+				if not veh.is_alive():
+					progress = 1.0
+					completed = true
+				else:
+					_active_target_pos = veh.global_position
+					progress = clampf(1.0 - veh.get_hp_ratio(), 0.0, 0.99)
+			elif _active_target_vehicle_existed:
+				progress = 1.0
+				completed = true
+			else:
+				var alive_v: int = _count_alive_objective_enemies()
+				var denom_v: int = maxi(_objective_initial_enemy_count, 1)
+				progress = clampf(1.0 - (float(alive_v) / float(denom_v)), 0.0, 1.0)
+				if alive_v <= 0:
+					completed = true
+
+		"capture_zone":
+			var cap_rad: float = maxf(float(_active_objective.get("capture_radius", DEFAULT_CAPTURE_RADIUS)), 2.5)
+			var cap_time: float = maxf(float(_active_objective.get("capture_time", DEFAULT_CAPTURE_TIME)), 0.5)
+			var player_in_zone: bool = false
+			if is_instance_valid(_player) and not _player.is_downed:
+				var dx: float = _player.global_position.x - _active_target_pos.x
+				var dz: float = _player.global_position.z - _active_target_pos.z
+				var horiz_dist: float = sqrt(dx * dx + dz * dz)
+				player_in_zone = horiz_dist <= cap_rad
+
+			var nearby_enemies: int = _count_nearby_objective_enemies(_active_target_pos, maxf(cap_rad + 12.0, 22.0))
+			if player_in_zone and nearby_enemies <= 1:
+				_capture_progress = clampf(_capture_progress + (delta / cap_time), 0.0, 1.0)
+
+			progress = _capture_progress
+			if _capture_progress >= 1.0:
+				completed = true
+
+		_:
+			var alive_fb: int = _count_alive_objective_enemies()
+			progress = 1.0 if alive_fb <= 0 else 0.0
+			completed = (alive_fb <= 0)
+
+	if completed:
+		_complete_current_objective()
+		return
+
+	var pos_moved: bool = _active_target_pos.distance_squared_to(_last_emitted_target_pos) >= 1.0
+	if absf(progress - _last_emitted_progress) >= 0.03 or pos_moved:
+		_last_emitted_progress = progress
+		_last_emitted_target_pos = _active_target_pos
+		var eb: Node = _eb()
+		if eb != null:
+			eb.emit_signal("objective_updated", obj_id, title, subtitle, _active_target_pos, progress, false)
+
+
+func _activate_objective(idx: int) -> void:
+	if idx < 0 or idx >= _objectives.size():
+		_finish_mission_victory()
+		return
+
+	_active_objective_index = idx
+	_active_objective = _objectives[idx]
+	_capture_progress = 0.0
+	_last_emitted_progress = 0.0
+	_active_target_prop_existed = false
+	_active_target_vehicle_existed = false
+	_objective_enemies.clear()
+
+	var obj_id: String = str(_active_objective.get("id", "obj_%d" % idx))
+	var title: String = str(_active_objective.get("title", "Muc tieu %d" % (idx + 1)))
+	var subtitle: String = str(_active_objective.get("subtitle", ""))
+
+	var raw_target: Vector3 = _arr_to_vec3(_active_objective.get("target_pos", [0.0, 0.0, 0.0]), Vector3.ZERO)
+	_active_target_pos = _ground_point(raw_target, 0.0)
+
+	# Snap target marker to prop or vehicle if target_pos was omitted
+	var prop_id: String = str(_active_objective.get("target_prop_id", ""))
+	if prop_id != "":
+		var prop: DestructibleProp = _resolve_target_prop(prop_id)
+		if is_instance_valid(prop):
+			_active_target_prop_existed = true
+			_active_target_pos = prop.global_position
+
+	var veh_id: String = str(_active_objective.get("target_vehicle_id", ""))
+	if veh_id != "":
+		var veh: VehicleController = _resolve_target_vehicle(veh_id)
+		if is_instance_valid(veh):
+			_active_target_vehicle_existed = true
+			_active_target_pos = veh.global_position
+
+	_last_emitted_target_pos = _active_target_pos
+
+	# Spawn enemies for this objective wave
+	var enemies_spec: Variant = _active_objective.get("enemies", [])
+	if enemies_spec is Array:
+		var e_arr: Array = enemies_spec as Array
+		for i in range(e_arr.size()):
+			var item: Variant = e_arr[i]
+			if item is Dictionary:
+				_spawn_objective_enemy(item as Dictionary, obj_id, i)
+
+	_objective_initial_enemy_count = _objective_enemies.size()
+
+	var eb: Node = _eb()
+	if eb != null:
+		eb.emit_signal("objective_updated", obj_id, title, subtitle, _active_target_pos, 0.0, false)
+
+	_emit_radio_spec(_active_objective.get("radio_on_start", null), 2)
+
+	# Chapter 1 (Xa Mat 1977 Monsoon Night): launch tactical orange parachute flare over active objective
+	if _chapter_id == "ch01_xa_mat_1977":
+		_trigger_ch01_flare(_active_target_pos)
+		_ch01_flare_timer = CH01_FLARE_INTERVAL
+
+
+func _complete_current_objective() -> void:
+	if _active_objective.is_empty():
+		return
+
+	var obj_id: String = str(_active_objective.get("id", "obj_%d" % _active_objective_index))
+	var title: String = str(_active_objective.get("title", "Muc tieu"))
+	var subtitle: String = str(_active_objective.get("subtitle", ""))
+	var setpiece_id: String = str(_active_objective.get("setpiece_id", ""))
+	var setpiece_desc: String = str(_active_objective.get("setpiece_desc", title))
+
+	score += 500
+
+	var eb: Node = _eb()
+	if eb != null:
+		eb.emit_signal("objective_updated", obj_id, title, subtitle, _active_target_pos, 1.0, true)
+
+	_emit_radio_spec(_active_objective.get("radio_on_complete", null), 2)
+
+	if setpiece_id != "":
+		_execute_setpiece(setpiece_id, setpiece_desc)
+
+	var next_idx: int = _active_objective_index + 1
+	if next_idx < _objectives.size():
+		_activate_objective(next_idx)
+	else:
+		_finish_mission_victory()
+
+
+func _finish_mission_victory() -> void:
+	if _mission_finished:
+		return
+	_mission_finished = true
+	_mission_active = false
+
+	# Time & combat efficiency bonuses
+	var time_bonus: int = maxi(0, int(round((480.0 - elapsed_sec) * 2.0)))
+	var survival_bonus: int = 300 if not _player_was_downed else 0
+	score += time_bonus + survival_bonus
+
+	if score >= 2600:
+		rank = "S"
+	elif score >= 1500:
+		rank = "A"
+	else:
+		rank = "B"
+
+	var final_stats: Dictionary = get_stats()
+
+	var cs: Node = _state()
+	if cs != null and cs.has_method("record_chapter_victory"):
+		cs.call("record_chapter_victory", _chapter_id, final_stats)
+
+	var eb: Node = _eb()
+	if eb != null:
+		eb.emit_signal("combat_intensity_changed", 0.15)
+		eb.emit_signal("mission_completed", _chapter_id, final_stats)
+
+
+func _evaluate_defeat(delta: float) -> bool:
+	if not is_instance_valid(_player):
+		return false
+
+	if not _player.is_downed:
+		_player_downed_elapsed = 0.0
+		return false
+
+	_player_was_downed = true
+	_player_downed_elapsed += delta
+
+	var living_squad: int = 0
+	var rescuer_close: bool = false
+	var tree: SceneTree = get_tree()
+	if tree != null:
+		for n in tree.get_nodes_in_group("squad"):
+			if not is_instance_valid(n):
+				continue
+			var is_d: bool = bool(n.get("is_downed")) if n.get("is_downed") != null else false
+			var is_k: bool = bool(n.get("is_dead")) if n.get("is_dead") != null else false
+			if not is_d and not is_k:
+				living_squad += 1
+				if n is Node3D:
+					var dist_p: float = (n as Node3D).global_position.distance_to(_player.global_position)
+					if dist_p <= 4.5:
+						rescuer_close = true
+
+	if living_squad <= 0:
+		_trigger_mission_failed("Tieu doi 3 da mat kha nang chien dau")
+		return true
+
+	if _player_downed_elapsed > DOWNED_NO_RESCUER_TIMEOUT and not rescuer_close:
+		_trigger_mission_failed("Tieu doi 3 da mat kha nang chien dau")
+		return true
+
+	if _player_downed_elapsed > DOWNED_NO_RESCUER_TIMEOUT + 8.0:
+		_trigger_mission_failed("Tieu doi 3 da mat kha nang chien dau")
+		return true
+
+	return false
+
+
+func _trigger_mission_failed(reason: String) -> void:
+	if _mission_finished:
+		return
+	_mission_finished = true
+	_mission_active = false
+
+	var eb: Node = _eb()
+	if eb != null:
+		eb.emit_signal("combat_intensity_changed", 0.12)
+		eb.emit_signal("mission_failed", _chapter_id, reason)
+
+
+func _update_combat_intensity(delta: float) -> void:
+	var alive_count: int = 0
+	var engaged_count: int = 0
+	var player_pos: Vector3 = _player.global_position if is_instance_valid(_player) else Vector3.ZERO
+
+	for en in _all_enemies:
+		if not is_instance_valid(en) or not en.is_alive():
+			continue
+		alive_count += 1
+		var st: int = en.get_ai_state()
+		if st == EnemyAIController.AIState.ENGAGE or st == EnemyAIController.AIState.FLANK or st == EnemyAIController.AIState.SUPPRESSED:
+			engaged_count += 1
+		elif is_instance_valid(_player) and en.global_position.distance_to(player_pos) <= 38.0:
+			engaged_count += 1
+
+	var enemy_vehicles_alive: int = 0
+	for veh in _vehicles_list:
+		if is_instance_valid(veh) and veh.is_alive() and veh.get_faction() == GameConstants.FACTION_KR:
+			enemy_vehicles_alive += 1
+
+	var player_sup: float = _player.suppression if is_instance_valid(_player) else 0.0
+
+	var target: float = 0.20
+	if alive_count > 0 or enemy_vehicles_alive > 0 or _recent_firefight_heat > 0.05:
+		target = 0.28
+		target += clampf(float(engaged_count) * 0.12, 0.0, 0.42)
+		target += float(enemy_vehicles_alive) * 0.16
+		target += clampf(_recent_firefight_heat * 0.35, 0.0, 0.32)
+		target += clampf(player_sup * 0.28, 0.0, 0.22)
+		target = clampf(target, 0.20, 0.95)
+
+	var rate: float = 0.65 if target > _combat_intensity else 0.28
+	_combat_intensity = move_toward(_combat_intensity, target, delta * rate)
+
+	_intensity_emit_timer -= delta
+	if _intensity_emit_timer <= 0.0 and absf(_combat_intensity - _last_emitted_intensity) >= 0.03:
+		_intensity_emit_timer = INTENSITY_EMIT_INTERVAL
+		_last_emitted_intensity = _combat_intensity
+		var eb: Node = _eb()
+		if eb != null:
+			eb.emit_signal("combat_intensity_changed", _combat_intensity)
+
+
+func _update_ch01_periodic_flares(delta: float) -> void:
+	if _chapter_id != "ch01_xa_mat_1977":
+		return
+	_ch01_flare_timer -= delta
+	if _ch01_flare_timer > 0.0:
+		return
+	_ch01_flare_timer = CH01_FLARE_INTERVAL
+	_ch01_flare_side = -_ch01_flare_side
+	var base_pt: Vector3 = _active_target_pos
+	if is_instance_valid(_player):
+		base_pt = _player.global_position.lerp(_active_target_pos, 0.65)
+	_trigger_ch01_flare(base_pt + Vector3(_ch01_flare_side * randf_range(6.0, 14.0), 0.0, randf_range(-8.0, 8.0)))
+
+
+func _trigger_ch01_flare(ground_anchor: Vector3) -> void:
+	var env: EnvironmentLighting = _find_environment_lighting()
+	if not is_instance_valid(env):
+		return
+	var flare_pos: Vector3 = Vector3(ground_anchor.x, ground_anchor.y + 24.0, ground_anchor.z)
+	env.spawn_illumination_flare(flare_pos, 28.0)
+
+
+func _execute_setpiece(setpiece_id: String, description: String) -> void:
+	var eb: Node = _eb()
+	if eb != null:
+		eb.emit_signal("setpiece_triggered", setpiece_id, description)
+
+	# Cinematic battlefield feedback for major campaign setpieces
+	if is_instance_valid(_player):
+		_player.apply_camera_shake(0.32)
+
+	var sp_lower: String = setpiece_id.to_lower()
+	if sp_lower.contains("flare") or _chapter_id == "ch01_xa_mat_1977":
+		_trigger_ch01_flare(_active_target_pos)
+	if (sp_lower.contains("barrage") or sp_lower.contains("artillery") or sp_lower.contains("breach")) and is_instance_valid(_ballistics):
+		# Distant dramatic off-target atmospheric artillery shell so setpiece feels alive
+		var safe_offset: Vector3 = Vector3(randf_range(-16.0, 16.0), 0.0, -24.0)
+		var shell_pt: Vector3 = _ground_point(_active_target_pos + safe_offset, 0.0)
+		if not is_instance_valid(_player) or shell_pt.distance_to(_player.global_position) > 16.0:
+			_ballistics.spawn_artillery_shell(shell_pt, 1.5, 90.0, 6.5, "Phao binh chi vien")
+
+
+# ==============================================================================
+# SPAWNING: VEHICLES & ENEMIES
+# ==============================================================================
+
+func _spawn_chapter_vehicles() -> void:
+	if not is_instance_valid(_vehicles_root):
+		return
+	var raw_vehs: Variant = _chapter_data.get("vehicles", [])
+	if not (raw_vehs is Array):
+		return
+
+	var v_arr: Array = raw_vehs as Array
+	for idx in range(v_arr.size()):
+		var item: Variant = v_arr[idx]
+		if not (item is Dictionary):
+			continue
+		var spec: Dictionary = item as Dictionary
+		var veh_id: String = str(spec.get("id", spec.get("vehicle_id", "veh_%d" % idx)))
+		var veh_type: String = str(spec.get("type", spec.get("vehicle_type", "tank_t54")))
+		var veh_faction: String = str(spec.get("faction", GameConstants.FACTION_VN))
+		var raw_pos: Vector3 = _arr_to_vec3(spec.get("pos", spec.get("position", spec.get("spawn_pos", [0.0, 0.0, 0.0]))), Vector3.ZERO)
+		var spawn_pos: Vector3 = _ground_point(raw_pos, 0.06)
+		var yaw_deg: float = float(spec.get("yaw_deg", spec.get("rot_y", spec.get("rotation_y", 0.0))))
+
+		var grounded_wps: Array = []
+		var raw_wps: Variant = spec.get("waypoints", spec.get("route", []))
+		if raw_wps is Array:
+			for wp_item in (raw_wps as Array):
+				var wp_v: Vector3 = _arr_to_vec3(wp_item, Vector3.ZERO)
+				grounded_wps.append(_ground_point(wp_v, 0.05))
+
+		var veh: VehicleController = VehicleController.new()
+		veh.name = "Vehicle_" + veh_id
+		_vehicles_root.add_child(veh)
+		veh.global_position = spawn_pos
+		veh.rotation_degrees = Vector3(0.0, yaw_deg, 0.0)
+		veh.configure_vehicle(veh_id, veh_type, veh_faction, grounded_wps, _ballistics)
+
+		_vehicles_map[veh_id] = veh
+		_vehicles_list.append(veh)
+
+
+func _spawn_objective_enemy(spec: Dictionary, obj_id: String, idx: int) -> void:
+	if not is_instance_valid(_enemies_root):
+		return
+
+	var e_id: String = str(spec.get("id", "%s_kr_%02d" % [obj_id, idx]))
+	var arch_id: String = str(spec.get("archetype", spec.get("type", spec.get("role", "kr_rifleman"))))
+	var raw_pos: Vector3 = _arr_to_vec3(spec.get("pos", spec.get("position", [0.0, 0.0, 0.0])), Vector3.ZERO)
+
+	var ground_y: float = _sample_terrain_y(raw_pos.x, raw_pos.z)
+	# Preserve intentional vertical elevation (watchtower / stilt house balcony) above terrain
+	var final_y: float = (ground_y + raw_pos.y) if raw_pos.y > 0.35 else (ground_y + 0.06)
+	var spawn_pos: Vector3 = Vector3(raw_pos.x, final_y, raw_pos.z)
+	var yaw_deg: float = float(spec.get("yaw_deg", spec.get("rot_y", spec.get("rotation_y", 0.0))))
+
+	var enemy: EnemyAIController = EnemyAIController.new()
+	enemy.name = "Enemy_" + e_id
+	_enemies_root.add_child(enemy)
+	enemy.global_position = spawn_pos
+	enemy.rotation_degrees = Vector3(0.0, yaw_deg, 0.0)
+	enemy.configure_enemy(e_id, arch_id, _ballistics, spawn_pos)
+
+	_objective_enemies.append(enemy)
+	_all_enemies.append(enemy)
+
+
+# ==============================================================================
+# EVENTBUS HANDLERS (STATS & FIREFIGHT HEAT)
+# ==============================================================================
+
+func _connect_event_bus() -> void:
+	if _signals_connected:
+		return
+	var eb: Node = _eb()
+	if eb == null:
+		return
+	var pairs: Array = [
+		["enemy_killed", _on_enemy_killed],
+		["kill_feed_entry", _on_kill_feed_entry],
+		["squad_member_revived", _on_squad_member_revived],
+		["destructible_breached", _on_destructible_breached],
+		["vehicle_destroyed", _on_vehicle_destroyed],
+		["weapon_fired", _on_weapon_fired],
+		["explosion_occurred", _on_explosion_occurred],
+	]
+	for p_item in pairs:
+		var p: Array = p_item as Array
+		var sig_name: String = str(p[0])
+		var cb: Callable = p[1] as Callable
+		if eb.has_signal(sig_name) and not eb.is_connected(sig_name, cb):
+			eb.connect(sig_name, cb)
+	_signals_connected = true
+
+
+func _disconnect_event_bus() -> void:
+	if not _signals_connected:
+		return
+	var eb: Node = _eb()
+	if eb != null and is_instance_valid(eb):
+		var pairs: Array = [
+			["enemy_killed", _on_enemy_killed],
+			["kill_feed_entry", _on_kill_feed_entry],
+			["squad_member_revived", _on_squad_member_revived],
+			["destructible_breached", _on_destructible_breached],
+			["vehicle_destroyed", _on_vehicle_destroyed],
+			["weapon_fired", _on_weapon_fired],
+			["explosion_occurred", _on_explosion_occurred],
+		]
+		for p_item in pairs:
+			var p: Array = p_item as Array
+			var sig_name: String = str(p[0])
+			var cb: Callable = p[1] as Callable
+			if eb.has_signal(sig_name) and eb.is_connected(sig_name, cb):
+				eb.disconnect(sig_name, cb)
+	_signals_connected = false
+
+
+func _on_enemy_killed(_enemy_id: String, _enemy_role: String, _world_pos: Vector3, by_player: bool) -> void:
+	if not _mission_active or _mission_finished:
+		return
+	kills += 1
+	score += 120 if by_player else 60
+	_recent_firefight_heat = clampf(_recent_firefight_heat + 0.18, 0.0, 1.5)
+
+
+func _on_kill_feed_entry(_killer_name: String, _victim_name: String, _weapon_name: String, is_headshot: bool) -> void:
+	if not _mission_active or _mission_finished:
+		return
+	if is_headshot:
+		headshots += 1
+		score += 65
+
+
+func _on_squad_member_revived(_member_id: String, _callsign: String) -> void:
+	if not _mission_active or _mission_finished:
+		return
+	squad_revives += 1
+	score += 200
+
+
+func _on_destructible_breached(_prop_id: String, _prop_type: String, _world_pos: Vector3) -> void:
+	if not _mission_active or _mission_finished:
+		return
+	destructibles_breached += 1
+	score += 140
+	_recent_firefight_heat = clampf(_recent_firefight_heat + 0.25, 0.0, 1.5)
+
+
+func _on_vehicle_destroyed(_vehicle_id: String, faction: String, _world_pos: Vector3) -> void:
+	if not _mission_active or _mission_finished:
+		return
+	if faction == GameConstants.FACTION_KR:
+		vehicles_destroyed += 1
+		score += 450
+	_recent_firefight_heat = clampf(_recent_firefight_heat + 0.45, 0.0, 1.5)
+
+
+func _on_weapon_fired(_weapon_id: String, _muzzle_pos: Vector3, _direction: Vector3, _is_player: bool) -> void:
+	if not _mission_active or _mission_finished:
+		return
+	_recent_firefight_heat = clampf(_recent_firefight_heat + 0.05, 0.0, 1.5)
+
+
+func _on_explosion_occurred(_world_pos: Vector3, _radius: float, intensity: float, _damage_type: int) -> void:
+	if not _mission_active or _mission_finished:
+		return
+	_recent_firefight_heat = clampf(_recent_firefight_heat + 0.30 * clampf(intensity, 0.4, 2.0), 0.0, 1.5)
+
+
+# ==============================================================================
+# INTERNAL HELPERS
+# ==============================================================================
+
+func _count_alive_objective_enemies() -> int:
+	var alive: int = 0
+	for en in _objective_enemies:
+		if is_instance_valid(en) and en.is_alive():
+			alive += 1
+	return alive
+
+
+func _count_nearby_objective_enemies(center: Vector3, radius: float) -> int:
+	var r_sq: float = radius * radius
+	var nearby: int = 0
+	for en in _objective_enemies:
+		if not is_instance_valid(en) or not en.is_alive():
+			continue
+		var dx: float = en.global_position.x - center.x
+		var dz: float = en.global_position.z - center.z
+		if (dx * dx + dz * dz) <= r_sq:
+			nearby += 1
+	return nearby
+
+
+func _compute_current_objective_progress() -> float:
+	if _active_objective.is_empty():
+		return 1.0 if _mission_finished else 0.0
+	var obj_type: String = str(_active_objective.get("type", "clear_wave")).strip_edges().to_lower()
+	match obj_type:
+		"clear_wave":
+			var denom: int = maxi(_objective_initial_enemy_count, 1)
+			return clampf(1.0 - (float(_count_alive_objective_enemies()) / float(denom)), 0.0, 1.0)
+		"destroy_prop":
+			var prop: DestructibleProp = _resolve_target_prop(str(_active_objective.get("target_prop_id", "")))
+			if prop == null or not is_instance_valid(prop) or prop.is_breached():
+				return 1.0
+			return clampf(1.0 - prop.get_hp_ratio(), 0.0, 0.99)
+		"destroy_vehicle":
+			var veh: VehicleController = _resolve_target_vehicle(str(_active_objective.get("target_vehicle_id", "")))
+			if veh == null or not is_instance_valid(veh) or not veh.is_alive():
+				return 1.0
+			return clampf(1.0 - veh.get_hp_ratio(), 0.0, 0.99)
+		"capture_zone":
+			return clampf(_capture_progress, 0.0, 1.0)
+		_:
+			return 0.0
+
+
+func _resolve_target_prop(prop_id: String) -> DestructibleProp:
+	if prop_id == "":
+		return null
+	if _destructibles_map.has(prop_id):
+		var raw: Variant = _destructibles_map[prop_id]
+		if raw is DestructibleProp and is_instance_valid(raw):
+			return raw as DestructibleProp
+	var tree: SceneTree = get_tree()
+	if tree != null:
+		for n in tree.get_nodes_in_group("destructible"):
+			if n is DestructibleProp and is_instance_valid(n):
+				var dp: DestructibleProp = n as DestructibleProp
+				if dp.get_prop_id() == prop_id:
+					_destructibles_map[prop_id] = dp
+					return dp
+	return null
+
+
+func _resolve_target_vehicle(veh_id: String) -> VehicleController:
+	if veh_id == "":
+		return null
+	if _vehicles_map.has(veh_id):
+		var raw: Variant = _vehicles_map[veh_id]
+		if raw is VehicleController and is_instance_valid(raw):
+			return raw as VehicleController
+	var tree: SceneTree = get_tree()
+	if tree != null:
+		for n in tree.get_nodes_in_group("vehicle"):
+			if n is VehicleController and is_instance_valid(n):
+				var vc: VehicleController = n as VehicleController
+				if vc.vehicle_id == veh_id:
+					_vehicles_map[veh_id] = vc
+					return vc
+	return null
+
+
+func _emit_radio_spec(raw: Variant, default_priority: int) -> void:
+	if raw == null:
+		return
+	var eb: Node = _eb()
+	if eb == null:
+		return
+	if raw is String:
+		var txt: String = (raw as String).strip_edges()
+		if txt != "":
+			eb.emit_signal("radio_message", "Trung si Le Van Hung", "HUNG-30", txt, 4.8, default_priority)
+		return
+	if raw is Dictionary:
+		var d: Dictionary = raw as Dictionary
+		var txt: String = str(d.get("text", "")).strip_edges()
+		if txt == "":
+			return
+		var callsign: String = str(d.get("callsign", "HUNG-30"))
+		var speaker: String = str(d.get("speaker", "")).strip_edges()
+		if speaker == "":
+			speaker = _speaker_for_callsign(callsign)
+		var dur: float = maxf(float(d.get("duration", 4.8)), 1.5)
+		var prio: int = int(d.get("priority", default_priority))
+		eb.emit_signal("radio_message", speaker, callsign, txt, dur, prio)
+
+
+func _speaker_for_callsign(callsign: String) -> String:
+	match callsign.strip_edges().to_upper():
+		"HUNG-30":
+			return "Trung sĩ Lê Văn Hùng"
+		"NAM-32":
+			return "Binh nhất Nguyễn Hoàng Nam"
+		"DUNG-33":
+			return "Binh nhất Phạm Đức Dũng"
+		"QUAN-31":
+			return "Hạ sĩ Trần Minh Quân"
+		_:
+			return "Trung sĩ Lê Văn Hùng"
+
+
+func _sample_terrain_y(x: float, z: float) -> float:
+	if is_instance_valid(_level_builder) and _level_builder.has_method("get_terrain_height"):
+		return float(_level_builder.call("get_terrain_height", x, z))
+	return 0.0
+
+
+func _ground_point(raw_pos: Vector3, y_offset: float) -> Vector3:
+	var ty: float = _sample_terrain_y(raw_pos.x, raw_pos.z)
+	return Vector3(raw_pos.x, ty + y_offset, raw_pos.z)
+
+
+func _find_environment_lighting() -> EnvironmentLighting:
+	if is_instance_valid(_world_root):
+		for child in _world_root.get_children():
+			if child is EnvironmentLighting and is_instance_valid(child):
+				return child as EnvironmentLighting
+	var parent_n: Node = get_parent()
+	if is_instance_valid(parent_n):
+		for child in parent_n.get_children():
+			if child is EnvironmentLighting and is_instance_valid(child):
+				return child as EnvironmentLighting
+	return null
+
+
+func _arr_to_vec3(raw: Variant, fallback: Vector3) -> Vector3:
+	if raw is Vector3:
+		return raw as Vector3
+	if raw is Array:
+		var a: Array = raw as Array
+		if a.size() >= 3:
+			return Vector3(float(a[0]), float(a[1]), float(a[2]))
+	return fallback

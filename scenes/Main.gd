@@ -1,0 +1,394 @@
+class_name Main
+extends Node
+
+# Root Application Router for Chien Truong Tay Nam 77-79: Tieu Doi Xung Kich
+# Manages transitions between MainMenuScene -> BriefingCinematicUI -> BattleLevel
+# and handles restart, next-chapter, settings, and zero-leak return-to-menu lifecycle.
+
+const BATTLE_LEVEL_SCENE_PATH: String = "res://scenes/BattleLevel.tscn"
+const MAIN_MENU_SCRIPT_PATH: String = "res://ui/MainMenuScene.gd"
+const BRIEFING_SCRIPT_PATH: String = "res://ui/BriefingCinematicUI.gd"
+const SETTINGS_SCRIPT_PATH: String = "res://ui/PauseAndSettingsUI.gd"
+
+var _battle_container: Node = null
+var _menu_layer: CanvasLayer = null
+
+var _main_menu: Control = null
+var _briefing_ui: Control = null
+var _settings_ui: Control = null
+var _active_battle: Node = null
+
+var _current_chapter_id: String = GameConstants.CHAPTER_IDS[0]
+var _pending_briefing_chapter_id: String = ""
+var _signals_connected: bool = false
+
+var _cached_eb: Node = null
+var _cached_catalog: Node = null
+var _cached_state: Node = null
+var _cached_audio: Node = null
+
+
+func _eb() -> Node:
+	if not is_instance_valid(_cached_eb):
+		if not is_inside_tree():
+			return null
+		var tree: SceneTree = get_tree()
+		if tree != null and tree.root != null:
+			_cached_eb = tree.root.get_node_or_null("EventBus")
+	return _cached_eb
+
+
+func _catalog() -> Node:
+	if not is_instance_valid(_cached_catalog):
+		if not is_inside_tree():
+			return null
+		var tree: SceneTree = get_tree()
+		if tree != null and tree.root != null:
+			_cached_catalog = tree.root.get_node_or_null("DataCatalog")
+	return _cached_catalog
+
+
+func _state() -> Node:
+	if not is_instance_valid(_cached_state):
+		if not is_inside_tree():
+			return null
+		var tree: SceneTree = get_tree()
+		if tree != null and tree.root != null:
+			_cached_state = tree.root.get_node_or_null("CampaignState")
+	return _cached_state
+
+
+func _audio() -> Node:
+	if not is_instance_valid(_cached_audio):
+		if not is_inside_tree():
+			return null
+		var tree: SceneTree = get_tree()
+		if tree != null and tree.root != null:
+			_cached_audio = tree.root.get_node_or_null("AudioManager")
+	return _cached_audio
+
+
+func _ready() -> void:
+	name = "Main"
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_build_root_containers()
+	_connect_event_bus()
+	return_to_menu()
+
+
+func _exit_tree() -> void:
+	var au: Node = _audio()
+	if is_instance_valid(au) and au.has_method("stop_all_gameplay_audio"):
+		au.call("stop_all_gameplay_audio")
+	_disconnect_event_bus()
+	if is_instance_valid(_active_battle):
+		_destroy_active_battle()
+
+
+# ==============================================================================
+# PUBLIC QA & ROUTING API
+# ==============================================================================
+
+func start_chapter_direct(chapter_id: String) -> Node:
+	var target_id: String = chapter_id.strip_edges()
+	if target_id == "":
+		target_id = GameConstants.CHAPTER_IDS[0]
+
+	_destroy_active_battle()
+	_hide_menu_overlays()
+
+	if is_inside_tree():
+		var tree: SceneTree = get_tree()
+		if tree != null:
+			tree.paused = false
+
+	var battle_node: Node = _instantiate_battle_level()
+	if battle_node == null:
+		push_error("Main: Failed to instantiate BattleLevel.")
+		return null
+
+	_battle_container.add_child(battle_node)
+	_active_battle = battle_node
+	_current_chapter_id = target_id
+
+	var ok: bool = true
+	if battle_node.has_method("load_chapter"):
+		ok = bool(battle_node.call("load_chapter", target_id))
+
+	if not ok:
+		push_warning("Main: BattleLevel failed to load chapter '%s'; returning to menu." % target_id)
+		return_to_menu()
+		return null
+
+	return _active_battle
+
+
+func return_to_menu() -> void:
+	_destroy_active_battle()
+
+	if is_inside_tree():
+		var tree: SceneTree = get_tree()
+		if tree != null:
+			tree.paused = false
+	if DisplayServer.get_name() != "headless":
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+	if is_instance_valid(_briefing_ui) and _briefing_ui.has_method("hide_overlay"):
+		_briefing_ui.call("hide_overlay")
+	if is_instance_valid(_settings_ui) and _settings_ui.has_method("close_panel"):
+		_settings_ui.call("close_panel")
+
+	if is_instance_valid(_main_menu):
+		_main_menu.visible = true
+		if _main_menu.has_method("refresh_campaign_cards"):
+			_main_menu.call("refresh_campaign_cards")
+
+	_start_menu_ambience()
+
+
+func get_active_battle() -> Node:
+	if is_instance_valid(_active_battle):
+		return _active_battle
+	return null
+
+
+func get_main_menu() -> Control:
+	if is_instance_valid(_main_menu):
+		return _main_menu
+	return null
+
+
+func get_briefing_ui() -> Control:
+	if is_instance_valid(_briefing_ui):
+		return _briefing_ui
+	return null
+
+
+func get_settings_ui() -> Control:
+	if is_instance_valid(_settings_ui):
+		return _settings_ui
+	return null
+
+
+func get_current_chapter_id() -> String:
+	return _current_chapter_id
+
+
+# ==============================================================================
+# SCENE CONSTRUCTION & MENU FLOW
+# ==============================================================================
+
+func _build_root_containers() -> void:
+	_battle_container = Node.new()
+	_battle_container.name = "BattleContainer"
+	_battle_container.process_mode = Node.PROCESS_MODE_INHERIT
+	add_child(_battle_container)
+
+	_menu_layer = CanvasLayer.new()
+	_menu_layer.name = "MenuUILayer"
+	_menu_layer.layer = 10
+	_menu_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(_menu_layer)
+
+	_main_menu = _instantiate_control_script(MAIN_MENU_SCRIPT_PATH, "MainMenuScene")
+	if is_instance_valid(_main_menu):
+		_menu_layer.add_child(_main_menu)
+		if _main_menu.has_signal("deploy_chapter_requested"):
+			_main_menu.connect("deploy_chapter_requested", _on_deploy_chapter_requested)
+		if _main_menu.has_signal("open_settings_requested"):
+			_main_menu.connect("open_settings_requested", _on_open_settings_requested)
+
+	_briefing_ui = _instantiate_control_script(BRIEFING_SCRIPT_PATH, "BriefingCinematicUI")
+	if is_instance_valid(_briefing_ui):
+		_menu_layer.add_child(_briefing_ui)
+		if _briefing_ui.has_signal("briefing_confirmed"):
+			_briefing_ui.connect("briefing_confirmed", _on_briefing_confirmed)
+		if _briefing_ui.has_signal("back_to_menu_requested"):
+			_briefing_ui.connect("back_to_menu_requested", _on_briefing_back_to_menu)
+		if _briefing_ui.has_method("hide_overlay"):
+			_briefing_ui.call("hide_overlay")
+
+	_settings_ui = _instantiate_control_script(SETTINGS_SCRIPT_PATH, "MenuSettingsUI")
+	if is_instance_valid(_settings_ui):
+		_menu_layer.add_child(_settings_ui)
+		if _settings_ui.has_signal("closed"):
+			_settings_ui.connect("closed", _on_settings_closed)
+		if _settings_ui.has_method("close_panel"):
+			_settings_ui.call("close_panel")
+
+
+func _instantiate_control_script(script_path: String, node_name: String) -> Control:
+	if not ResourceLoader.exists(script_path):
+		return null
+	var res: Resource = load(script_path)
+	if res is GDScript:
+		var inst: Variant = (res as GDScript).new()
+		if inst is Control:
+			var ctrl: Control = inst as Control
+			ctrl.name = node_name
+			return ctrl
+	return null
+
+
+func _instantiate_battle_level() -> Node:
+	if ResourceLoader.exists(BATTLE_LEVEL_SCENE_PATH):
+		var ps: PackedScene = load(BATTLE_LEVEL_SCENE_PATH) as PackedScene
+		if ps != null:
+			var inst: Node = ps.instantiate()
+			if inst != null:
+				return inst
+	return BattleLevel.new()
+
+
+func _destroy_active_battle() -> void:
+	if is_instance_valid(_active_battle):
+		if _active_battle.has_method("cleanup_level"):
+			_active_battle.call("cleanup_level")
+		var parent_n: Node = _active_battle.get_parent()
+		if parent_n != null:
+			parent_n.remove_child(_active_battle)
+		_active_battle.queue_free()
+	_active_battle = null
+
+
+func _hide_menu_overlays() -> void:
+	if is_instance_valid(_main_menu):
+		_main_menu.visible = false
+	if is_instance_valid(_briefing_ui) and _briefing_ui.has_method("hide_overlay"):
+		_briefing_ui.call("hide_overlay")
+	if is_instance_valid(_settings_ui) and _settings_ui.has_method("close_panel"):
+		_settings_ui.call("close_panel")
+
+
+func _start_menu_ambience() -> void:
+	var au: Node = _audio()
+	if au == null:
+		return
+	if au.has_method("stop_all_gameplay_audio"):
+		au.call("stop_all_gameplay_audio")
+	if au.has_method("set_combat_intensity"):
+		au.call("set_combat_intensity", 0.0)
+	if au.has_method("start_chapter_ambience"):
+		au.call("start_chapter_ambience", "menu")
+
+
+func _fetch_chapter_data(chapter_id: String) -> Dictionary:
+	var cat: Node = _catalog()
+	if cat == null or not cat.has_method("get_chapter"):
+		return {}
+	var raw: Variant = cat.call("get_chapter", chapter_id)
+	if raw is Dictionary and not (raw as Dictionary).is_empty():
+		return raw as Dictionary
+	if cat.has_method("reload_all"):
+		cat.call("reload_all")
+		var retry: Variant = cat.call("get_chapter", chapter_id)
+		if retry is Dictionary:
+			return retry as Dictionary
+	return {}
+
+
+# ==============================================================================
+# MENU & EVENTBUS SIGNAL HANDLERS
+# ==============================================================================
+
+func _connect_event_bus() -> void:
+	if _signals_connected:
+		return
+	var eb: Node = _eb()
+	if eb == null:
+		return
+	var pairs: Array = [
+		["request_return_to_menu", _on_request_return_to_menu],
+		["request_restart_chapter", _on_request_restart_chapter],
+		["request_next_chapter", _on_request_next_chapter],
+	]
+	for p_item in pairs:
+		var p: Array = p_item as Array
+		var sig_name: String = str(p[0])
+		var cb: Callable = p[1] as Callable
+		if eb.has_signal(sig_name) and not eb.is_connected(sig_name, cb):
+			eb.connect(sig_name, cb)
+	_signals_connected = true
+
+
+func _disconnect_event_bus() -> void:
+	if not _signals_connected:
+		return
+	var eb: Node = _eb()
+	if eb != null and is_instance_valid(eb):
+		var pairs: Array = [
+			["request_return_to_menu", _on_request_return_to_menu],
+			["request_restart_chapter", _on_request_restart_chapter],
+			["request_next_chapter", _on_request_next_chapter],
+		]
+		for p_item in pairs:
+			var p: Array = p_item as Array
+			var sig_name: String = str(p[0])
+			var cb: Callable = p[1] as Callable
+			if eb.has_signal(sig_name) and eb.is_connected(sig_name, cb):
+				eb.disconnect(sig_name, cb)
+	_signals_connected = false
+
+
+func _on_deploy_chapter_requested(chapter_id: String) -> void:
+	var ch_data: Dictionary = _fetch_chapter_data(chapter_id)
+	_pending_briefing_chapter_id = chapter_id
+	_current_chapter_id = chapter_id
+
+	if not ch_data.is_empty() and is_instance_valid(_briefing_ui) and _briefing_ui.has_method("show_briefing"):
+		if is_instance_valid(_main_menu):
+			_main_menu.visible = false
+		_briefing_ui.call("show_briefing", ch_data)
+	else:
+		start_chapter_direct(chapter_id)
+
+
+func _on_open_settings_requested() -> void:
+	if is_instance_valid(_settings_ui) and _settings_ui.has_method("open_settings_only"):
+		_settings_ui.call("open_settings_only")
+
+
+func _on_settings_closed() -> void:
+	if is_instance_valid(_main_menu) and _main_menu.visible and _main_menu.has_method("refresh_campaign_cards"):
+		_main_menu.call("refresh_campaign_cards")
+
+
+func _on_briefing_confirmed(chapter_id: String) -> void:
+	var target_id: String = chapter_id if chapter_id != "" else _pending_briefing_chapter_id
+	if target_id == "":
+		target_id = _current_chapter_id
+	start_chapter_direct(target_id)
+
+
+func _on_briefing_back_to_menu() -> void:
+	if is_instance_valid(_briefing_ui) and _briefing_ui.has_method("hide_overlay"):
+		_briefing_ui.call("hide_overlay")
+	if is_instance_valid(_main_menu):
+		_main_menu.visible = true
+		if _main_menu.has_method("refresh_campaign_cards"):
+			_main_menu.call("refresh_campaign_cards")
+
+
+func _on_request_return_to_menu() -> void:
+	return_to_menu()
+
+
+func _on_request_restart_chapter() -> void:
+	var restart_id: String = _current_chapter_id
+	if restart_id == "":
+		restart_id = GameConstants.CHAPTER_IDS[0]
+	start_chapter_direct(restart_id)
+
+
+func _on_request_next_chapter(next_chapter_id: String) -> void:
+	var target_id: String = next_chapter_id.strip_edges()
+	if target_id == "":
+		var cat: Node = _catalog()
+		if cat != null and cat.has_method("get_next_chapter_id"):
+			target_id = str(cat.call("get_next_chapter_id", _current_chapter_id))
+
+	if target_id == "":
+		return_to_menu()
+		return
+
+	start_chapter_direct(target_id)

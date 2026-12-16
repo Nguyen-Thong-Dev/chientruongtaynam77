@@ -1,0 +1,75 @@
+extends Node
+
+# Global Decoupled Event Bus (Autoload: EventBus)
+# Allows Gameplay, World/VFX, Audio, and HUD layers to communicate without circular dependencies.
+
+# --- Player & Weapon Telemetry ---
+signal player_health_changed(current_hp: float, max_hp: float, damage_origin: Vector3)
+signal player_stamina_changed(current_stamina: float, max_stamina: float)
+signal player_stance_changed(new_stance: int, is_mounted: bool)
+signal player_suppression_changed(suppression_level: float)
+signal player_downed(can_be_revived: bool)
+signal player_revived(by_callsign: String)
+
+signal weapon_changed(weapon_id: String, weapon_name: String, mag_ammo: int, mag_size: int, reserve_ammo: int)
+signal weapon_ammo_changed(weapon_id: String, mag_ammo: int, mag_size: int, reserve_ammo: int)
+signal weapon_fired(weapon_id: String, muzzle_pos: Vector3, direction: Vector3, is_player: bool)
+signal weapon_reload_started(weapon_id: String, duration: float)
+signal weapon_reload_finished(weapon_id: String)
+signal weapon_ads_changed(is_ads: bool, weapon_id: String)
+signal gadget_counts_changed(frags: int, smokes: int, mortar_ready_ratio: float)
+
+# --- Combat Feedback ---
+signal hit_confirmed(is_kill: bool, is_headshot: bool, is_armor: bool, damage: float, world_pos: Vector3)
+signal kill_feed_entry(killer_name: String, victim_name: String, weapon_name: String, is_headshot: bool)
+signal enemy_killed(enemy_id: String, enemy_role: String, world_pos: Vector3, by_player: bool)
+signal bullet_impact(world_pos: Vector3, normal: Vector3, surface_material: int, is_explosive: bool)
+signal explosion_occurred(world_pos: Vector3, radius: float, intensity: float, damage_type: int)
+signal smoke_cloud_spawned(world_pos: Vector3, radius: float, duration: float)
+
+# --- Tactical Destruction ---
+signal destructible_damaged(prop_id: String, stage: int, hp_ratio: float, world_pos: Vector3)
+signal destructible_breached(prop_id: String, prop_type: String, world_pos: Vector3)
+
+# --- Squad AI & Drag-Revive ---
+signal squad_order_issued(order: int, target_pos: Vector3, target_node: Node)
+signal squad_member_status_changed(member_id: String, callsign: String, hp: float, max_hp: float, state_name: String, world_pos: Vector3)
+signal squad_member_downed(member_id: String, callsign: String, world_pos: Vector3, bleed_ratio: float)
+signal squad_member_revived(member_id: String, callsign: String)
+signal drag_revive_prompt_changed(visible: bool, target_callsign: String, progress: float, is_dragging: bool)
+
+# --- Mortar / Artillery Designator ---
+signal mortar_designator_toggled(active: bool)
+signal mortar_lock_progress(progress: float, target_pos: Vector3, is_valid: bool)
+signal mortar_strike_called(target_pos: Vector3, shell_count: int)
+
+# --- Vehicles ---
+signal vehicle_status_changed(vehicle_id: String, faction: String, hp_ratio: float, world_pos: Vector3)
+signal vehicle_destroyed(vehicle_id: String, faction: String, world_pos: Vector3)
+
+# --- Campaign Objectives, Radio & Mission Flow ---
+signal objective_updated(objective_id: String, title: String, subtitle: String, world_pos: Vector3, progress: float, is_completed: bool)
+signal radio_message(speaker: String, callsign: String, text: String, duration: float, priority: int)
+signal combat_intensity_changed(intensity: float) # 0.0 stealth/calm -> 1.0 full firefight/climax
+signal setpiece_triggered(setpiece_id: String, description: String)
+signal mission_completed(chapter_id: String, stats: Dictionary)
+signal mission_failed(chapter_id: String, reason: String)
+signal request_pause_toggle()
+signal request_return_to_menu()
+signal request_restart_chapter()
+signal request_next_chapter(next_chapter_id: String)
+
+# --- Touch Controls Bridge (from TouchControlsOverlay -> Player/Weapon/HUD) ---
+signal touch_move_vector(move_vec: Vector2, is_sprinting: bool)
+signal touch_look_delta(delta: Vector2)
+signal touch_fire_state(is_firing: bool)
+signal touch_ads_toggled()
+signal touch_reload_pressed()
+signal touch_crouch_pressed()
+signal touch_jump_vault_pressed()
+signal touch_weapon_slot_pressed(slot_index: int)
+signal touch_frag_pressed()
+signal touch_smoke_pressed()
+signal touch_interact_state(is_holding: bool)
+signal touch_mortar_pressed()
+signal touch_squad_wheel_toggled(open: bool)

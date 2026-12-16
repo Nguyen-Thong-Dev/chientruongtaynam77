@@ -1,0 +1,128 @@
+{
+	"squad_id": "tieu_doi_3_bao_lua",
+	"squad_name": "Tiểu đội 3 - Bão Lửa",
+	"members": [
+		{
+			"id": "hung_30",
+			"callsign": "HUNG-30",
+			"full_name": "Trung sĩ Lê Văn Hùng",
+			"role": "leader",
+			"weapon_id": "akm",
+			"model_path": "res://assets/models/characters/soldier_vn_body.glb",
+			"max_hp": 150.0,
+			"formation_offset": [-2.6, 0.0, 2.2]
+		},
+		{
+			"id": "nam_32",
+			"callsign": "NAM-32",
+			"full_name": "Binh nhất Nguyễn Hoàng Nam",
+			"role": "support",
+			"weapon_id": "rpd",
+			"model_path": "res://assets/models/characters/soldier_vn_body.glb",
+			"max_hp": 165.0,
+			"formation_offset": [2.8, 0.0, 2.4]
+		},
+		{
+			"id": "dung_33",
+			"callsign": "DUNG-33",
+			"full_name": "Binh nhất Phạm Đức Dũng",
+			"role": "engineer_medic",
+			"weapon_id": "b41",
+			"model_path": "res://assets/models/characters/soldier_vn_body.glb",
+			"max_hp": 155.0,
+			"formation_offset": [0.2, 0.0, 3.6]
+		}
+	],
+	"radio_lines": {
+		"order_advance": [
+			"Rõ! Tiểu đội 3 xung phong, tiến lên chiếm lĩnh tuyến trước!",
+			"Nhận lệnh! Bám sát đội hình, áp sát mục tiêu phía trước!",
+			"Tiểu đội Bão Lửa tiến công! Giữ cự ly, yểm trợ chéo cho nhau!",
+			"Rõ rồi QUAN-31! Anh em cơ động lên điểm cao ngay!"
+		],
+		"order_suppress": [
+			"Để RPD lo! Đang trải hỏa lực chế áp ghìm đầu địch xuống!",
+			"Nhận lệnh chế áp! Địch không ngóc đầu lên nổi đâu, anh em tiến đi!",
+			"Khai hỏa chế áp toàn tuyến! Giữ nhịp bắn, ép chúng núp sâu vào công sự!",
+			"NAM-32 đang kéo cò liên thanh! Tranh thủ cơ động sang sườn phải đi!"
+		],
+		"order_hold": [
+			"Rõ! Toàn tiểu đội triển khai công sự, giữ chặt vị trí này!",
+			"Nhận lệnh phòng ngự! Đứng chân tại chỗ, kiểm soát các hướng tiếp cận!",
+			"Bám chặt trận địa! Không cho một tên địch nào vượt qua phòng tuyến!",
+			"Đã vào vị trí chốt giữ! Sẵn sàng đánh bật mọi đợt phản kích!"
+		],
+		"order_smoke": [
+			"Ném khói ngay! Chờ màn khói bung dày rồi anh em băng qua!",
+			"Rõ! Lựu đạn khói đã rời tay, che kín tầm nhìn ổ súng địch!",
+			"Đang thả màn khói chiến thuật phía trước! Chuẩn bị cơ động!",
+			"Khói mù đang phủ kín giao thông hào, tiến lên dưới lớp khói che!"
+		],
+		"order_breach": [
+			"Tránh luồng phụt phía sau! B41 khai hỏa phá công sự địch!",
+			"DUNG-33 đã lên đạn B41! Phá toang lô cốt kia ngay lập tức!",
+			"Nhận lệnh mở cửa đột phá! Đạn B41 bay rồi, cúi đầu xuống!",
+			"Mục tiêu đã vào kính ngắm B41! Cho chúng nếm mùi hỏa tiễn!"
+		],
+		"enemy_spotted": [
+			"Phát hiện địch phía trước! Áo bà ba đen đang bám sau hàng cây!",
+			"Cảnh giác! Toán bộ binh địch đang di chuyển ở tuyến hỏa lực trước mặt!",
+			"Có hỏa điểm địch! Tất cả tìm vật che khuất và chuẩn bị nổ súng!",
+			"Địch xuất hiện bên cánh! Nhắm chắc mục tiêu, khai hỏa điểm xạ!"
+		],
+		"enemy_killed": [
+			"Hạ gọn một mục tiêu! Tiếp tục quét sạch khu vực còn lại!",
+			"Một tên địch đã bị tiêu diệt! Giữ vững nhịp tiến công!",
+			"Trúng đích rồi! Hỏa điểm kia vừa im bặt!",
+			"Hạ gục mục tiêu phía trước! Đề phòng địch phản kích từ hai sườn!"
+		],
+		"squad_downed": [
+			"Trúng đạn rồi! Tôi bị thương nặng, cần đồng đội kéo vào chỗ kín!",
+			"Á! Không đứng dậy được nữa, QUAN-31 kéo tôi khỏi làn đạn với!",
+			"Địch bắn rát quá, tôi gục rồi! Ai đó yểm trợ và băng bó giúp!",
+			"Bị thương rồi đồng đội ơi! Kéo tôi vào sau bờ đất gấp!"
+		],
+		"reviving_player": [
+			"Cố lên QUAN-31! Tung khói che rồi, tôi chạy tới kéo anh ngay!",
+			"Gắng chịu đau nhé đồng đội! Tôi đang áp sát để băng bó cho anh!",
+			"Đừng bỏ cuộc! DUNG-33 tới rồi, nằm yên để tôi cầm máu ngay!",
+			"Đang vào cứu QUAN-31! Anh em bắn yểm trợ mạnh lên!"
+		],
+		"player_revived_me": [
+			"Cảm ơn QUAN-31! Kéo tôi ra khỏi chỗ chết đúng lúc lắm!",
+			"Ổn rồi, tôi đứng dậy chiến đấu tiếp được! Nợ anh một mạng đấy!",
+			"Băng xong rồi, cảm ơn đồng đội! Trả đủ món nợ này cho lũ địch thôi!",
+			"Sức lực hồi lại rồi! Tiểu đội 3 tiếp tục xung phong!"
+		],
+		"resupply_ammo": [
+			"Bắt lấy băng đạn này QUAN-31! Đừng để súng cạn đạn giữa trận!",
+			"NAM-32 tiếp đạn đây! Nạp đầy cơ số rồi đánh tiếp cho chắc tay!",
+			"Đạn dự trữ và lựu đạn bổ sung đây! Chia nhau mà dùng nhé đồng đội!",
+			"Nhận tiếp tế đi QUAN-31! RPD tôi vẫn còn đầy băng dự phòng!"
+		],
+		"mortar_calling": [
+			"Bão Lửa gọi trận địa cối 82 ly! Đã khóa tọa độ mục tiêu, bắn gấp 5 phát!",
+			"Trận địa pháo cối nghe rõ không? Tọa độ đã chốt, trút đạn xuống điểm chỉ thị!",
+			"Cối 82 ly xác nhận! Đạn đang rời nòng, toàn tiểu đội giữ khoảng cách an toàn!",
+			"Khóa xong mục tiêu qua ống nhòm! Yêu cầu hỏa lực cối 82 ly hủy diệt ngay!"
+		],
+		"mortar_impact": [
+			"Đạn cối nổ trùm mục tiêu rồi! Công sự địch tan hoang cả mảng!",
+			"Trúng giữa trận địa địch! Tranh thủ khói bụi còn mù mịt, xung phong!",
+			"Loạt đạn cối 82 ly quá chính xác! Hỏa lực địch bị dập tắt hoàn toàn!",
+			"Pháo cối vừa dọn sạch tuyến trước! Toàn tiểu đội tràn lên chiếm chốt!"
+		],
+		"bunker_breached": [
+			"Lô cốt địch vỡ toang rồi! Tràn vào thanh toán nốt tàn quân!",
+			"Công sự bị đánh sập hoàn toàn! Đường tiến công đã rộng mở!",
+			"Phá hủy thành công hỏa điểm kiên cố! Giữ tốc độ đột phá!",
+			"Cửa mở đã thông! Tiểu đội 3 áp sát chiếm giữ khu vực ngay!"
+		],
+		"tank_support": [
+			"Xe tăng T-54 của ta đang tiến lên! Bám sát sườn giáp thép mà xung kích!",
+			"Chiến xa chi viện tới rồi! Hỏa lực pháo 100 ly đang dọn đường phía trước!",
+			"Phối hợp chặt với bộ binh cơ giới! Bảo vệ hai bên sườn xe tăng khỏi B40 địch!",
+			"Có T-54 dẫn đầu đội hình! Địch không còn cửa giữ tuyến phòng ngự nữa!"
+		]
+	}
+}
