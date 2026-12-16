@@ -11,11 +11,11 @@ on:
       runner:
         description: "macOS runner pool"
         required: false
-        default: "macos-15-intel"
+        default: "macos-15"
         type: choice
         options:
-          - "macos-15-intel"
           - "macos-15"
+          - "macos-15-intel"
           - "macos-latest"
       release_notes:
         description: "Optional SideStore release notes"
@@ -26,9 +26,13 @@ on:
     tags:
       - "v*"
 
+concurrency:
+  group: build-ios-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-ios-ipa:
-    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.runner || 'macos-15-intel' }}
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.runner || 'macos-15' }}
     permissions:
       contents: write
     env:
