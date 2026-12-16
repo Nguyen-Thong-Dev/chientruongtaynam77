@@ -1,22 +1,21 @@
 class_name BattleLevel
 extends Node3D
 
-# Complete Playable AAA FPS BattleLevel Orchestrator for Chien Truong Tay Nam 77-79
+# Complete Playable AAA FPS BattleLevel Orchestrator for Chien Truong Tay Nam 77-79 (V3.0)
 # Manages 3D World (EnvironmentLighting, LevelBuilder, ProjectileBallistics, CombatVFXManager),
 # Entities (PlayerController, 3x SquadAIController, MortarDesignator, MissionDirector),
-# 5-Layer Canvas UI Stack (ScreenFeedback Shader, TacticalHUD, TouchControls, SquadWheel, Modals),
+# Layered Canvas UI Stack (ScreenFeedback Shader, TacticalHUD, TouchControls, Modals, HUDLayoutEditorUI),
 # and Ammo Crate Proximity Resupply.
 
 const LEVEL_BUILDER_PATH: String = "res://world/LevelBuilder.gd"
 const SCREEN_FEEDBACK_SHADER_PATH: String = "res://assets/shaders/screen_feedback.gdshader"
 const TACTICAL_HUD_PATH: String = "res://ui/TacticalHUD.gd"
 const TOUCH_CONTROLS_PATH: String = "res://ui/TouchControlsOverlay.gd"
-const SQUAD_WHEEL_PATH: String = "res://ui/SquadCommandWheel.gd"
 const PAUSE_UI_PATH: String = "res://ui/PauseAndSettingsUI.gd"
 const BRIEFING_UI_PATH: String = "res://ui/BriefingCinematicUI.gd"
+const HUD_LAYOUT_EDITOR_PATH: String = "res://ui/HUDLayoutEditorUI.gd"
 
 const AMMO_CRATE_PICKUP_RANGE: float = 2.4
-const SQUAD_ORDER_RAY_DIST: float = 120.0
 
 # Core 3D Systems
 var _world_root: Node3D = null
@@ -42,25 +41,29 @@ var _chapter_data: Dictionary = {}
 var _is_loaded: bool = false
 var _is_paused: bool = false
 var _after_action_showing: bool = false
-var _squad_wheel_open: bool = false
-var _syncing_wheel_signal: bool = false
+var _hud_editor_open: bool = false
+var _pause_was_open_before_hud_editor: bool = false
+var _was_paused_before_hud_editor: bool = false
 var _systems_built: bool = false
 var _signals_connected: bool = false
+var _warm_resource_cache: Array[Resource] = []
 
-# 5-Layer Canvas UI Stack
+# Layered Canvas UI Stack
 var _layer_feedback: CanvasLayer = null
 var _layer_hud: CanvasLayer = null
 var _layer_touch: CanvasLayer = null
 var _layer_wheel: CanvasLayer = null
 var _layer_modals: CanvasLayer = null
+var _layer_hud_editor: CanvasLayer = null
 
 var _feedback_rect: ColorRect = null
 var _feedback_mat: ShaderMaterial = null
 var _hud: Control = null
 var _touch_overlay: Control = null
-var _squad_wheel: Control = null
+var _squad_wheel: Control = null # Disabled inert stub (replaced by 1-Tap Tactical Ping)
 var _pause_ui: Control = null
 var _after_action_ui: Control = null
+var _hud_layout_editor: Control = null
 
 # Screen Feedback Shader Runtime State
 var _damage_alpha: float = 0.0
@@ -134,11 +137,24 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	cleanup_level()
 	_disconnect_event_bus()
+	_disconnect_local_ui_signals()
+	if is_instance_valid(_feedback_rect):
+		_feedback_rect.material = null
+	_feedback_mat = null
+	_warm_resource_cache.clear()
+	_cached_eb = null
+	_cached_catalog = null
+	_cached_state = null
+	_cached_audio = null
 
 
 # ==============================================================================
 # PUBLIC API
 # ==============================================================================
+
+func setup_chapter(chapter_id: String) -> bool:
+	return load_chapter(chapter_id)
+
 
 func load_chapter(chapter_id: String) -> bool:
 	_ensure_systems_and_ui()
@@ -166,7 +182,9 @@ func load_chapter(chapter_id: String) -> bool:
 	_is_loaded = true
 	_is_paused = false
 	_after_action_showing = false
-	_squad_wheel_open = false
+	_hud_editor_open = false
+	_pause_was_open_before_hud_editor = false
+	_was_paused_before_hud_editor = false
 	_reset_screen_feedback()
 
 	if is_inside_tree():
@@ -178,7 +196,7 @@ func load_chapter(chapter_id: String) -> bool:
 	if cs != null and "current_chapter_id" in cs:
 		cs.set("current_chapter_id", chapter_id)
 
-	# 1. Apply atmospheric ACES lighting & sky preset
+	# 1. Apply atmospheric ACES lighting & sky preset (supports ch00_thao_truong + ch01..ch05)
 	if is_instance_valid(_env_lighting):
 		_env_lighting.apply_chapter_preset(chapter_id)
 
@@ -198,21 +216,28 @@ func load_chapter(chapter_id: String) -> bool:
 
 	_register_ammo_crates(build_result.get("ammo_crates", []), _chapter_data.get("ammo_crates", []))
 
-	# 3. Spawn PlayerController grounded onto terrain
+	# 3. Spawn PlayerController grounded onto terrain & wire LevelBuilder + Mortar + WeaponSystem
 	var raw_p_spawn: Variant = build_result.get("player_spawn", _chapter_data.get("player_spawn", [0.0, 0.0, 0.0]))
 	var p_spawn_raw: Vector3 = _arr_to_vec3(raw_p_spawn, Vector3.ZERO)
 	var p_spawn: Vector3 = _ground_point(p_spawn_raw, 0.14)
 	_spawn_player(p_spawn)
 
-	# 4. Spawn Tieu Doi 3 (3 SquadAIController allies)
+	# 4. Bind MortarDesignator & explicitly wire LevelBuilder + Mortar references onto Player & WeaponSystem
+	if is_instance_valid(_mortar_designator):
+		_mortar_designator.configure(_player, _ballistics)
+	if is_instance_valid(_player):
+		if _player.has_method("set_level_builder"):
+			_player.call("set_level_builder", _level_builder)
+		if _player.has_method("set_mortar_designator"):
+			_player.call("set_mortar_designator", _mortar_designator)
+		_wire_weapon_system_refs(_player.get_weapon_system())
+
+	# 5. Spawn Tieu Doi 3 (3 SquadAIController allies) with full system references
 	var raw_sq_spawns: Variant = build_result.get("squad_spawns", _chapter_data.get("squad_spawns", []))
 	var sq_spawns: Array = raw_sq_spawns as Array if raw_sq_spawns is Array else []
 	_spawn_squad(p_spawn, sq_spawns)
 
-	# 5. Bind MortarDesignator & MissionDirector
-	if is_instance_valid(_mortar_designator):
-		_mortar_designator.configure(_player, _ballistics)
-
+	# 6. Start MissionDirector (spawns chapter vehicles, target enemies & sequential objectives)
 	if is_instance_valid(_mission_director):
 		_mission_director.start_chapter(
 			_chapter_data,
@@ -223,7 +248,7 @@ func load_chapter(chapter_id: String) -> bool:
 			_destructibles_map
 		)
 
-	# 6. Bind TacticalHUD & restore UI visibility
+	# 7. Bind TacticalHUD, sync TouchControls layout & reset overlays
 	if is_instance_valid(_hud) and _hud.has_method("bind_battle_context"):
 		_hud.call("bind_battle_context", _player, _mission_director)
 
@@ -231,12 +256,16 @@ func load_chapter(chapter_id: String) -> bool:
 		_pause_ui.call("close_panel")
 	if is_instance_valid(_after_action_ui) and _after_action_ui.has_method("hide_overlay"):
 		_after_action_ui.call("hide_overlay")
-	if is_instance_valid(_squad_wheel) and _squad_wheel.has_method("close_wheel"):
-		_squad_wheel.call("close_wheel")
+	_close_hud_editor_silently()
 
+	if is_instance_valid(_touch_overlay):
+		if _touch_overlay.has_method("_sync_initial_campaign_state"):
+			_touch_overlay.call("_sync_initial_campaign_state")
+		if _touch_overlay.has_method("apply_hud_layout"):
+			_touch_overlay.call("apply_hud_layout")
 	_restore_touch_controls_visibility()
 
-	# 7. Start chapter spatial ambience & adaptive combat music
+	# 8. Start chapter spatial ambience & adaptive combat music
 	var au: Node = _audio()
 	if au != null and au.has_method("start_chapter_ambience"):
 		au.call("start_chapter_ambience", chapter_id)
@@ -248,7 +277,7 @@ func cleanup_level() -> void:
 	_is_loaded = false
 	_is_paused = false
 	_after_action_showing = false
-	_squad_wheel_open = false
+	_close_hud_editor_silently()
 
 	if is_inside_tree():
 		var tree: SceneTree = get_tree()
@@ -288,6 +317,9 @@ func cleanup_level() -> void:
 			sq.visible = false
 			if sq.is_in_group("squad"):
 				sq.remove_from_group("squad")
+			var sq_parent: Node = sq.get_parent()
+			if sq_parent != null:
+				sq_parent.remove_child(sq)
 			sq.queue_free()
 	_squad.clear()
 
@@ -297,6 +329,9 @@ func cleanup_level() -> void:
 		_player.visible = false
 		if _player.is_in_group("player"):
 			_player.remove_from_group("player")
+		var pl_parent: Node = _player.get_parent()
+		if pl_parent != null:
+			pl_parent.remove_child(_player)
 		_player.queue_free()
 		_player = null
 
@@ -307,8 +342,6 @@ func cleanup_level() -> void:
 
 	if is_instance_valid(_hud) and _hud.has_method("reset_hud_state"):
 		_hud.call("reset_hud_state")
-	if is_instance_valid(_squad_wheel) and _squad_wheel.has_method("close_wheel"):
-		_squad_wheel.call("close_wheel")
 	if is_instance_valid(_pause_ui) and _pause_ui.has_method("close_panel"):
 		_pause_ui.call("close_panel")
 	if is_instance_valid(_after_action_ui) and _after_action_ui.has_method("hide_overlay"):
@@ -347,6 +380,10 @@ func get_touch_controls() -> Control:
 	return _touch_overlay
 
 
+func get_hud_layout_editor() -> Control:
+	return _hud_layout_editor
+
+
 func get_environment_lighting() -> EnvironmentLighting:
 	return _env_lighting
 
@@ -374,6 +411,10 @@ func toggle_pause() -> void:
 	if tree == null:
 		return
 
+	if _hud_editor_open and is_instance_valid(_hud_layout_editor) and _hud_layout_editor.has_method("close_editor"):
+		_hud_layout_editor.call("close_editor")
+		return
+
 	if _is_paused:
 		_is_paused = false
 		tree.paused = false
@@ -381,8 +422,6 @@ func toggle_pause() -> void:
 			_pause_ui.call("close_panel")
 		_restore_touch_controls_visibility()
 	else:
-		if _squad_wheel_open:
-			_set_squad_wheel_open(false, true)
 		_is_paused = true
 		tree.paused = true
 		if DisplayServer.get_name() != "headless":
@@ -418,14 +457,22 @@ func _ensure_systems_and_ui() -> void:
 				_level_builder = lb_inst as Node
 				_level_builder.name = "LevelBuilder"
 				_world_root.add_child(_level_builder)
+				if not _level_builder.is_in_group("level_builder"):
+					_level_builder.add_to_group("level_builder")
 
 	_ballistics = ProjectileBallistics.new()
 	_ballistics.name = "ProjectileBallistics"
 	_world_root.add_child(_ballistics)
+	if not _ballistics.is_in_group("projectile_ballistics"):
+		_ballistics.add_to_group("projectile_ballistics")
 
 	_vfx_manager = CombatVFXManager.new()
 	_vfx_manager.name = "CombatVFXManager"
 	_world_root.add_child(_vfx_manager)
+	if not _vfx_manager.is_in_group("vfx_manager"):
+		_vfx_manager.add_to_group("vfx_manager")
+	if not _vfx_manager.is_in_group("combat_vfx"):
+		_vfx_manager.add_to_group("combat_vfx")
 
 	_entities_root = Node3D.new()
 	_entities_root.name = "EntitiesRoot"
@@ -434,10 +481,14 @@ func _ensure_systems_and_ui() -> void:
 	_mortar_designator = MortarDesignator.new()
 	_mortar_designator.name = "MortarDesignator"
 	add_child(_mortar_designator)
+	if not _mortar_designator.is_in_group("mortar_designator"):
+		_mortar_designator.add_to_group("mortar_designator")
 
 	_mission_director = MissionDirector.new()
 	_mission_director.name = "MissionDirector"
 	add_child(_mission_director)
+	if not _mission_director.is_in_group("mission_director"):
+		_mission_director.add_to_group("mission_director")
 
 	_build_ui_stack()
 
@@ -485,19 +536,23 @@ func _build_ui_stack() -> void:
 	if is_instance_valid(_touch_overlay):
 		_layer_touch.add_child(_touch_overlay)
 
-	# Layer 4: SquadCommandWheel
+	# Layer 4: Harmless Disabled SquadWheel Stub (SquadCommandWheel replaced by 1-Tap Tactical Ping)
 	_layer_wheel = CanvasLayer.new()
 	_layer_wheel.name = "SquadCommandWheelLayer"
 	_layer_wheel.layer = 4
+	_layer_wheel.visible = false
 	add_child(_layer_wheel)
 
-	_squad_wheel = _instantiate_control_script(SQUAD_WHEEL_PATH, "SquadCommandWheel")
-	if is_instance_valid(_squad_wheel):
-		_layer_wheel.add_child(_squad_wheel)
-		if _squad_wheel.has_signal("order_selected"):
-			_squad_wheel.connect("order_selected", _on_squad_wheel_order_selected)
-		if _squad_wheel.has_method("close_wheel"):
-			_squad_wheel.call("close_wheel")
+	_squad_wheel = Control.new()
+	_squad_wheel.name = "SquadCommandWheelDisabledStub"
+	_squad_wheel.visible = false
+	_squad_wheel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_squad_wheel.set_process(false)
+	_squad_wheel.set_physics_process(false)
+	_squad_wheel.set_process_input(false)
+	_squad_wheel.set_process_unhandled_input(false)
+	_squad_wheel.set_process_unhandled_key_input(false)
+	_layer_wheel.add_child(_squad_wheel)
 
 	# Layer 5: Pause & Settings + After-Action Briefing Modal (runs while paused!)
 	_layer_modals = CanvasLayer.new()
@@ -525,6 +580,22 @@ func _build_ui_stack() -> void:
 			_after_action_ui.connect("briefing_confirmed", _on_after_action_confirmed)
 		if _after_action_ui.has_method("hide_overlay"):
 			_after_action_ui.call("hide_overlay")
+
+	# Layer 40: Live Interactive HUDLayoutEditorUI Modal (initially hidden, runs while paused!)
+	_layer_hud_editor = CanvasLayer.new()
+	_layer_hud_editor.name = "HUDLayoutEditorLayer"
+	_layer_hud_editor.layer = 40
+	_layer_hud_editor.process_mode = Node.PROCESS_MODE_ALWAYS
+	_layer_hud_editor.visible = false
+	add_child(_layer_hud_editor)
+
+	_hud_layout_editor = _instantiate_control_script(HUD_LAYOUT_EDITOR_PATH, "HUDLayoutEditorUI")
+	if is_instance_valid(_hud_layout_editor):
+		_hud_layout_editor.process_mode = Node.PROCESS_MODE_ALWAYS
+		_hud_layout_editor.visible = false
+		_layer_hud_editor.add_child(_hud_layout_editor)
+		if _hud_layout_editor.has_signal("editor_closed"):
+			_hud_layout_editor.connect("editor_closed", _on_hud_editor_closed)
 
 
 func _instantiate_control_script(script_path: String, node_name: String) -> Control:
@@ -596,30 +667,67 @@ func _spawn_player(spawn_pos: Vector3) -> void:
 	_last_player_hp = _player.current_hp
 	_last_player_max_hp = maxf(_player.max_hp, 1.0)
 
-	# Configure player weapon loadout from chapter default_loadout or CampaignState
+	# Wire LevelBuilder & MortarDesignator onto PlayerController immediately
+	if _player.has_method("set_level_builder"):
+		_player.call("set_level_builder", _level_builder)
+	if _player.has_method("set_mortar_designator"):
+		_player.call("set_mortar_designator", _mortar_designator)
+
+	# CRITICAL: Honor the player's Menu Loadout choice from CampaignState (NEVER overwrite with chapter default_loadout!)
 	var ws: WeaponSystem = _player.get_weapon_system()
 	if is_instance_valid(ws):
-		ws.set_ballistics_ref(_ballistics)
-		var prim: String = GameConstants.WEAPON_AKM
-		var sec: String = GameConstants.WEAPON_B41
+		_wire_weapon_system_refs(ws)
+		var prim: String = ""
+		var sec: String = ""
 		var cs: Node = _state()
 		if cs != null:
 			var cs_p: Variant = cs.get("selected_primary_weapon")
-			if cs_p != null and str(cs_p) != "":
-				prim = str(cs_p)
+			if cs_p != null:
+				prim = str(cs_p).strip_edges().to_lower()
 			var cs_s: Variant = cs.get("selected_secondary_weapon")
-			if cs_s != null and str(cs_s) != "":
-				sec = str(cs_s)
-		var def_loadout: Variant = _chapter_data.get("default_loadout", {})
-		if def_loadout is Dictionary:
-			var dl: Dictionary = def_loadout as Dictionary
-			var dl_p: String = str(dl.get("primary", ""))
-			var dl_s: String = str(dl.get("secondary", ""))
-			if dl_p != "":
-				prim = dl_p
-			if dl_s != "":
-				sec = dl_s
+			if cs_s != null:
+				sec = str(cs_s).strip_edges().to_lower()
+		if not _is_valid_weapon_id(prim):
+			prim = GameConstants.WEAPON_AKM
+		if not _is_valid_weapon_id(sec):
+			sec = GameConstants.WEAPON_B41
 		ws.configure_loadout(prim, sec)
+
+
+func _is_valid_weapon_id(weapon_id: String) -> bool:
+	if weapon_id.is_empty():
+		return false
+	var cat: Node = _catalog()
+	if cat != null and cat.has_method("get_weapon"):
+		var raw: Variant = cat.call("get_weapon", weapon_id)
+		if raw is Dictionary and not (raw as Dictionary).is_empty():
+			return true
+	var known_ids: Array[String] = [
+		GameConstants.WEAPON_AKM,
+		GameConstants.WEAPON_RPD,
+		GameConstants.WEAPON_B41,
+		GameConstants.WEAPON_M79,
+		GameConstants.WEAPON_K54,
+	]
+	return known_ids.has(weapon_id)
+
+
+func _wire_weapon_system_refs(ws: WeaponSystem) -> void:
+	if not is_instance_valid(ws):
+		return
+	ws.set_ballistics_ref(_ballistics)
+	if is_instance_valid(_player):
+		ws.set_player_exclude_rid(_player.get_rid())
+	if is_instance_valid(_vfx_manager):
+		if ws.has_method("set_vfx_manager"):
+			ws.call("set_vfx_manager", _vfx_manager)
+		elif "_vfx_manager" in ws:
+			ws.set("_vfx_manager", _vfx_manager)
+	if is_instance_valid(_mortar_designator):
+		if ws.has_method("set_mortar_designator"):
+			ws.call("set_mortar_designator", _mortar_designator)
+		elif "_mortar_designator" in ws:
+			ws.set("_mortar_designator", _mortar_designator)
 
 
 func _spawn_squad(player_spawn: Vector3, squad_spawns: Array) -> void:
@@ -640,6 +748,16 @@ func _spawn_squad(player_spawn: Vector3, squad_spawns: Array) -> void:
 		_entities_root.add_child(sq)
 		sq.global_position = grounded_sq
 		sq.configure_member(prof, _player, _ballistics)
+		if is_instance_valid(_level_builder):
+			if sq.has_method("set_level_builder"):
+				sq.call("set_level_builder", _level_builder)
+			elif "_level_builder_ref" in sq:
+				sq.set("_level_builder_ref", _level_builder)
+		if is_instance_valid(_mission_director):
+			if sq.has_method("set_mission_director"):
+				sq.call("set_mission_director", _mission_director)
+			elif "_mission_director_ref" in sq:
+				sq.set("_mission_director_ref", _mission_director)
 		_squad.append(sq)
 
 
@@ -737,20 +855,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if event.is_action_pressed("pause_menu"):
-		if _is_squad_wheel_currently_open():
-			_set_squad_wheel_open(false, false)
-		else:
-			toggle_pause()
+		toggle_pause()
 		var vp: Viewport = get_viewport()
 		if vp != null:
 			vp.set_input_as_handled()
 		return
-
-
-func _is_squad_wheel_currently_open() -> bool:
-	if is_instance_valid(_squad_wheel) and _squad_wheel.has_method("is_open"):
-		return bool(_squad_wheel.call("is_open"))
-	return _squad_wheel_open
 
 
 func _process(delta: float) -> void:
@@ -887,90 +996,105 @@ func _compute_hit_direction_angle(origin: Vector3) -> float:
 
 
 # ==============================================================================
-# SQUAD WHEEL RAYCAST & ORDER DISPATCH
+# LIVE HUD LAYOUT EDITOR LIFECYCLE
 # ==============================================================================
 
-func _set_squad_wheel_open(open: bool, notify_bus: bool) -> void:
-	if _after_action_showing or _is_paused:
-		open = false
-	_squad_wheel_open = open
-	if is_instance_valid(_squad_wheel):
-		if open and _squad_wheel.has_method("open_wheel"):
-			_squad_wheel.call("open_wheel")
-		elif not open and _squad_wheel.has_method("close_wheel"):
-			_squad_wheel.call("close_wheel")
+func _on_request_open_hud_editor() -> void:
+	if not _is_loaded or _after_action_showing or _hud_editor_open:
+		return
+	if not is_instance_valid(_hud_layout_editor):
+		return
 
-	if open and DisplayServer.get_name() != "headless":
+	_pause_was_open_before_hud_editor = is_instance_valid(_pause_ui) and _pause_ui.visible
+	_was_paused_before_hud_editor = _is_paused
+
+	# Pause battle if not already paused
+	if not _is_paused:
+		_is_paused = true
+		if is_inside_tree():
+			var tree: SceneTree = get_tree()
+			if tree != null:
+				tree.paused = true
+	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if is_instance_valid(_touch_overlay) and _touch_overlay.has_method("reset_all_touches"):
+		_touch_overlay.call("reset_all_touches")
 
-	if notify_bus and not _syncing_wheel_signal:
-		var eb: Node = _eb()
-		if eb != null:
-			_syncing_wheel_signal = true
-			eb.emit_signal("touch_squad_wheel_toggled", open)
-			_syncing_wheel_signal = false
+	# Hide PauseAndSettingsUI temporarily without emitting its closed signal
+	if is_instance_valid(_pause_ui):
+		_pause_ui.visible = false
+
+	_hud_editor_open = true
+	if is_instance_valid(_layer_hud_editor):
+		_layer_hud_editor.visible = true
+	if _hud_layout_editor.has_method("open_editor"):
+		_hud_layout_editor.call("open_editor")
 
 
-func _on_squad_wheel_order_selected(order: int) -> void:
-	var target_pos: Vector3 = Vector3.ZERO
-	var target_node: Node = null
+func _on_hud_editor_closed() -> void:
+	_hud_editor_open = false
+	if is_instance_valid(_layer_hud_editor):
+		_layer_hud_editor.visible = false
 
-	if is_instance_valid(_player):
-		var cam: Camera3D = _player.get_camera()
-		if is_instance_valid(cam):
-			var cam_pos: Vector3 = cam.global_position
-			var cam_fwd: Vector3 = -cam.global_transform.basis.z.normalized()
-			var ray_end: Vector3 = cam_pos + cam_fwd * SQUAD_ORDER_RAY_DIST
-			var world: World3D = cam.get_world_3d()
-			var hit: Dictionary = {}
-			if world != null and world.direct_space_state != null:
-				var mask: int = (
-					GameConstants.LAYER_WORLD_STATIC
-					| GameConstants.LAYER_DESTRUCTIBLE
-					| GameConstants.LAYER_ENEMY
-					| GameConstants.LAYER_VEHICLE
-					| GameConstants.LAYER_PROJECTILE_HITBOX
-				)
-				var rq: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(cam_pos, ray_end, mask)
-				rq.collide_with_bodies = true
-				rq.collide_with_areas = true
-				rq.exclude = [_player.get_rid()]
-				hit = world.direct_space_state.intersect_ray(rq)
+	# Apply any moved/resized/hidden controls to live TouchControlsOverlay immediately
+	if is_instance_valid(_touch_overlay) and _touch_overlay.has_method("apply_hud_layout"):
+		_touch_overlay.call("apply_hud_layout")
 
-			if not hit.is_empty():
-				target_pos = hit.get("position", ray_end) as Vector3
-				var col_obj: Object = hit.get("collider", null)
-				if col_obj is Node:
-					target_node = _resolve_order_target_node(col_obj as Node)
-			else:
-				var fallback_pt: Vector3 = cam_pos + cam_fwd * 45.0
-				target_pos = _ground_point(fallback_pt, 0.0)
+	var restore_pause: bool = _pause_was_open_before_hud_editor
+	var was_paused: bool = _was_paused_before_hud_editor
+	_pause_was_open_before_hud_editor = false
+	_was_paused_before_hud_editor = false
+
+	if not _is_loaded or _after_action_showing:
+		return
+
+	if restore_pause and is_instance_valid(_pause_ui):
+		_is_paused = true
+		if is_inside_tree():
+			var tree: SceneTree = get_tree()
+			if tree != null:
+				tree.paused = true
+		if _pause_ui.has_method("open_pause"):
+			_pause_ui.call("open_pause", true)
 		else:
-			target_pos = _ground_point(_player.global_position + (-_player.global_transform.basis.z * 25.0), 0.0)
+			_pause_ui.visible = true
+	elif not was_paused:
+		_is_paused = false
+		if is_inside_tree():
+			var tree: SceneTree = get_tree()
+			if tree != null:
+				tree.paused = false
+		_restore_touch_controls_visibility()
 
-	var eb: Node = _eb()
-	if eb != null:
-		eb.emit_signal("squad_order_issued", order, target_pos, target_node)
 
-	_squad_wheel_open = false
-	if is_instance_valid(_squad_wheel) and _squad_wheel.has_method("close_wheel"):
-		_squad_wheel.call("close_wheel")
-
-
-func _resolve_order_target_node(node: Node) -> Node:
-	var cur: Node = node
-	var depth: int = 0
-	while cur != null and depth < 5:
-		if cur.is_in_group("enemy") or cur.is_in_group("destructible") or cur.is_in_group("vehicle"):
-			return cur
-		cur = cur.get_parent()
-		depth += 1
-	return node
+func _close_hud_editor_silently() -> void:
+	_hud_editor_open = false
+	_pause_was_open_before_hud_editor = false
+	_was_paused_before_hud_editor = false
+	if is_instance_valid(_hud_layout_editor):
+		_hud_layout_editor.visible = false
+	if is_instance_valid(_layer_hud_editor):
+		_layer_hud_editor.visible = false
 
 
 # ==============================================================================
 # EVENTBUS & MODAL HANDLERS
 # ==============================================================================
+
+func _get_event_bus_signal_pairs() -> Array:
+	return [
+		["player_health_changed", _on_player_health_changed],
+		["player_suppression_changed", _on_player_suppression_changed],
+		["player_revived", _on_player_revived],
+		["squad_member_revived", _on_squad_member_revived],
+		["weapon_ads_changed", _on_weapon_ads_changed],
+		["explosion_occurred", _on_explosion_occurred],
+		["request_pause_toggle", _on_request_pause_toggle],
+		["request_open_hud_editor", _on_request_open_hud_editor],
+		["mission_completed", _on_mission_completed],
+		["mission_failed", _on_mission_failed],
+	]
+
 
 func _connect_event_bus() -> void:
 	if _signals_connected:
@@ -978,18 +1102,7 @@ func _connect_event_bus() -> void:
 	var eb: Node = _eb()
 	if eb == null:
 		return
-	var pairs: Array = [
-		["player_health_changed", _on_player_health_changed],
-		["player_suppression_changed", _on_player_suppression_changed],
-		["player_revived", _on_player_revived],
-		["squad_member_revived", _on_squad_member_revived],
-		["weapon_ads_changed", _on_weapon_ads_changed],
-		["explosion_occurred", _on_explosion_occurred],
-		["touch_squad_wheel_toggled", _on_touch_squad_wheel_toggled],
-		["request_pause_toggle", _on_request_pause_toggle],
-		["mission_completed", _on_mission_completed],
-		["mission_failed", _on_mission_failed],
-	]
+	var pairs: Array = _get_event_bus_signal_pairs()
 	for p_item in pairs:
 		var p: Array = p_item as Array
 		var sig_name: String = str(p[0])
@@ -1004,18 +1117,7 @@ func _disconnect_event_bus() -> void:
 		return
 	var eb: Node = _eb()
 	if eb != null and is_instance_valid(eb):
-		var pairs: Array = [
-			["player_health_changed", _on_player_health_changed],
-			["player_suppression_changed", _on_player_suppression_changed],
-			["player_revived", _on_player_revived],
-			["squad_member_revived", _on_squad_member_revived],
-			["weapon_ads_changed", _on_weapon_ads_changed],
-			["explosion_occurred", _on_explosion_occurred],
-			["touch_squad_wheel_toggled", _on_touch_squad_wheel_toggled],
-			["request_pause_toggle", _on_request_pause_toggle],
-			["mission_completed", _on_mission_completed],
-			["mission_failed", _on_mission_failed],
-		]
+		var pairs: Array = _get_event_bus_signal_pairs()
 		for p_item in pairs:
 			var p: Array = p_item as Array
 			var sig_name: String = str(p[0])
@@ -1023,6 +1125,20 @@ func _disconnect_event_bus() -> void:
 			if eb.has_signal(sig_name) and eb.is_connected(sig_name, cb):
 				eb.disconnect(sig_name, cb)
 	_signals_connected = false
+
+
+func _disconnect_local_ui_signals() -> void:
+	if is_instance_valid(_pause_ui) and _pause_ui.has_signal("closed"):
+		if _pause_ui.is_connected("closed", _on_pause_ui_closed):
+			_pause_ui.disconnect("closed", _on_pause_ui_closed)
+	if is_instance_valid(_after_action_ui):
+		if _after_action_ui.has_signal("back_to_menu_requested") and _after_action_ui.is_connected("back_to_menu_requested", _on_after_action_back_to_menu):
+			_after_action_ui.disconnect("back_to_menu_requested", _on_after_action_back_to_menu)
+		if _after_action_ui.has_signal("briefing_confirmed") and _after_action_ui.is_connected("briefing_confirmed", _on_after_action_confirmed):
+			_after_action_ui.disconnect("briefing_confirmed", _on_after_action_confirmed)
+	if is_instance_valid(_hud_layout_editor) and _hud_layout_editor.has_signal("editor_closed"):
+		if _hud_layout_editor.is_connected("editor_closed", _on_hud_editor_closed):
+			_hud_layout_editor.disconnect("editor_closed", _on_hud_editor_closed)
 
 
 func _on_player_health_changed(current_hp: float, max_hp: float, damage_origin: Vector3) -> void:
@@ -1069,12 +1185,6 @@ func _on_explosion_occurred(world_pos: Vector3, radius: float, intensity: float,
 		_flash_alpha = clampf(maxf(_flash_alpha, prox * 0.85 * clampf(intensity, 0.5, 1.6)), 0.0, 0.92)
 
 
-func _on_touch_squad_wheel_toggled(open: bool) -> void:
-	if _syncing_wheel_signal:
-		return
-	_set_squad_wheel_open(open, false)
-
-
 func _on_request_pause_toggle() -> void:
 	toggle_pause()
 
@@ -1102,7 +1212,7 @@ func _show_after_action_modal(victory: bool, stats: Dictionary, reason: String) 
 		return
 	_after_action_showing = true
 	_is_paused = false
-	_set_squad_wheel_open(false, true)
+	_close_hud_editor_silently()
 
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

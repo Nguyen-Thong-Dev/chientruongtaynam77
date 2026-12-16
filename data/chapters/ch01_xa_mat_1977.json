@@ -7,7 +7,7 @@
 	"subtitle": "Giữ vững cửa khẩu biên giới Tây Ninh giữa màn mưa đêm tập kích",
 	"briefing_paragraphs": [
 		"Đêm 24 tháng 9 năm 1977, lợi dụng cơn mưa rừng tây nam tầm tã, nhiều toán quân Pol Pot bất ngờ vượt biên giới tập kích vào khu vực cửa khẩu và chốt biên phòng Xa Mát thuộc huyện Tân Biên, tỉnh Tây Ninh.",
-		"Dưới ánh pháo sáng dù cam rực cháy giữa bầu trời đêm, Tiểu đội 3 'Bão Lửa' nhận lệnh khẩn cấp bám giữ tuyến bao cát phía nam, đẩy lùi mũi xung phong đầu tiên và không để địch chọc thủng trục lộ biên giới.",
+		"Giữa ánh trăng mờ xuyên qua màn mưa đêm rừng biên giới, Tiểu đội 3 'Bão Lửa' nhận lệnh khẩn cấp bám giữ tuyến bao cát phía nam, đẩy lùi mũi xung phong đầu tiên và không để địch chọc thủng trục lộ biên giới.",
 		"Sau khi bẻ gãy đợt tập kích, tổ xung kích phải sử dụng hỏa lực B41 đánh sập tháp canh quan sát mà địch vừa chiếm giữ, rồi tiến lên giành lại cột cờ biên giới phía bắc chốt Xa Mát."
 	],
 	"default_loadout": {
@@ -188,7 +188,7 @@
 			"setpiece_id": "xamat_night_raid",
 			"radio_on_start": {
 				"callsign": "HUNG-30",
-				"text": "Báo động toàn chốt! Địch vượt biên tập kích dưới mưa, pháo sáng đã bắn lên! Vào tuyến bao cát giữ chặt cửa khẩu!"
+				"text": "Báo động toàn chốt! Địch vượt biên tập kích trong màn mưa đêm! Bám tuyến bao cát giữ chặt cửa khẩu!"
 			},
 			"radio_on_complete": {
 				"callsign": "HUNG-30",

@@ -1,7 +1,9 @@
 class_name ProjectileBallistics
 extends Node3D
 
-# Active Projectile, Grenade Bounce, Smoke LOS Occluder & Artillery Ballistics Manager
+# Active Physical Ballistic Bullets (Pooled 1-Draw-Call MultiMesh Tracers, Gravity Drop,
+# Foliage Pass-Through, M79 6m Safe Arming), Rockets, Bouncing Grenades,
+# Smoke LOS Occluders & Artillery Ballistics Manager
 
 enum ProjectileKind {
 	ROCKET = 0,
@@ -9,17 +11,67 @@ enum ProjectileKind {
 	FRAG_GRENADE = 2,
 	SMOKE_GRENADE = 3,
 	ARTILLERY_SHELL = 4,
+	BULLET = 5,
+	TANK_SHELL = 6,
 }
 
+enum ProjectileType {
+	ROCKET = 0,
+	M79_40MM = 1,
+	FRAG_GRENADE = 2,
+	SMOKE_GRENADE = 3,
+	ARTILLERY_SHELL = 4,
+	BULLET = 5,
+	TANK_SHELL = 6,
+}
+
+const MAX_PROJECTILES: int = 64
+const GRAVITY_BULLET: float = 4.2
 const GRAVITY_ROCKET: float = 2.6
 const GRAVITY_40MM: float = 13.5
 const GRAVITY_THROWN: float = 16.5
 const BOUNCE_RESTITUTION: float = 0.42
+const MAX_BULLET_LIFETIME: float = 2.4
 const MAX_ROCKET_LIFETIME: float = 5.5
 const MAX_40MM_LIFETIME: float = 6.5
+const M79_SAFE_ARM_DIST: float = 6.0
+const M79_DUD_DAMAGE: float = 45.0
+const TRACER_CONVERGE_TIME: float = 0.045
+const HIDDEN_XFORM: Transform3D = Transform3D(Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO), Vector3(0.0, -2000.0, 0.0))
+
+
+class BulletSlot extends RefCounted:
+	var active: bool = false
+	var pos: Vector3 = Vector3.ZERO
+	var start_pos: Vector3 = Vector3.ZERO
+	var visual_offset: Vector3 = Vector3.ZERO
+	var vel: Vector3 = Vector3.ZERO
+	var damage: float = 35.0
+	var headshot_mult: float = 2.4
+	var penetration_power: float = 1.0
+	var max_range: float = 260.0
+	var distance_traveled: float = 0.0
+	var age: float = 0.0
+	var shooter_rid: RID = RID()
+	var shooter_faction: String = ""
+	var shooter_name: String = ""
+	var weapon_id: String = "akm"
+	var weapon_name: String = "AKM 7.62mm"
+	var is_tracer: bool = false
+	var is_player: bool = false
+	var last_foliage_id: int = 0
+	var tracer_color: Color = Color(1.0, 0.72, 0.26, 1.0)
+
 
 var _projectiles: Array[Dictionary] = []
 var _smoke_clouds: Array[Dictionary] = []
+
+var _bullet_pool: Array[BulletSlot] = []
+var _bullet_cursor: int = 0
+var _bullet_tracer_mmi: MultiMeshInstance3D = null
+var _bullet_tracer_mm: MultiMesh = null
+var _bullet_tracer_mesh: ArrayMesh = null
+var _bullet_tracer_mat: StandardMaterial3D = null
 
 var _f1_scene: PackedScene = null
 var _smoke_scene: PackedScene = null
@@ -41,7 +93,9 @@ var _cached_audio: Node = null
 
 
 func _eb() -> Node:
-	if _cached_eb == null:
+	if not is_instance_valid(_cached_eb):
+		if not is_inside_tree():
+			return null
 		var tree: SceneTree = get_tree()
 		if tree != null and tree.root != null:
 			_cached_eb = tree.root.get_node_or_null("EventBus")
@@ -49,7 +103,9 @@ func _eb() -> Node:
 
 
 func _audio() -> Node:
-	if _cached_audio == null:
+	if not is_instance_valid(_cached_audio):
+		if not is_inside_tree():
+			return null
 		var tree: SceneTree = get_tree()
 		if tree != null and tree.root != null:
 			_cached_audio = tree.root.get_node_or_null("AudioManager")
@@ -60,6 +116,32 @@ func _ready() -> void:
 	if not is_in_group("projectile_ballistics"):
 		add_to_group("projectile_ballistics")
 	_init_shared_resources()
+
+
+func _exit_tree() -> void:
+	clear_all_projectiles()
+	if is_instance_valid(_bullet_tracer_mmi):
+		_bullet_tracer_mmi.multimesh = null
+		_bullet_tracer_mmi.queue_free()
+	_bullet_tracer_mmi = null
+	_bullet_tracer_mm = null
+	_bullet_tracer_mesh = null
+	_bullet_tracer_mat = null
+	_bullet_pool.clear()
+	_blast_sphere = null
+	_blast_query = null
+	_f1_scene = null
+	_smoke_scene = null
+	_rocket_mesh = null
+	_rocket_mat = null
+	_flame_mesh = null
+	_flame_mat = null
+	_shell40_mesh = null
+	_shell40_mat = null
+	_tracer_mesh = null
+	_tracer_mat = null
+	_cached_eb = null
+	_cached_audio = null
 
 
 func _init_shared_resources() -> void:
@@ -121,6 +203,228 @@ func _init_shared_resources() -> void:
 	_blast_query.collide_with_bodies = true
 	_blast_query.collide_with_areas = true
 
+	_init_bullet_pool()
+
+
+func _init_bullet_pool() -> void:
+	if not _bullet_pool.is_empty():
+		return
+
+	_bullet_pool.clear()
+	for _i in range(MAX_PROJECTILES):
+		_bullet_pool.append(BulletSlot.new())
+
+	_bullet_tracer_mesh = _create_bullet_tracer_mesh()
+	_bullet_tracer_mat = StandardMaterial3D.new()
+	_bullet_tracer_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_bullet_tracer_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_bullet_tracer_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_bullet_tracer_mat.vertex_color_use_as_albedo = true
+	_bullet_tracer_mat.albedo_color = Color(4.2, 4.2, 4.2, 0.96)
+	_bullet_tracer_mesh.surface_set_material(0, _bullet_tracer_mat)
+
+	_bullet_tracer_mm = MultiMesh.new()
+	_bullet_tracer_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_bullet_tracer_mm.use_colors = true
+	_bullet_tracer_mm.instance_count = MAX_PROJECTILES
+	_bullet_tracer_mm.mesh = _bullet_tracer_mesh
+
+	for idx in range(MAX_PROJECTILES):
+		_bullet_tracer_mm.set_instance_transform(idx, HIDDEN_XFORM)
+		_bullet_tracer_mm.set_instance_color(idx, Color(1.0, 0.72, 0.24, 1.0))
+
+	_bullet_tracer_mmi = MultiMeshInstance3D.new()
+	_bullet_tracer_mmi.name = "PhysicalBulletTracersMMI"
+	_bullet_tracer_mmi.multimesh = _bullet_tracer_mm
+	_bullet_tracer_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_bullet_tracer_mmi.custom_aabb = AABB(Vector3(-600.0, -150.0, -600.0), Vector3(1200.0, 300.0, 1200.0))
+	_bullet_tracer_mmi.visible = false
+	add_child(_bullet_tracer_mmi)
+
+
+func _create_bullet_tracer_mesh() -> ArrayMesh:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	# Crossed ballistic tracer needle along -Z (leading incandescent head at -Z, soft fading tail at +Z)
+	var hw: float = 0.024
+	var tip_z: float = 0.0
+	var shoulder_z: float = 0.24
+	var tail_z: float = 1.0
+
+	var col_tip: Color = Color(1.0, 1.0, 0.95, 1.0)
+	var col_mid: Color = Color(0.95, 0.86, 0.72, 0.85)
+	var col_tail: Color = Color(0.08, 0.04, 0.01, 0.0)
+
+	# Horizontal fin (XZ)
+	_push_tracer_tri(st, Vector3(0.0, 0.0, tail_z), col_tail, Vector3(-hw, 0.0, shoulder_z), col_mid, Vector3(0.0, 0.0, tip_z), col_tip)
+	_push_tracer_tri(st, Vector3(0.0, 0.0, tail_z), col_tail, Vector3(0.0, 0.0, tip_z), col_tip, Vector3(hw, 0.0, shoulder_z), col_mid)
+	# Vertical fin (YZ)
+	_push_tracer_tri(st, Vector3(0.0, 0.0, tail_z), col_tail, Vector3(0.0, -hw, shoulder_z), col_mid, Vector3(0.0, 0.0, tip_z), col_tip)
+	_push_tracer_tri(st, Vector3(0.0, 0.0, tail_z), col_tail, Vector3(0.0, 0.0, tip_z), col_tip, Vector3(0.0, hw, shoulder_z), col_mid)
+
+	return st.commit()
+
+
+func _push_tracer_tri(
+	st: SurfaceTool,
+	v0: Vector3,
+	c0: Color,
+	v1: Vector3,
+	c1: Color,
+	v2: Vector3,
+	c2: Color
+) -> void:
+	st.set_color(c0)
+	st.add_vertex(v0)
+	st.set_color(c1)
+	st.add_vertex(v1)
+	st.set_color(c2)
+	st.add_vertex(v2)
+
+
+# ==============================================================================
+# PUBLIC PROJECTILE SPAWN API
+# ==============================================================================
+
+func spawn_bullet(
+	origin: Vector3,
+	direction: Vector3,
+	speed: float,
+	damage: float,
+	headshot_mult: float,
+	shooter_node: Node,
+	shooter_faction: String,
+	weapon_id: String,
+	weapon_name: String,
+	is_tracer: bool = false,
+	is_player: bool = false,
+	visual_origin: Vector3 = Vector3.INF,
+	penetration_power: float = 1.0,
+	max_range: float = 260.0
+) -> void:
+	_init_shared_resources()
+	if _bullet_pool.is_empty():
+		return
+
+	var norm_dir: Vector3 = direction.normalized()
+	if norm_dir.length_squared() < 0.0001:
+		norm_dir = Vector3.FORWARD
+
+	# Prefer an inactive pooled slot; otherwise recycle oldest via ring cursor
+	var chosen_idx: int = -1
+	for offset in range(MAX_PROJECTILES):
+		var idx: int = (_bullet_cursor + offset) % MAX_PROJECTILES
+		if not _bullet_pool[idx].active:
+			chosen_idx = idx
+			break
+	if chosen_idx < 0:
+		chosen_idx = _bullet_cursor
+	_bullet_cursor = (chosen_idx + 1) % MAX_PROJECTILES
+
+	var slot: BulletSlot = _bullet_pool[chosen_idx]
+	slot.active = true
+	slot.pos = origin
+	slot.start_pos = origin
+	if visual_origin.is_finite():
+		slot.visual_offset = visual_origin - origin
+	else:
+		slot.visual_offset = Vector3.ZERO
+	slot.vel = norm_dir * maxf(speed, 25.0)
+	slot.damage = maxf(damage, 1.0)
+	slot.headshot_mult = maxf(headshot_mult, 1.0)
+	slot.penetration_power = maxf(penetration_power, 0.2)
+	slot.max_range = maxf(max_range, 20.0)
+	slot.distance_traveled = 0.0
+	slot.age = 0.0
+	slot.shooter_rid = _extract_shooter_rid(shooter_node)
+	slot.shooter_faction = shooter_faction
+	slot.shooter_name = _resolve_shooter_name(shooter_node, is_player)
+	slot.weapon_id = weapon_id
+	slot.weapon_name = weapon_name if weapon_name != "" else weapon_id.to_upper()
+	slot.is_tracer = is_tracer
+	slot.is_player = is_player
+	slot.last_foliage_id = 0
+
+	var is_vn: bool = is_player or shooter_faction == GameConstants.FACTION_VN
+	slot.tracer_color = Color(1.0, 0.66, 0.22, 1.0) if is_vn else Color(0.24, 1.0, 0.34, 1.0)
+
+	if _bullet_tracer_mm != null:
+		if is_tracer:
+			_bullet_tracer_mm.set_instance_color(chosen_idx, slot.tracer_color)
+			var vis_pos: Vector3 = origin + slot.visual_offset
+			var b: Basis = _safe_basis_looking_at(norm_dir).scaled(Vector3(0.95, 0.95, 0.65))
+			_bullet_tracer_mm.set_instance_transform(chosen_idx, Transform3D(b, vis_pos))
+			if is_instance_valid(_bullet_tracer_mmi):
+				_bullet_tracer_mmi.visible = true
+		else:
+			_bullet_tracer_mm.set_instance_transform(chosen_idx, HIDDEN_XFORM)
+
+
+func fire_hitscan_bullet(
+	origin: Vector3,
+	direction: Vector3,
+	max_range: float,
+	damage: float,
+	headshot_mult: float,
+	shooter_node: Node,
+	shooter_faction: String,
+	weapon_id: String,
+	weapon_name: String,
+	is_player: bool = false,
+	penetration_power: float = 1.0
+) -> Dictionary:
+	_init_shared_resources()
+	var world: World3D = get_world_3d()
+	if world == null or world.direct_space_state == null:
+		return {"hit": false}
+
+	var norm_dir: Vector3 = direction.normalized()
+	if norm_dir.length_squared() < 0.0001:
+		norm_dir = Vector3.FORWARD
+
+	var end_pos: Vector3 = origin + norm_dir * maxf(max_range, 5.0)
+	var space_state: PhysicsDirectSpaceState3D = world.direct_space_state
+	var shooter_rid: RID = _extract_shooter_rid(shooter_node)
+	var shooter_name: String = _resolve_shooter_name(shooter_node, is_player)
+	var solid_mask: int = GameConstants.MASK_BULLET_HIT
+	if shooter_faction != GameConstants.FACTION_VN and not is_player:
+		solid_mask = solid_mask | GameConstants.LAYER_PLAYER
+
+	var rq: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(origin, end_pos, solid_mask)
+	rq.collide_with_bodies = true
+	rq.collide_with_areas = true
+	if shooter_rid.is_valid():
+		rq.exclude = [shooter_rid]
+
+	var hit: Dictionary = space_state.intersect_ray(rq)
+	var foliage_end: Vector3 = hit.get("position", end_pos) as Vector3 if not hit.is_empty() else end_pos
+	_check_foliage_pass_through(space_state, origin, foliage_end, 0)
+
+	if hit.is_empty():
+		return {"hit": false}
+
+	var hit_pos: Vector3 = hit.get("position", end_pos) as Vector3
+	var hit_normal: Vector3 = hit.get("normal", Vector3.UP) as Vector3
+	var col_obj: Object = hit.get("collider", null)
+	var dmg_res: Dictionary = _resolve_bullet_solid_impact(
+		col_obj,
+		hit_pos,
+		hit_normal,
+		origin,
+		damage,
+		headshot_mult,
+		penetration_power,
+		shooter_faction,
+		shooter_name,
+		weapon_name if weapon_name != "" else weapon_id.to_upper(),
+		is_player
+	)
+	dmg_res["hit"] = true
+	dmg_res["position"] = hit_pos
+	dmg_res["normal"] = hit_normal
+	return dmg_res
+
 
 func spawn_rocket(
 	origin: Vector3,
@@ -130,7 +434,8 @@ func spawn_rocket(
 	blast_radius: float,
 	owner_faction: String,
 	owner_name: String,
-	weapon_name: String = "B41"
+	weapon_name: String = "B41",
+	shooter_rid: RID = RID()
 ) -> Node3D:
 	_init_shared_resources()
 	var norm_dir: Vector3 = dir.normalized()
@@ -161,6 +466,7 @@ func spawn_rocket(
 		"kind": ProjectileKind.ROCKET,
 		"node": visual,
 		"pos": origin,
+		"start_pos": origin,
 		"vel": norm_dir * maxf(speed, 5.0),
 		"gravity": GRAVITY_ROCKET,
 		"blast_damage": blast_damage,
@@ -169,6 +475,8 @@ func spawn_rocket(
 		"owner_faction": owner_faction,
 		"owner_name": owner_name,
 		"weapon_name": weapon_name,
+		"shooter_rid": shooter_rid,
+		"distance_traveled": 0.0,
 		"life": MAX_ROCKET_LIFETIME,
 		"settled": false,
 	}
@@ -183,7 +491,10 @@ func spawn_grenade_40mm(
 	blast_damage: float,
 	blast_radius: float,
 	owner_faction: String,
-	owner_name: String
+	owner_name: String,
+	safe_arm_dist: float = M79_SAFE_ARM_DIST,
+	gravity_override: float = GRAVITY_40MM,
+	shooter_rid: RID = RID()
 ) -> Node3D:
 	_init_shared_resources()
 	var norm_dir: Vector3 = dir.normalized()
@@ -207,14 +518,18 @@ func spawn_grenade_40mm(
 		"kind": ProjectileKind.GRENADE_40MM,
 		"node": visual,
 		"pos": origin,
+		"start_pos": origin,
 		"vel": norm_dir * maxf(speed, 4.0),
-		"gravity": GRAVITY_40MM,
+		"gravity": maxf(gravity_override, 0.5),
 		"blast_damage": blast_damage,
 		"blast_radius": blast_radius,
+		"safe_arm_dist": maxf(safe_arm_dist, 0.0),
+		"distance_traveled": 0.0,
 		"damage_type": GameConstants.DamageType.EXPLOSIVE,
 		"owner_faction": owner_faction,
 		"owner_name": owner_name,
 		"weapon_name": "M79 40mm",
+		"shooter_rid": shooter_rid,
 		"life": MAX_40MM_LIFETIME,
 		"settled": false,
 	}
@@ -338,6 +653,13 @@ func clear_all_projectiles() -> void:
 			n.queue_free()
 	_projectiles.clear()
 
+	for idx in range(_bullet_pool.size()):
+		_bullet_pool[idx].active = false
+		if _bullet_tracer_mm != null:
+			_bullet_tracer_mm.set_instance_transform(idx, HIDDEN_XFORM)
+	if is_instance_valid(_bullet_tracer_mmi):
+		_bullet_tracer_mmi.visible = false
+
 	for cloud in _smoke_clouds:
 		var body: Node = cloud.get("body", null) as Node
 		if is_instance_valid(body):
@@ -345,21 +667,36 @@ func clear_all_projectiles() -> void:
 	_smoke_clouds.clear()
 
 
+func get_active_bullet_count() -> int:
+	var count: int = 0
+	for slot in _bullet_pool:
+		if slot.active:
+			count += 1
+	return count
+
+
 func get_active_projectile_count() -> int:
-	return _projectiles.size()
+	return _projectiles.size() + get_active_bullet_count()
 
 
 func get_active_smoke_count() -> int:
 	return _smoke_clouds.size()
 
 
+# ==============================================================================
+# PHYSICS SIMULATION LOOP
+# ==============================================================================
+
 func _physics_process(delta: float) -> void:
 	_update_smoke_clouds(delta)
-	if _projectiles.is_empty():
-		return
 
 	var world: World3D = get_world_3d()
 	var space_state: PhysicsDirectSpaceState3D = world.direct_space_state if world != null else null
+
+	_step_bullets(delta, space_state)
+
+	if _projectiles.is_empty():
+		return
 
 	var i: int = _projectiles.size() - 1
 	while i >= 0:
@@ -371,6 +708,206 @@ func _physics_process(delta: float) -> void:
 				visual.queue_free()
 			_projectiles.remove_at(i)
 		i -= 1
+
+
+func _step_bullets(delta: float, space_state: PhysicsDirectSpaceState3D) -> void:
+	if _bullet_pool.is_empty():
+		return
+
+	var any_tracer_visible: bool = false
+	var sub_steps: int = 2 if delta > 0.03 else 1
+	var sub_dt: float = delta / float(sub_steps)
+
+	for idx in range(_bullet_pool.size()):
+		var slot: BulletSlot = _bullet_pool[idx]
+		if not slot.active:
+			continue
+
+		var finished: bool = false
+		for _s in range(sub_steps):
+			if _step_single_bullet_substep(slot, sub_dt, space_state):
+				finished = true
+				break
+
+		if finished:
+			slot.active = false
+			if _bullet_tracer_mm != null:
+				_bullet_tracer_mm.set_instance_transform(idx, HIDDEN_XFORM)
+		elif slot.is_tracer and _bullet_tracer_mm != null:
+			any_tracer_visible = true
+			var converge_t: float = clampf(1.0 - (slot.age / TRACER_CONVERGE_TIME), 0.0, 1.0)
+			var vis_pos: Vector3 = slot.pos + slot.visual_offset * converge_t
+			var dir: Vector3 = slot.vel.normalized()
+			var streak_len: float = clampf(minf(slot.distance_traveled * 0.45 + 0.55, 3.2), 0.45, 3.2)
+			var b: Basis = _safe_basis_looking_at(dir).scaled(Vector3(1.0, 1.0, streak_len))
+			_bullet_tracer_mm.set_instance_transform(idx, Transform3D(b, vis_pos))
+
+	if is_instance_valid(_bullet_tracer_mmi):
+		_bullet_tracer_mmi.visible = any_tracer_visible
+
+
+func _step_single_bullet_substep(slot: BulletSlot, dt: float, space_state: PhysicsDirectSpaceState3D) -> bool:
+	slot.age += dt
+	slot.vel.y -= GRAVITY_BULLET * dt
+	var prev_pos: Vector3 = slot.pos
+	var next_pos: Vector3 = prev_pos + slot.vel * dt
+	var seg_len: float = prev_pos.distance_to(next_pos)
+
+	var solid_hit: Dictionary = {}
+	if space_state != null and seg_len > 0.0001:
+		var solid_mask: int = GameConstants.MASK_BULLET_HIT
+		if slot.shooter_faction != GameConstants.FACTION_VN and not slot.is_player:
+			solid_mask = solid_mask | GameConstants.LAYER_PLAYER
+		var rq: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(prev_pos, next_pos, solid_mask)
+		rq.collide_with_bodies = true
+		rq.collide_with_areas = true
+		if slot.shooter_rid.is_valid():
+			rq.exclude = [slot.shooter_rid]
+		solid_hit = space_state.intersect_ray(rq)
+
+		var foliage_end: Vector3 = solid_hit.get("position", next_pos) as Vector3 if not solid_hit.is_empty() else next_pos
+		slot.last_foliage_id = _check_foliage_pass_through(space_state, prev_pos, foliage_end, slot.last_foliage_id)
+
+	if not solid_hit.is_empty():
+		var hit_pos: Vector3 = solid_hit.get("position", next_pos) as Vector3
+		var hit_normal: Vector3 = solid_hit.get("normal", Vector3.UP) as Vector3
+		var col_obj: Object = solid_hit.get("collider", null)
+		_resolve_bullet_solid_impact(
+			col_obj,
+			hit_pos,
+			hit_normal,
+			slot.start_pos,
+			slot.damage,
+			slot.headshot_mult,
+			slot.penetration_power,
+			slot.shooter_faction,
+			slot.shooter_name,
+			slot.weapon_name,
+			slot.is_player
+		)
+		return true
+
+	slot.pos = next_pos
+	slot.distance_traveled += seg_len
+	if slot.distance_traveled >= slot.max_range or slot.age >= MAX_BULLET_LIFETIME or next_pos.y < -60.0:
+		return true
+	return false
+
+
+func _check_foliage_pass_through(
+	space_state: PhysicsDirectSpaceState3D,
+	from_pos: Vector3,
+	to_pos: Vector3,
+	last_foliage_id: int
+) -> int:
+	if space_state == null or from_pos.distance_squared_to(to_pos) < 0.00001:
+		return last_foliage_id
+	var fq: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
+		from_pos,
+		to_pos,
+		GameConstants.MASK_FOLIAGE_CHECK
+	)
+	fq.collide_with_bodies = true
+	fq.collide_with_areas = true
+	var fhit: Dictionary = space_state.intersect_ray(fq)
+	if fhit.is_empty():
+		return last_foliage_id
+
+	var f_col: Object = fhit.get("collider", null)
+	var f_id: int = f_col.get_instance_id() if f_col != null else -1
+	if f_id != last_foliage_id:
+		var f_pos: Vector3 = fhit.get("position", to_pos) as Vector3
+		var f_norm: Vector3 = fhit.get("normal", Vector3.UP) as Vector3
+		var eb_f: Node = _eb()
+		if eb_f != null:
+			eb_f.emit_signal("bullet_impact", f_pos, f_norm, GameConstants.SurfaceMaterial.FOLIAGE, false)
+		var au_f: Node = _audio()
+		if au_f != null:
+			au_f.call("play_impact", f_pos, GameConstants.SurfaceMaterial.FOLIAGE)
+		return f_id
+	return last_foliage_id
+
+
+func _resolve_bullet_solid_impact(
+	col_obj: Object,
+	hit_pos: Vector3,
+	hit_normal: Vector3,
+	origin_pos: Vector3,
+	base_damage: float,
+	headshot_mult: float,
+	penetration_power: float,
+	shooter_faction: String,
+	shooter_name: String,
+	weapon_name: String,
+	is_player: bool
+) -> Dictionary:
+	var eb: Node = _eb()
+	var au: Node = _audio()
+
+	if not (col_obj is Node):
+		if eb != null:
+			eb.emit_signal("bullet_impact", hit_pos, hit_normal, GameConstants.SurfaceMaterial.DIRT, false)
+		if au != null:
+			au.call("play_impact", hit_pos, GameConstants.SurfaceMaterial.DIRT)
+		return {"applied": 0.0, "killed": false, "headshot": false, "surface_material": GameConstants.SurfaceMaterial.DIRT}
+
+	var col_node: Node = col_obj as Node
+	var root_target: Node = _resolve_target_node(col_node)
+	var surf_mat: int = _detect_surface_material(col_node, root_target)
+
+	if eb != null:
+		eb.emit_signal("bullet_impact", hit_pos, hit_normal, surf_mat, false)
+	if au != null:
+		au.call("play_impact", hit_pos, surf_mat)
+
+	var comp: DamageableComponent = _find_damageable(col_node)
+	if comp == null and root_target != null:
+		comp = _find_damageable(root_target)
+
+	if comp != null:
+		# Friendly-fire guard: never let VN bullets damage allied VN squadmates (or self)
+		if shooter_faction != "" and comp.faction != "" and comp.faction == shooter_faction:
+			return {"applied": 0.0, "killed": false, "headshot": false, "surface_material": surf_mat}
+
+		var hit_zone: int = _detect_hit_zone(col_node, root_target, hit_pos, hit_normal)
+		var raw_dmg: float = base_damage
+		if hit_zone == GameConstants.HitZone.HEAD:
+			raw_dmg = base_damage * (headshot_mult / maxf(comp.head_multiplier, 0.1))
+
+		var res: Dictionary = comp.apply_damage(
+			raw_dmg,
+			GameConstants.DamageType.BALLISTIC,
+			hit_zone,
+			hit_pos,
+			origin_pos,
+			shooter_name,
+			weapon_name
+		)
+		var applied: float = float(res.get("applied", 0.0))
+		var armor_hit: bool = bool(res.get("armor_hit", false))
+		var killed: bool = bool(res.get("killed", false))
+		var is_hs: bool = bool(res.get("headshot", false))
+		if is_player and (applied > 0.0 or armor_hit):
+			if eb != null:
+				eb.emit_signal("hit_confirmed", killed, is_hs, armor_hit, applied, hit_pos)
+			if au != null:
+				au.call("play_hitmarker", killed, is_hs)
+		res["surface_material"] = surf_mat
+		return res
+
+	if root_target != null and (root_target.is_in_group("destructible") or root_target.has_method("apply_damage")):
+		_invoke_destructible_damage(
+			root_target,
+			base_damage * penetration_power,
+			GameConstants.DamageType.BALLISTIC,
+			hit_pos,
+			origin_pos,
+			shooter_name,
+			weapon_name
+		)
+		return {"applied": base_damage * penetration_power, "killed": false, "headshot": false, "surface_material": surf_mat}
+
+	return {"applied": 0.0, "killed": false, "headshot": false, "surface_material": surf_mat}
 
 
 func _step_projectile(p: Dictionary, delta: float, space_state: PhysicsDirectSpaceState3D) -> bool:
@@ -408,12 +945,13 @@ func _step_projectile(p: Dictionary, delta: float, space_state: PhysicsDirectSpa
 	var grav: float = float(p.get("gravity", GRAVITY_THROWN))
 	var owner_faction: String = str(p.get("owner_faction", ""))
 
-	if kind == ProjectileKind.ROCKET or kind == ProjectileKind.GRENADE_40MM:
+	if kind == ProjectileKind.ROCKET or kind == ProjectileKind.GRENADE_40MM or kind == ProjectileKind.TANK_SHELL:
 		vel.y -= grav * delta
 		var next_pos: Vector3 = pos + vel * delta
 		var hit_occurred: bool = false
 		var hit_pos: Vector3 = next_pos
 		var hit_normal: Vector3 = Vector3.UP
+		var hit_col: Object = null
 
 		if space_state != null and pos.distance_squared_to(next_pos) > 0.000001:
 			var mask: int = GameConstants.MASK_BULLET_HIT
@@ -422,13 +960,29 @@ func _step_projectile(p: Dictionary, delta: float, space_state: PhysicsDirectSpa
 			var rq: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(pos, next_pos, mask)
 			rq.collide_with_bodies = true
 			rq.collide_with_areas = true
+			var s_rid_v: Variant = p.get("shooter_rid", RID())
+			if s_rid_v is RID and (s_rid_v as RID).is_valid():
+				rq.exclude = [s_rid_v as RID]
 			var hit: Dictionary = space_state.intersect_ray(rq)
 			if not hit.is_empty():
 				hit_occurred = true
 				hit_pos = hit.get("position", next_pos) as Vector3
 				hit_normal = hit.get("normal", Vector3.UP) as Vector3
+				hit_col = hit.get("collider", null)
+
+		var prev_dist: float = float(p.get("distance_traveled", 0.0))
+		var step_dist: float = pos.distance_to(hit_pos if hit_occurred else next_pos)
+		var total_dist: float = prev_dist + step_dist
+		p["distance_traveled"] = total_dist
 
 		if hit_occurred or life <= 0.0 or next_pos.y < -50.0:
+			# M79 40mm 6.0m Safe Arming: impact before arming distance = kinetic dud thud (no self-detonation)
+			if kind == ProjectileKind.GRENADE_40MM and hit_occurred:
+				var safe_arm_dist: float = float(p.get("safe_arm_dist", M79_SAFE_ARM_DIST))
+				if total_dist < safe_arm_dist:
+					_handle_m79_dud_impact(p, hit_col, hit_pos, hit_normal)
+					return true
+
 			var det_pos: Vector3 = hit_pos + hit_normal * 0.12 if hit_occurred else pos
 			if hit_occurred:
 				var eb_imp: Node = _eb()
@@ -513,6 +1067,27 @@ func _step_projectile(p: Dictionary, delta: float, space_state: PhysicsDirectSpa
 	return false
 
 
+func _handle_m79_dud_impact(p: Dictionary, col_obj: Object, hit_pos: Vector3, hit_normal: Vector3) -> void:
+	var owner_faction: String = str(p.get("owner_faction", ""))
+	var owner_name: String = str(p.get("owner_name", "QUAN-31"))
+	var weapon_name: String = str(p.get("weapon_name", "M79 40mm"))
+	var start_pos: Vector3 = p.get("start_pos", hit_pos) as Vector3
+	var is_player_shot: bool = (owner_faction == GameConstants.FACTION_VN and owner_name == "QUAN-31")
+	_resolve_bullet_solid_impact(
+		col_obj,
+		hit_pos,
+		hit_normal,
+		start_pos,
+		M79_DUD_DAMAGE,
+		1.2,
+		1.0,
+		owner_faction,
+		owner_name,
+		weapon_name,
+		is_player_shot
+	)
+
+
 func _spawn_smoke_occluder(world_pos: Vector3, cloud_radius: float, cloud_duration: float) -> void:
 	var body: StaticBody3D = StaticBody3D.new()
 	body.name = "SmokeLOSOccluder"
@@ -579,7 +1154,7 @@ func _detonate(
 
 	# 1. Physics sphere query against MASK_BULLET_HIT | LAYER_PLAYER
 	var world: World3D = get_world_3d()
-	if world != null and world.direct_space_state != null:
+	if world != null and world.direct_space_state != null and _blast_sphere != null and _blast_query != null:
 		_blast_sphere.radius = safe_radius
 		_blast_query.collision_mask = GameConstants.MASK_BULLET_HIT | GameConstants.LAYER_PLAYER
 		_blast_query.transform = Transform3D(Basis.IDENTITY, pos)
@@ -692,6 +1267,10 @@ func _detonate(
 			_invoke_destructible_damage(cand, d_dmg, damage_type, d_pos, pos, owner_name, weapon_name)
 
 
+# ==============================================================================
+# INTERNAL HELPERS (SURFACE DETECTION, HIT ZONES & TARGET RESOLUTION)
+# ==============================================================================
+
 func _instantiate_grenade_visual(scene_res: PackedScene, fallback_color: Color, node_name: String) -> Node3D:
 	if scene_res != null:
 		var inst: Node3D = scene_res.instantiate() as Node3D
@@ -719,6 +1298,100 @@ func _orient_along_dir(node: Node3D, dir: Vector3) -> void:
 	if absf(dir.dot(Vector3.UP)) > 0.98:
 		up_vec = Vector3.RIGHT
 	node.look_at(node.global_position + dir, up_vec)
+
+
+func _safe_basis_looking_at(forward: Vector3) -> Basis:
+	var fwd: Vector3 = forward.normalized()
+	if fwd.length_squared() < 0.0001:
+		return Basis.IDENTITY
+	var up_ref: Vector3 = Vector3.UP if absf(fwd.dot(Vector3.UP)) < 0.98 else Vector3.RIGHT
+	return Basis.looking_at(fwd, up_ref)
+
+
+func _extract_shooter_rid(shooter_node: Node) -> RID:
+	if shooter_node != null and is_instance_valid(shooter_node) and shooter_node is CollisionObject3D:
+		return (shooter_node as CollisionObject3D).get_rid()
+	return RID()
+
+
+func _resolve_shooter_name(shooter_node: Node, is_player: bool) -> String:
+	if is_player:
+		return "QUAN-31"
+	if shooter_node != null and is_instance_valid(shooter_node):
+		var cs_v: Variant = shooter_node.get("callsign")
+		if cs_v != null and str(cs_v) != "":
+			return str(cs_v)
+		var dn_v: Variant = shooter_node.get("display_name")
+		if dn_v != null and str(dn_v) != "":
+			return str(dn_v)
+		return shooter_node.name
+	return "Unknown"
+
+
+func _detect_hit_zone(collider: Node, root_target: Node, hit_pos: Vector3, hit_normal: Vector3) -> int:
+	if collider.has_meta("hit_zone"):
+		return int(collider.get_meta("hit_zone"))
+
+	var lower_name: String = collider.name.to_lower()
+	if lower_name.contains("head") or lower_name.contains("helmet"):
+		return GameConstants.HitZone.HEAD
+	if lower_name.contains("weak") or lower_name.contains("rear") or lower_name.contains("engine"):
+		return GameConstants.HitZone.ARMOR_WEAKSPOT
+	if lower_name.contains("front") or lower_name.contains("glacis"):
+		return GameConstants.HitZone.ARMOR_FRONT
+	if lower_name.contains("leg") or lower_name.contains("arm") or lower_name.contains("limb"):
+		return GameConstants.HitZone.LIMB
+
+	if root_target is Node3D:
+		var root3d: Node3D = root_target as Node3D
+		if root_target.is_in_group("vehicle"):
+			var veh_fwd: Vector3 = -root3d.global_transform.basis.z.normalized()
+			var dot_f: float = hit_normal.normalized().dot(veh_fwd)
+			if dot_f > 0.45:
+				return GameConstants.HitZone.ARMOR_FRONT
+			if dot_f < -0.35:
+				return GameConstants.HitZone.ARMOR_WEAKSPOT
+			return GameConstants.HitZone.TORSO
+
+		if root_target.is_in_group("enemy") or root_target.is_in_group("squad") or root_target.is_in_group("player"):
+			var local_h: float = hit_pos.y - root3d.global_position.y
+			if local_h >= 1.38:
+				return GameConstants.HitZone.HEAD
+			if local_h <= 0.72:
+				return GameConstants.HitZone.LIMB
+			return GameConstants.HitZone.TORSO
+
+	return GameConstants.HitZone.TORSO
+
+
+func _detect_surface_material(collider: Node, root_target: Node) -> int:
+	if collider.has_meta("surface_material"):
+		return int(collider.get_meta("surface_material", GameConstants.SurfaceMaterial.DIRT))
+	if root_target != null and root_target.has_meta("surface_material"):
+		return int(root_target.get_meta("surface_material", GameConstants.SurfaceMaterial.DIRT))
+
+	if root_target != null:
+		if root_target.is_in_group("enemy") or root_target.is_in_group("squad") or root_target.is_in_group("player"):
+			return GameConstants.SurfaceMaterial.FLESH
+		if root_target.is_in_group("vehicle"):
+			return GameConstants.SurfaceMaterial.METAL
+
+	var check_name: String = (collider.name + " " + (root_target.name if root_target != null else "")).to_lower()
+	if check_name.contains("foliage") or check_name.contains("canopy") or check_name.contains("leaf") or check_name.contains("bush"):
+		return GameConstants.SurfaceMaterial.FOLIAGE
+	if check_name.contains("water") or check_name.contains("river"):
+		return GameConstants.SurfaceMaterial.WATER
+	if check_name.contains("rock") or check_name.contains("boulder") or check_name.contains("cliff") or check_name.contains("stone"):
+		return GameConstants.SurfaceMaterial.ROCK
+	if check_name.contains("sandbag"):
+		return GameConstants.SurfaceMaterial.SANDBAG
+	if check_name.contains("brick") or check_name.contains("pagoda") or check_name.contains("wall"):
+		return GameConstants.SurfaceMaterial.BRICK
+	if check_name.contains("metal") or check_name.contains("barrel") or check_name.contains("steel") or check_name.contains("dshk"):
+		return GameConstants.SurfaceMaterial.METAL
+	if check_name.contains("wood") or check_name.contains("tree") or check_name.contains("trunk") or check_name.contains("bamboo") or check_name.contains("bunker") or check_name.contains("stilt") or check_name.contains("crate") or check_name.contains("tower"):
+		return GameConstants.SurfaceMaterial.WOOD
+	return GameConstants.SurfaceMaterial.DIRT
 
 
 func _resolve_target_node(node: Node) -> Node:

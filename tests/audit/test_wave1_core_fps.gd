@@ -1,6 +1,7 @@
 extends SceneTree
 
-# Official QA Gate 1 Suite — Wave 1 Core FPS Kinesthetics, Weapons, Ballistics, Touch Controls, Shaders & Hostile Probe
+# Official QA Gate 1 Suite -- Wave 1 Core FPS Kinesthetics (Synced to V3.0 Tactical Realism),
+# Physical Ballistics, Prone/No-Slide, Touch Controls & Hostile Probe
 
 var _passed: int = 0
 var _failed: int = 0
@@ -24,7 +25,7 @@ func _assert(cond: bool, msg: String) -> void:
 
 
 func _run() -> void:
-	print("=== QA GATE 1: WAVE 1 CORE FPS & HOSTILE PROBE ===")
+	print("=== QA GATE 1: CORE FPS TACTICAL REALISM & HOSTILE PROBE ===")
 
 	# 1. Verify DataCatalog loaded weapons.json
 	var catalog: Node = root.get_node_or_null("DataCatalog")
@@ -85,9 +86,12 @@ func _run() -> void:
 
 	var env_light: EnvironmentLighting = EnvironmentLighting.new()
 	arena.add_child(env_light)
-	for ch_id in GameConstants.CHAPTER_IDS:
+	var flares_ok: bool = true
+	for ch_id in GameConstants.ALL_CHAPTER_IDS:
 		env_light.apply_chapter_preset(str(ch_id))
-	_assert(true, "EnvironmentLighting cycled all 5 chapter presets without error")
+		if env_light.get_active_flare_count() != 0:
+			flares_ok = false
+	_assert(flares_ok, "EnvironmentLighting cycled all 6 presets cleanly with 0 flares")
 
 	var vfx: CombatVFXManager = CombatVFXManager.new()
 	arena.add_child(vfx)
@@ -104,21 +108,40 @@ func _run() -> void:
 	ws.set_ballistics_ref(ballistics)
 	ws.configure_loadout("akm", "b41")
 
-	# 3. Movement, Sprint -> Slide & Stamina (Godot move_vec.y = -1.0 is Forward -Z, matching TouchControlsOverlay!)
+	# 3. Tactical Realism Movement: Realistic Speeds, Sprint -> Crouch (NO Slide!), & Prone Crawl
+	_assert(
+		PlayerController.WALK_SPEED <= 3.3 and PlayerController.SPRINT_SPEED <= 5.4 and PlayerController.PRONE_SPEED <= 1.1,
+		"Tactical pacing speeds realistic (walk=%.2f sprint=%.2f prone=%.2f)" % [PlayerController.WALK_SPEED, PlayerController.SPRINT_SPEED, PlayerController.PRONE_SPEED]
+	)
 	player.position = Vector3(12.0, 0.2, 0.0)
 	player.set_simulated_input(Vector2(0.0, -1.0), true, false, false, false)
-	for _i in range(20):
+	for _i in range(24):
 		await physics_frame
-	_assert(player.position.z < -0.8, "Player sprinted forward along -Z (z=%.2f)" % player.position.z)
+	var sprint_horiz: float = Vector2(player.velocity.x, player.velocity.z).length()
+	_assert(player.position.z < -0.6 and sprint_horiz <= 5.45, "Player sprinted forward at realistic speed (z=%.2f, v=%.2f m/s)" % [player.position.z, sprint_horiz])
+
+	# Crouch while sprinting MUST enter CROUCHING and NEVER enter arcade SLIDING
 	player.set_simulated_input(Vector2(0.0, -1.0), true, true, false, false)
-	for _i in range(4):
+	var entered_slide: bool = false
+	for _i in range(6):
 		await physics_frame
-	_assert(player.get_stance() == GameConstants.Stance.SLIDING or player.get_stance() == GameConstants.Stance.CROUCHING, "Tactical slide/crouch triggered cleanly (stance=%d)" % player.get_stance())
+		if player.get_stance() == GameConstants.Stance.SLIDING:
+			entered_slide = true
+	_assert(not entered_slide and player.get_stance() == GameConstants.Stance.CROUCHING, "Sprint+Crouch enters tactical CROUCHING with zero arcade SLIDING (stance=%d)" % player.get_stance())
+
+	# Prone toggle & crawl speed check
+	player.set_simulated_input(Vector2(0.0, -1.0), false, false, false, false)
+	player.trigger_simulated_prone()
+	for _i in range(16):
+		await physics_frame
+	var prone_horiz: float = Vector2(player.velocity.x, player.velocity.z).length()
+	_assert(player.get_stance() == GameConstants.Stance.PRONE and prone_horiz <= 1.15, "Prone stance & crawl speed verified (stance=%d, v=%.2f m/s)" % [player.get_stance(), prone_horiz])
+	player.trigger_simulated_prone()
 	player.set_simulated_input(Vector2.ZERO, false, false, false, false)
-	for _i in range(45):
+	for _i in range(30):
 		await physics_frame
 
-	# 4. Weapon Firing, Hitscan Damage & ADS FOV
+	# 4. Weapon Firing, Physical Bullet Ballistics & ADS FOV
 	player.position = Vector3(0.0, 0.05, 0.0)
 	player.rotation = Vector3.ZERO
 	player.clear_simulated_input()
@@ -127,16 +150,22 @@ func _run() -> void:
 		await physics_frame
 	_assert(player.get_camera().fov < 65.0, "ADS smoothly zooms camera FOV (fov=%.1f)" % player.get_camera().fov)
 
+	# Direct physical bullet pool spawn check
+	ballistics.spawn_bullet(Vector3(0.0, 2.5, 0.0), Vector3.FORWARD, 200.0, 35.0, 2.4, player, GameConstants.FACTION_VN, "akm", "AKM 7.62mm", true, true)
+	_assert(ballistics.get_active_bullet_count() >= 1, "ProjectileBallistics spawned live physical bullet projectile")
+
 	var ammo_before: int = int(ws.get_ammo_state().get("mag", 0))
 	ws.set_firing(true)
 	for _i in range(15):
 		await physics_frame
 	ws.set_firing(false)
+	for _i in range(8):
+		await physics_frame
 	var ammo_after: int = int(ws.get_ammo_state().get("mag", 0))
 	_assert(ammo_after < ammo_before, "AKM fired and consumed ammo (%d -> %d)" % [ammo_before, ammo_after])
-	_assert(dmg.current_hp < 100.0, "Hitscan bullets damaged enemy target (hp=%.1f)" % dmg.current_hp)
+	_assert(dmg.current_hp < 100.0, "Physical ballistic bullets damaged enemy target (hp=%.1f)" % dmg.current_hp)
 
-	# 5. Hostile Probe — Rapid slot switch spam during reload + empty-mag firing + resupply
+	# 5. Hostile Probe -- Rapid slot switch spam during reload + empty-mag firing + resupply
 	ws.start_reload()
 	for s in [1, 2, 0, 1, 0, 2, 0]:
 		ws.equip_slot(s)
@@ -151,7 +180,7 @@ func _run() -> void:
 	ws.resupply_ammo(1.0)
 	_assert(int(ws.get_ammo_state().get("reserve", 0)) > 0, "Resupply restored launcher/weapon ammo cleanly")
 
-	# 6. Smoke Grenade physical LOS occluder + Artillery shell (cast ray from outside cloud at z=+4 through cloud at z=-5 to z=-14)
+	# 6. Smoke Grenade physical LOS occluder + Artillery shell
 	var smk: Node3D = ballistics.spawn_smoke_grenade(Vector3(0.0, 1.0, -5.0), Vector3.ZERO, 0.05, 5.0, 10.0)
 	_assert(smk != null, "Smoke grenade spawned cleanly")
 	for _i in range(14):
@@ -174,7 +203,6 @@ func _run() -> void:
 	await process_frame
 	var rects: Dictionary = touch.get_button_rects()
 	_assert(rects.size() >= 8, "TouchControlsOverlay laid out %d tactile buttons" % rects.size())
-	# Hostile Probe: bad touch indices, OOB coords
 	for bad_idx in [-5, -1, 99, 999]:
 		var ev: InputEventScreenTouch = InputEventScreenTouch.new()
 		ev.index = bad_idx

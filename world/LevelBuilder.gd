@@ -9,8 +9,10 @@ extends Node3D
 # - Live multi-stage DestructibleProp instances snapped to terrain
 # - MultiMeshInstance3D batched architectural static props + walkable Pagoda Gate archways
 # - Shadow-free Ammo Crates with warm-gold beacons in group "ammo_crate"
-# - MultiMeshInstance3D alpha-cutout tropical foliage + dense fern/grass undergrowth
+# - MultiMeshInstance3D alpha-cutout tropical foliage + dense passable fern/grass undergrowth
 # - MultiMeshInstance3D tactical clutter (cliff boulders, barbed wire, artillery craters)
+# - Batched zero-draw-call solid prop colliders (WOOD/ROCK/METAL) + FOLIAGE canopy hit volumes
+# - O(1) undergrowth stealth spatial grid & tactical cover graph for autonomous squad/enemy AI
 # - Single-draw-call atmospheric weather GPUParticles3D (monsoon rain / sunlit dust / rising embers)
 # - Invisible map perimeter boundary walls
 
@@ -26,6 +28,13 @@ const BRIDGE_RAMP_LEN: float = 3.2
 
 const TRENCH_FLOOR_DEPTH: float = -0.68
 const TRENCH_BERM_HEIGHT: float = 0.30
+
+const FOLIAGE_GRID_CELL_SIZE: float = 6.0
+const FOLIAGE_MIN_COVER_RADIUS: float = 1.6
+const COVER_MIN_SPACING: float = 3.5
+const COVER_OPPOSITE_MIN_SPACING: float = 1.75
+const COVER_MAX_NODES: int = 230
+const TRENCH_COVER_STEP: float = 7.0
 
 const TERRAIN_SHADER_PATH: String = "res://assets/shaders/terrain_splat.gdshader"
 const RIVER_SHADER_PATH: String = "res://assets/shaders/river_water.gdshader"
@@ -56,12 +65,42 @@ var _destructibles_by_id: Dictionary = {}
 var _ammo_crates: Array[Node3D] = []
 var _estimated_draw_calls: int = 0
 
+var _solid_prop_colliders_root: Node3D = null
+var _wood_prop_body: StaticBody3D = null
+var _rock_prop_body: StaticBody3D = null
+var _metal_prop_body: StaticBody3D = null
+var _canopy_foliage_body: StaticBody3D = null
+var _shared_collision_shapes: Dictionary = {}
+
+var _foliage_grid: Dictionary = {}
+var _foliage_cluster_count: int = 0
+
+var _cover_nodes: Array[Dictionary] = []
+var _cover_candidates_fort: Array[Dictionary] = []
+var _cover_candidates_static: Array[Dictionary] = []
+var _cover_candidates_boulders: Array[Dictionary] = []
+var _cover_candidates_trees: Array[Dictionary] = []
+var _barbed_wire_exclusions: Array[Vector3] = []
+
 var _mesh_extract_cache: Dictionary = {}
 var _pbr_tex_cache: Dictionary = {}
 var _shared_beacon_mat: StandardMaterial3D = null
 var _shared_bridge_plank_mat: StandardMaterial3D = null
 var _shared_bridge_log_mat: StandardMaterial3D = null
 var _soft_particle_tex: GradientTexture2D = null
+
+
+func _ready() -> void:
+	if not is_in_group("level_builder"):
+		add_to_group("level_builder")
+
+
+func _exit_tree() -> void:
+	clear_level()
+
+
+func build_level(chapter_data: Dictionary, ballistics_ref: ProjectileBallistics = null) -> Dictionary:
+	return build_chapter(chapter_data, ballistics_ref)
 
 
 func build_chapter(chapter_data: Dictionary, ballistics_ref: ProjectileBallistics = null) -> Dictionary:
@@ -96,12 +135,15 @@ func build_chapter(chapter_data: Dictionary, ballistics_ref: ProjectileBallistic
 	_chapter_seed = int(foliage_cfg.get("seed", int(chapter_data.get("chapter_number", 1)) * 1977))
 
 	_collect_flat_pockets(chapter_data)
-	_init_combat_trenches()
+	_init_combat_trenches(terrain_cfg)
 
 	# 2. Root container for instant clean teardown on chapter switches (0 ObjectDB leaks)
 	_level_root = Node3D.new()
 	_level_root.name = "LevelRoot_%s" % str(chapter_data.get("chapter_id", "chapter"))
 	add_child(_level_root)
+
+	# 2b. Grouped zero-draw-call solid prop & leaf-canopy collider bodies
+	_init_solid_prop_colliders()
 
 	# 3. Build procedural 68x84 PBR terrain mesh with trenches + ConcavePolygonShape3D collider
 	_build_terrain()
@@ -128,6 +170,9 @@ func build_chapter(chapter_data: Dictionary, ballistics_ref: ProjectileBallistic
 
 	# 10. Build MultiMesh tactical battlefield clutter (boulders, barbed wire, artillery craters)
 	_build_battlefield_clutter(exclusions)
+
+	# 10b. Build tactical cover anchor graph for autonomous squad & fair enemy AI
+	_build_tactical_cover_graph()
 
 	# 11. Build single-draw-call atmospheric weather GPUParticles3D
 	_build_weather_atmosphere()
@@ -158,6 +203,9 @@ func build_chapter(chapter_data: Dictionary, ballistics_ref: ProjectileBallistic
 		"player_spawn": player_spawn_vec,
 		"squad_spawns": squad_spawn_vecs,
 		"vehicles_spec": vehicles_spec,
+		"cover_nodes": _cover_nodes,
+		"solid_collider_count": get_solid_collider_count(),
+		"foliage_cluster_count": _foliage_cluster_count,
 	}
 
 
@@ -167,6 +215,20 @@ func clear_level() -> void:
 			remove_child(_level_root)
 		_level_root.queue_free()
 		_level_root = null
+	_solid_prop_colliders_root = null
+	_wood_prop_body = null
+	_rock_prop_body = null
+	_metal_prop_body = null
+	_canopy_foliage_body = null
+	_shared_collision_shapes.clear()
+	_foliage_grid.clear()
+	_foliage_cluster_count = 0
+	_cover_nodes.clear()
+	_cover_candidates_fort.clear()
+	_cover_candidates_static.clear()
+	_cover_candidates_boulders.clear()
+	_cover_candidates_trees.clear()
+	_barbed_wire_exclusions.clear()
 	_destructibles_by_id.clear()
 	_ammo_crates.clear()
 	_flat_pockets.clear()
@@ -203,10 +265,278 @@ func get_estimated_draw_calls() -> int:
 	return _estimated_draw_calls
 
 
+func get_solid_collider_count() -> int:
+	var total: int = 0
+	if is_instance_valid(_wood_prop_body):
+		total += _wood_prop_body.get_child_count()
+	if is_instance_valid(_rock_prop_body):
+		total += _rock_prop_body.get_child_count()
+	if is_instance_valid(_metal_prop_body):
+		total += _metal_prop_body.get_child_count()
+	return total
+
+
+func get_canopy_collider_count() -> int:
+	if is_instance_valid(_canopy_foliage_body):
+		return _canopy_foliage_body.get_child_count()
+	return 0
+
+
+func get_foliage_cluster_count() -> int:
+	return _foliage_cluster_count
+
+
+func is_point_in_foliage_cover(world_pos: Vector3) -> bool:
+	if _foliage_grid.is_empty():
+		return false
+	var cx: int = int(floorf(world_pos.x / FOLIAGE_GRID_CELL_SIZE))
+	var cz: int = int(floorf(world_pos.z / FOLIAGE_GRID_CELL_SIZE))
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			var key: Vector2i = Vector2i(cx + dx, cz + dz)
+			if not _foliage_grid.has(key):
+				continue
+			var bucket: Array = _foliage_grid[key] as Array
+			for entry_v in bucket:
+				var entry: Vector3 = entry_v as Vector3
+				var off_x: float = world_pos.x - entry.x
+				var off_z: float = world_pos.z - entry.y
+				var rad: float = entry.z
+				if off_x * off_x + off_z * off_z <= rad * rad:
+					return true
+	return false
+
+
+func get_cover_nodes() -> Array[Dictionary]:
+	return _cover_nodes
+
+
+func release_cover_claim(claimer_id: String) -> void:
+	if claimer_id == "":
+		return
+	for node_d in _cover_nodes:
+		if str(node_d.get("occupied_by", "")) == claimer_id:
+			node_d["occupied_by"] = ""
+
+
+func find_best_cover_near(
+	origin: Vector3,
+	threat_pos: Vector3,
+	max_radius: float = 22.0,
+	claimer_id: String = ""
+) -> Dictionary:
+	if _cover_nodes.is_empty():
+		return {}
+
+	var safe_radius: float = maxf(max_radius, 1.0)
+	var max_radius_sq: float = safe_radius * safe_radius
+
+	var orig_to_threat: Vector3 = Vector3(threat_pos.x - origin.x, 0.0, threat_pos.z - origin.z)
+	var orig_to_threat_dist: float = orig_to_threat.length()
+	var orig_to_threat_dir: Vector3 = (
+		orig_to_threat / orig_to_threat_dist
+		if orig_to_threat_dist > 0.05
+		else Vector3.FORWARD
+	)
+
+	var best_idx: int = -1
+	var best_score: float = -1000000.0
+
+	for i in range(_cover_nodes.size()):
+		var node_d: Dictionary = _cover_nodes[i]
+		var occ: String = str(node_d.get("occupied_by", ""))
+		if occ != "" and (claimer_id == "" or occ != claimer_id):
+			continue
+
+		var cpos: Vector3 = node_d.get("pos", Vector3.ZERO) as Vector3
+		var dx: float = cpos.x - origin.x
+		var dz: float = cpos.z - origin.z
+		var dist_sq: float = dx * dx + dz * dz
+		if dist_sq > max_radius_sq:
+			continue
+		var dist: float = sqrt(dist_sq)
+
+		var away_vec: Vector3 = Vector3(cpos.x - threat_pos.x, 0.0, cpos.z - threat_pos.z)
+		var dist_to_threat: float = away_vec.length()
+		var away_dir: Vector3 = away_vec / dist_to_threat if dist_to_threat > 0.05 else Vector3.BACK
+
+		var nrm: Vector3 = node_d.get("normal", Vector3.BACK) as Vector3
+		var nrm_xz: Vector3 = Vector3(nrm.x, 0.0, nrm.z)
+		if nrm_xz.length_squared() > 0.0001:
+			nrm_xz = nrm_xz.normalized()
+		else:
+			nrm_xz = Vector3.BACK
+
+		var ctype: String = str(node_d.get("cover_type", "tree"))
+		var cover_dot: float = nrm_xz.dot(away_dir)
+		var protection: float = cover_dot
+		if ctype == "trench":
+			# Dug combat trenches provide bilateral cover from both banks, strongest behind raised berm
+			protection = maxf(cover_dot, absf(cover_dot) * 0.78)
+			if protection < 0.20:
+				continue
+		else:
+			if cover_dot < 0.25:
+				continue
+
+		var type_bonus: float = 5.0
+		match ctype:
+			"trench":
+				type_bonus = 10.0
+			"sandbag":
+				type_bonus = 9.0
+			"wall":
+				type_bonus = 8.5
+			"rock":
+				type_bonus = 7.0
+			_:
+				type_bonus = 5.0
+
+		var score: float = protection * 38.0 + type_bonus - dist * 1.15
+
+		if dist_to_threat < 4.5:
+			score -= (4.5 - dist_to_threat) * 5.0
+		elif dist_to_threat >= 8.0 and dist_to_threat <= 38.0:
+			score += 6.0
+
+		# Prefer advancing cover when closing on distant threat & tactical lateral flanking offset
+		if orig_to_threat_dist > 6.0:
+			if orig_to_threat_dist > 22.0 and dist_to_threat < orig_to_threat_dist and dist_to_threat >= 9.0:
+				score += minf((orig_to_threat_dist - dist_to_threat) * 0.45, 7.0)
+			var rel_from_orig: Vector3 = Vector3(dx, 0.0, dz)
+			var forward_proj: float = rel_from_orig.dot(orig_to_threat_dir)
+			var lat_vec: Vector3 = rel_from_orig - orig_to_threat_dir * forward_proj
+			var lat_off: float = lat_vec.length()
+			if lat_off >= 2.5 and lat_off <= 16.0:
+				score += minf(lat_off * 0.32, 4.5)
+
+		if claimer_id != "" and occ == claimer_id:
+			score += 3.5
+
+		if score > best_score:
+			best_score = score
+			best_idx = i
+
+	if best_idx < 0:
+		return {}
+
+	var winner: Dictionary = _cover_nodes[best_idx]
+	if claimer_id != "":
+		release_cover_claim(claimer_id)
+		winner["occupied_by"] = claimer_id
+	return winner
+
+
+# --- Grouped Solid Prop Colliders & Shared Collision Shapes (0 Draw Calls) ---
+
+func _init_solid_prop_colliders() -> void:
+	_solid_prop_colliders_root = Node3D.new()
+	_solid_prop_colliders_root.name = "SolidPropColliders"
+	_level_root.add_child(_solid_prop_colliders_root)
+
+	_wood_prop_body = StaticBody3D.new()
+	_wood_prop_body.name = "WoodPropColliders"
+	_wood_prop_body.collision_layer = GameConstants.LAYER_WORLD_STATIC
+	_wood_prop_body.collision_mask = 0
+	_wood_prop_body.set_meta("surface_material", GameConstants.SurfaceMaterial.WOOD)
+	_solid_prop_colliders_root.add_child(_wood_prop_body)
+
+	_rock_prop_body = StaticBody3D.new()
+	_rock_prop_body.name = "RockPropColliders"
+	_rock_prop_body.collision_layer = GameConstants.LAYER_WORLD_STATIC
+	_rock_prop_body.collision_mask = 0
+	_rock_prop_body.set_meta("surface_material", GameConstants.SurfaceMaterial.ROCK)
+	_solid_prop_colliders_root.add_child(_rock_prop_body)
+
+	_metal_prop_body = StaticBody3D.new()
+	_metal_prop_body.name = "MetalPropColliders"
+	_metal_prop_body.collision_layer = GameConstants.LAYER_WORLD_STATIC
+	_metal_prop_body.collision_mask = 0
+	_metal_prop_body.set_meta("surface_material", GameConstants.SurfaceMaterial.METAL)
+	_solid_prop_colliders_root.add_child(_metal_prop_body)
+
+	_canopy_foliage_body = StaticBody3D.new()
+	_canopy_foliage_body.name = "CanopyFoliageColliders"
+	_canopy_foliage_body.collision_layer = GameConstants.LAYER_FOLIAGE_HIT
+	_canopy_foliage_body.collision_mask = 0
+	_canopy_foliage_body.set_meta("surface_material", GameConstants.SurfaceMaterial.FOLIAGE)
+	_solid_prop_colliders_root.add_child(_canopy_foliage_body)
+
+
+func _get_shared_cylinder_shape(radius: float, height: float) -> CylinderShape3D:
+	var rq: int = maxi(int(roundf(radius * 20.0)), 2)
+	var hq: int = maxi(int(roundf(height * 20.0)), 4)
+	var key: String = "cyl_%d_%d" % [rq, hq]
+	if _shared_collision_shapes.has(key):
+		return _shared_collision_shapes[key] as CylinderShape3D
+	var sh: CylinderShape3D = CylinderShape3D.new()
+	sh.radius = float(rq) * 0.05
+	sh.height = float(hq) * 0.05
+	_shared_collision_shapes[key] = sh
+	return sh
+
+
+func _get_shared_sphere_shape(radius: float) -> SphereShape3D:
+	var rq: int = maxi(int(roundf(radius * 10.0)), 3)
+	var key: String = "sph_%d" % rq
+	if _shared_collision_shapes.has(key):
+		return _shared_collision_shapes[key] as SphereShape3D
+	var sh: SphereShape3D = SphereShape3D.new()
+	sh.radius = float(rq) * 0.1
+	_shared_collision_shapes[key] = sh
+	return sh
+
+
+func _get_shared_box_shape(size: Vector3) -> BoxShape3D:
+	var xq: int = maxi(int(roundf(size.x * 20.0)), 2)
+	var yq: int = maxi(int(roundf(size.y * 20.0)), 2)
+	var zq: int = maxi(int(roundf(size.z * 20.0)), 2)
+	var key: String = "box_%d_%d_%d" % [xq, yq, zq]
+	if _shared_collision_shapes.has(key):
+		return _shared_collision_shapes[key] as BoxShape3D
+	var sh: BoxShape3D = BoxShape3D.new()
+	sh.size = Vector3(float(xq) * 0.05, float(yq) * 0.05, float(zq) * 0.05)
+	_shared_collision_shapes[key] = sh
+	return sh
+
+
+func _add_collider_shape(parent_body: StaticBody3D, shape: Shape3D, xform: Transform3D, shape_name: String) -> void:
+	if not is_instance_valid(parent_body) or shape == null:
+		return
+	var col: CollisionShape3D = CollisionShape3D.new()
+	col.name = shape_name
+	col.shape = shape
+	col.transform = xform
+	parent_body.add_child(col)
+
+
+func _register_foliage_cluster(fx: float, fz: float, radius: float) -> void:
+	var cell: Vector2i = Vector2i(int(floorf(fx / FOLIAGE_GRID_CELL_SIZE)), int(floorf(fz / FOLIAGE_GRID_CELL_SIZE)))
+	if not _foliage_grid.has(cell):
+		_foliage_grid[cell] = []
+	var bucket: Array = _foliage_grid[cell] as Array
+	bucket.append(Vector3(fx, fz, maxf(radius, FOLIAGE_MIN_COVER_RADIUS)))
+	_foliage_cluster_count += 1
+
+
 # --- Combat Trenches & Deterministic Terrain Height / Splatting ---
 
-func _init_combat_trenches() -> void:
+func _init_combat_trenches(terrain_cfg: Dictionary = {}) -> void:
 	_trench_segments.clear()
+	var custom_trenches: Variant = terrain_cfg.get("trenches", null)
+	if custom_trenches is Array and not (custom_trenches as Array).is_empty():
+		for item_v in (custom_trenches as Array):
+			if item_v is Dictionary:
+				var td: Dictionary = item_v as Dictionary
+				_trench_segments.append({
+					"x_min": float(td.get("x_min", -30.0)),
+					"x_max": float(td.get("x_max", -12.0)),
+					"z_base": float(td.get("z_base", 0.0)),
+					"zig_amp": float(td.get("zig_amp", 1.85)),
+					"zig_freq": float(td.get("zig_freq", 0.34)),
+					"phase": float(td.get("phase", 0.5)),
+				})
+		return
 	match _biome:
 		"monsoon_outpost":
 			_trench_segments.append({
@@ -863,7 +1193,8 @@ func _build_river_and_bridge() -> void:
 			var r_mat: ShaderMaterial = ShaderMaterial.new()
 			r_mat.shader = r_sh
 			r_mat.set_shader_parameter("flow_direction", Vector2(1.0, 0.0))
-			r_mat.set_shader_parameter("sky_reflect_color", Color(0.82, 0.40, 0.24))
+			var sky_refl: Color = Color(0.82, 0.40, 0.24) if _biome == "river_crossing" else Color(0.62, 0.72, 0.68)
+			r_mat.set_shader_parameter("sky_reflect_color", sky_refl)
 			pm.material = r_mat
 	else:
 		var w_fb: StandardMaterial3D = StandardMaterial3D.new()
@@ -1112,8 +1443,48 @@ func _build_destructibles(chapter_data: Dictionary, ballistics_ref: ProjectileBa
 		container.add_child(prop)
 		prop.configure_prop(pid, ptype, ballistics_ref)
 		_destructibles_by_id[pid] = prop
+		_record_destructible_cover_candidates(ptype, Vector3(pvec.x, snapped_y, pvec.z), rot_y)
 		_estimated_draw_calls += _estimate_prop_surfaces(ptype)
 		idx += 1
+
+
+func _record_destructible_cover_candidates(prop_type: String, center_pos: Vector3, rot_y_deg: float) -> void:
+	var ptype_low: String = prop_type.strip_edges().to_lower()
+	var cover_type: String = ""
+	var cover_offset: float = 0.0
+	match ptype_low:
+		"sandbag_wall":
+			cover_type = "sandbag"
+			cover_offset = 1.18
+		"brick_wall":
+			cover_type = "wall"
+			cover_offset = 1.10
+		"bunker_log":
+			cover_type = "wall"
+			cover_offset = 2.70
+		"dshk_nest":
+			cover_type = "sandbag"
+			cover_offset = 1.95
+		_:
+			return
+
+	var basis_y: Basis = Basis(Vector3.UP, deg_to_rad(rot_y_deg))
+	var local_z: Vector3 = (basis_y * Vector3.BACK)
+	local_z.y = 0.0
+	if local_z.length_squared() < 0.0001:
+		local_z = Vector3.BACK
+	else:
+		local_z = local_z.normalized()
+
+	for side_sign in [1.0, -1.0]:
+		var s: float = float(side_sign)
+		var nrm: Vector3 = local_z * s
+		_cover_candidates_fort.append({
+			"pos": center_pos + nrm * cover_offset,
+			"normal": nrm,
+			"cover_type": cover_type,
+			"height": 1.2,
+		})
 
 
 func _estimate_prop_surfaces(prop_type: String) -> int:
@@ -1172,7 +1543,7 @@ func _build_static_props(chapter_data: Dictionary) -> void:
 		body.transform = xform
 		body.collision_layer = GameConstants.LAYER_WORLD_STATIC
 		body.collision_mask = 0
-		body.set_meta("surface_material", _surface_for_model_path(model_path))
+		body.set_meta("surface_material", _resolve_static_prop_surface(d, model_path))
 
 		if model_path.ends_with("pagoda_gate.glb"):
 			# Walkable 3.2m center archway: two stone side pillars + top lintel beam
@@ -1198,6 +1569,7 @@ func _build_static_props(chapter_data: Dictionary) -> void:
 			body.add_child(c_shape)
 
 		container.add_child(body)
+		_record_static_prop_cover_candidates(model_path, xform, col_vec)
 		idx += 1
 
 	# Emit 1 MultiMeshInstance3D per unique static GLB model
@@ -1237,15 +1609,94 @@ func _build_static_props(chapter_data: Dictionary) -> void:
 						_estimated_draw_calls += 2
 
 
+func _resolve_static_prop_surface(prop_dict: Dictionary, model_path: String) -> int:
+	if prop_dict.has("surface_material"):
+		var raw_mat: Variant = prop_dict["surface_material"]
+		if raw_mat is int or raw_mat is float:
+			return int(raw_mat)
+		var s: String = str(raw_mat).strip_edges().to_lower()
+		match s:
+			"wood":
+				return GameConstants.SurfaceMaterial.WOOD
+			"brick":
+				return GameConstants.SurfaceMaterial.BRICK
+			"sandbag":
+				return GameConstants.SurfaceMaterial.SANDBAG
+			"metal", "steel":
+				return GameConstants.SurfaceMaterial.METAL
+			"rock", "stone":
+				return GameConstants.SurfaceMaterial.ROCK
+			"dirt":
+				return GameConstants.SurfaceMaterial.DIRT
+	return _surface_for_model_path(model_path)
+
+
 func _surface_for_model_path(model_path: String) -> int:
 	var low: String = model_path.to_lower()
-	if low.contains("stilt") or low.contains("bunker") or low.contains("watchtower"):
+	if low.contains("stilt") or low.contains("bunker") or low.contains("watchtower") or low.contains("wood"):
 		return GameConstants.SurfaceMaterial.WOOD
 	if low.contains("sandbag"):
 		return GameConstants.SurfaceMaterial.SANDBAG
 	if low.contains("pagoda") or low.contains("brick"):
 		return GameConstants.SurfaceMaterial.BRICK
+	if low.contains("metal") or low.contains("steel") or low.contains("barrel") or low.contains("wire"):
+		return GameConstants.SurfaceMaterial.METAL
+	if low.contains("rock") or low.contains("boulder") or low.contains("stone"):
+		return GameConstants.SurfaceMaterial.ROCK
 	return GameConstants.SurfaceMaterial.DIRT
+
+
+func _record_static_prop_cover_candidates(model_path: String, xform: Transform3D, col_vec: Vector3) -> void:
+	var low: String = model_path.to_lower()
+	var basis: Basis = xform.basis
+	var origin: Vector3 = xform.origin
+	var axis_x: Vector3 = basis * Vector3.RIGHT
+	axis_x.y = 0.0
+	axis_x = axis_x.normalized() if axis_x.length_squared() > 0.0001 else Vector3.RIGHT
+	var axis_z: Vector3 = basis * Vector3.BACK
+	axis_z.y = 0.0
+	axis_z = axis_z.normalized() if axis_z.length_squared() > 0.0001 else Vector3.BACK
+
+	if low.ends_with("pagoda_gate.glb"):
+		# Cover anchors on front & back of the two stone pillars, leaving walkable center archway open
+		for px_v in [-2.25, 2.25]:
+			var px: float = float(px_v)
+			for side_v in [1.0, -1.0]:
+				var s: float = float(side_v)
+				var nrm: Vector3 = axis_z * s
+				var pos: Vector3 = origin + axis_x * px + nrm * 1.48
+				_cover_candidates_static.append({
+					"pos": pos,
+					"normal": nrm,
+					"cover_type": "wall",
+					"height": 1.2,
+				})
+		return
+
+	var ctype: String = "sandbag" if low.contains("sandbag") else "wall"
+	var half_x: float = maxf(col_vec.x, 0.4) * 0.5
+	var half_z: float = maxf(col_vec.z, 0.4) * 0.5
+
+	for side_z_v in [1.0, -1.0]:
+		var sz: float = float(side_z_v)
+		var nz: Vector3 = axis_z * sz
+		_cover_candidates_static.append({
+			"pos": origin + nz * (half_z + 0.90),
+			"normal": nz,
+			"cover_type": ctype,
+			"height": 1.2,
+		})
+
+	if low.contains("stilt") or col_vec.x >= 4.0:
+		for side_x_v in [1.0, -1.0]:
+			var sx: float = float(side_x_v)
+			var nx: Vector3 = axis_x * sx
+			_cover_candidates_static.append({
+				"pos": origin + nx * (half_x + 0.90),
+				"normal": nx,
+				"cover_type": "wall",
+				"height": 1.2,
+			})
 
 
 # --- Shadow-Free Resupply Ammo Crates with Warm-Gold Beacon Strips ---
@@ -1380,6 +1831,7 @@ func _build_foliage(foliage_cfg: Dictionary, exclusions: Array[Vector3]) -> void
 		if mesh_res == null:
 			continue
 
+		var spec_name: String = str(spec["name"])
 		var xforms: Array[Transform3D] = []
 		var attempts: int = 0
 		var max_attempts: int = target_n * 18
@@ -1419,14 +1871,72 @@ func _build_foliage(foliage_cfg: Dictionary, exclusions: Array[Vector3]) -> void
 			var ry: float = rng.randf_range(0.0, TAU)
 			var b: Basis = Basis(Vector3.UP, ry).scaled(Vector3(sc, sc, sc))
 			var world_xf: Transform3D = Transform3D(b, Vector3(tx, ty, tz)) * local_xf
+			var inst_idx: int = xforms.size()
 			xforms.append(world_xf)
 			placed_xz.append(Vector2(tx, tz))
+
+			# Solid trunk collider (WOOD, LAYER_WORLD_STATIC) + pass-through leaf canopy collider (FOLIAGE, LAYER_FOLIAGE_HIT)
+			var base_pos: Vector3 = Vector3(tx, ty, tz)
+			if spec_name == "DipterocarpTrees":
+				var trunk_r: float = 0.36 * sc
+				var trunk_h: float = 5.8 * sc
+				var trunk_sh: CylinderShape3D = _get_shared_cylinder_shape(trunk_r, trunk_h)
+				_add_collider_shape(
+					_wood_prop_body,
+					trunk_sh,
+					Transform3D(Basis.IDENTITY, base_pos + Vector3(0.0, trunk_h * 0.5, 0.0)),
+					"DipTrunk_%d" % inst_idx
+				)
+				var crown_sh: SphereShape3D = _get_shared_sphere_shape(3.2 * sc)
+				_add_collider_shape(
+					_canopy_foliage_body,
+					crown_sh,
+					Transform3D(Basis.IDENTITY, base_pos + Vector3(0.0, 7.2 * sc, 0.0)),
+					"DipCanopy_%d" % inst_idx
+				)
+				_cover_candidates_trees.append({"pos": base_pos, "radius": trunk_r})
+			elif spec_name == "SugarPalms":
+				var palm_r: float = 0.32 * sc
+				var palm_h: float = 5.8 * sc
+				var palm_sh: CylinderShape3D = _get_shared_cylinder_shape(palm_r, palm_h)
+				_add_collider_shape(
+					_wood_prop_body,
+					palm_sh,
+					Transform3D(Basis.IDENTITY, base_pos + Vector3(0.0, palm_h * 0.5, 0.0)),
+					"PalmTrunk_%d" % inst_idx
+				)
+				var palm_crown_sh: CylinderShape3D = _get_shared_cylinder_shape(3.0 * sc, 3.0 * sc)
+				var palm_crown_off: Vector3 = Basis(Vector3.UP, ry) * Vector3(0.55 * sc, 8.8 * sc, 0.0)
+				_add_collider_shape(
+					_canopy_foliage_body,
+					palm_crown_sh,
+					Transform3D(Basis.IDENTITY, base_pos + palm_crown_off),
+					"PalmCanopy_%d" % inst_idx
+				)
+				_cover_candidates_trees.append({"pos": base_pos, "radius": palm_r})
+			elif spec_name == "BambooClusters":
+				var bam_r: float = 0.65 * sc
+				var bam_h: float = 4.2 * sc
+				var bam_sh: CylinderShape3D = _get_shared_cylinder_shape(bam_r, bam_h)
+				_add_collider_shape(
+					_wood_prop_body,
+					bam_sh,
+					Transform3D(Basis.IDENTITY, base_pos + Vector3(0.0, bam_h * 0.5, 0.0)),
+					"BambooCulm_%d" % inst_idx
+				)
+				var bam_crown_sh: SphereShape3D = _get_shared_sphere_shape(1.65 * sc)
+				_add_collider_shape(
+					_canopy_foliage_body,
+					bam_crown_sh,
+					Transform3D(Basis.IDENTITY, base_pos + Vector3(0.0, 5.2 * sc, 0.0)),
+					"BambooCanopy_%d" % inst_idx
+				)
 
 		if xforms.is_empty():
 			continue
 
 		var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
-		mmi.name = str(spec["name"])
+		mmi.name = spec_name
 		var mm: MultiMesh = MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = mesh_res
@@ -1526,6 +2036,8 @@ func _build_fern_grass_undergrowth(
 		var sc_y: float = rng.randf_range(0.88, 1.52)
 		var basis: Basis = _basis_aligned_to_normal(nrm, yaw).scaled(Vector3(sc_xz, sc_y, sc_xz))
 		xforms.append(Transform3D(basis, Vector3(fx, fy, fz)) * local_xf)
+		# Passable undergrowth: zero solid collision, registered in O(1) stealth spatial grid
+		_register_foliage_cluster(fx, fz, maxf(1.8 * sc_xz, FOLIAGE_MIN_COVER_RADIUS))
 
 	if xforms.is_empty():
 		return
@@ -1588,9 +2100,24 @@ func _build_battlefield_clutter(exclusions: Array[Vector3]) -> void:
 			var yaw: float = rng.randf_range(0.0, TAU)
 			var tilt_x: float = rng.randf_range(-0.14, 0.14)
 			var tilt_z: float = rng.randf_range(-0.14, 0.14)
-			var basis: Basis = (_basis_aligned_to_normal(nrm, yaw) * Basis(Vector3.RIGHT, tilt_x) * Basis(Vector3.FORWARD, tilt_z)).scaled(Vector3(sc, sc * rng.randf_range(0.85, 1.15), sc))
+			var sc_y_mult: float = rng.randf_range(0.85, 1.15)
+			var sc_y: float = sc * sc_y_mult
+			var rot_basis: Basis = (_basis_aligned_to_normal(nrm, yaw) * Basis(Vector3.RIGHT, tilt_x) * Basis(Vector3.FORWARD, tilt_z)).orthonormalized()
+			var basis: Basis = rot_basis.scaled(Vector3(sc, sc_y, sc))
+			var b_idx: int = b_xforms.size()
 			b_xforms.append(Transform3D(basis, Vector3(bx, by, bz)) * b_local)
 			b_placed.append(Vector2(bx, bz))
+
+			# Solid photogrammetry boulder collider (ROCK, LAYER_WORLD_STATIC) matching exact scaled extents
+			var b_box_size: Vector3 = Vector3(1.22 * sc, 0.94 * sc_y, 1.72 * sc)
+			var b_center: Vector3 = Vector3(bx, by, bz) + rot_basis * Vector3(0.0, 0.48 * sc_y, 0.0)
+			_add_collider_shape(
+				_rock_prop_body,
+				_get_shared_box_shape(b_box_size),
+				Transform3D(rot_basis, b_center),
+				"BoulderCol_%d" % b_idx
+			)
+			_cover_candidates_boulders.append({"pos": Vector3(bx, by, bz), "radius": 0.95 * sc})
 
 		if not b_xforms.is_empty():
 			_emit_clutter_multimesh(container, "CliffBoulders", b_mesh, b_xforms)
@@ -1622,9 +2149,22 @@ func _build_battlefield_clutter(exclusions: Array[Vector3]) -> void:
 			# Orient concertina obstacles roughly perpendicular to player advance with natural defensive angle
 			var wyaw: float = deg_to_rad(rng.randf_range(-28.0, 28.0) + (12.0 if side_w < 0.0 else -12.0))
 			var wsc: float = rng.randf_range(0.92, 1.12)
-			var wbasis: Basis = _basis_aligned_to_normal(wnrm, wyaw).scaled(Vector3(wsc, wsc, wsc))
+			var wrot: Basis = _basis_aligned_to_normal(wnrm, wyaw)
+			var wbasis: Basis = wrot.scaled(Vector3(wsc, wsc, wsc))
+			var w_idx: int = w_xforms.size()
 			w_xforms.append(Transform3D(wbasis, Vector3(wx, wy, wz)) * w_local)
 			w_placed.append(Vector2(wx, wz))
+
+			# Solid barbed wire obstacle collider (METAL, LAYER_WORLD_STATIC) blocking player & AI movement
+			var w_box_size: Vector3 = Vector3(3.10 * wsc, 1.16 * wsc, 0.78 * wsc)
+			var w_center: Vector3 = Vector3(wx, wy, wz) + wrot * Vector3(0.0, 0.56 * wsc, 0.0)
+			_add_collider_shape(
+				_metal_prop_body,
+				_get_shared_box_shape(w_box_size),
+				Transform3D(wrot, w_center),
+				"BarbedWireCol_%d" % w_idx
+			)
+			_barbed_wire_exclusions.append(Vector3(wx, wz, 2.25 * wsc))
 
 		if not w_xforms.is_empty():
 			_emit_clutter_multimesh(container, "BarbedWireObstacles", w_mesh, w_xforms)
@@ -1677,6 +2217,135 @@ func _emit_clutter_multimesh(container: Node3D, node_name: String, mesh_res: Mes
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	container.add_child(mmi)
 	_estimated_draw_calls += maxi(mesh_res.get_surface_count(), 1)
+
+
+# --- Tactical Cover Anchor Graph (Zero Draw Calls, Snapped to Terrain) ---
+
+func _build_tactical_cover_graph() -> void:
+	_cover_nodes.clear()
+
+	# Priority 1: Sandbag fortifications, brick walls, bunkers & DShK emplacements
+	for cand in _cover_candidates_fort:
+		_try_add_cover_node(
+			cand.get("pos", Vector3.ZERO) as Vector3,
+			cand.get("normal", Vector3.BACK) as Vector3,
+			str(cand.get("cover_type", "sandbag")),
+			float(cand.get("height", 1.2))
+		)
+
+	# Priority 2: Dug combat trenches (every 7.0m along each zigzag trench line)
+	for seg in _trench_segments:
+		var x_min: float = float(seg["x_min"])
+		var x_max: float = float(seg["x_max"])
+		var z_base: float = float(seg["z_base"])
+		var zig_amp: float = float(seg["zig_amp"])
+		var zig_freq: float = float(seg["zig_freq"])
+		var zig_phase: float = float(seg["phase"])
+
+		var tx: float = x_min + 2.5
+		while tx <= x_max - 2.0:
+			var tz: float = z_base + (sin(tx * zig_freq + zig_phase) + 0.24 * sin(tx * zig_freq * 3.0 + zig_phase)) * zig_amp
+			var pm: float = _get_pocket_mask(tx, tz)
+			var tr_info: Vector3 = _evaluate_trench_effect(tx, tz, pm)
+			if tr_info.z > 0.25:
+				_try_add_cover_node(Vector3(tx, 0.0, tz), Vector3(0.0, 0.0, 1.0), "trench", 1.15)
+			tx += TRENCH_COVER_STEP
+
+	# Priority 3: Architectural static props (stilt houses, pagoda pillars, static walls)
+	for cand_s in _cover_candidates_static:
+		_try_add_cover_node(
+			cand_s.get("pos", Vector3.ZERO) as Vector3,
+			cand_s.get("normal", Vector3.BACK) as Vector3,
+			str(cand_s.get("cover_type", "wall")),
+			float(cand_s.get("height", 1.2))
+		)
+
+	# Priority 4: Cliff boulders sorted nearest combat corridor first (2 opposite sides offset radius + 0.85m)
+	_cover_candidates_boulders.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var pa: Vector3 = a.get("pos", Vector3.ZERO) as Vector3
+		var pb: Vector3 = b.get("pos", Vector3.ZERO) as Vector3
+		return absf(pa.x) < absf(pb.x)
+	)
+	for bc in _cover_candidates_boulders:
+		if _cover_nodes.size() >= COVER_MAX_NODES:
+			break
+		var bpos: Vector3 = bc.get("pos", Vector3.ZERO) as Vector3
+		var brad: float = float(bc.get("radius", 0.9))
+		var boff: float = brad + 0.85
+		_try_add_cover_node(bpos + Vector3(0.0, 0.0, boff), Vector3(0.0, 0.0, 1.0), "rock", 1.4)
+		_try_add_cover_node(bpos + Vector3(0.0, 0.0, -boff), Vector3(0.0, 0.0, -1.0), "rock", 1.4)
+
+	# Priority 5: Tree trunks sorted nearest combat corridor first (2 opposite sides offset 1.0m from trunk center)
+	_cover_candidates_trees.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var pa: Vector3 = a.get("pos", Vector3.ZERO) as Vector3
+		var pb: Vector3 = b.get("pos", Vector3.ZERO) as Vector3
+		return absf(pa.x) < absf(pb.x)
+	)
+	for tc in _cover_candidates_trees:
+		if _cover_nodes.size() >= COVER_MAX_NODES:
+			break
+		var tpos: Vector3 = tc.get("pos", Vector3.ZERO) as Vector3
+		var trad: float = float(tc.get("radius", 0.36))
+		var toff: float = maxf(1.0, trad + 0.55)
+		_try_add_cover_node(tpos + Vector3(0.0, 0.0, toff), Vector3(0.0, 0.0, 1.0), "tree", 2.0)
+		_try_add_cover_node(tpos + Vector3(0.0, 0.0, -toff), Vector3(0.0, 0.0, -1.0), "tree", 2.0)
+
+	# Release temporary candidate caches immediately
+	_cover_candidates_fort.clear()
+	_cover_candidates_static.clear()
+	_cover_candidates_boulders.clear()
+	_cover_candidates_trees.clear()
+	_barbed_wire_exclusions.clear()
+
+
+func _try_add_cover_node(raw_pos: Vector3, raw_normal: Vector3, cover_type: String, cover_height: float) -> bool:
+	if _cover_nodes.size() >= COVER_MAX_NODES:
+		return false
+
+	var half_w: float = _terrain_size.x * 0.5 - 6.0
+	var half_d: float = _terrain_size.y * 0.5 - 6.0
+	if absf(raw_pos.x) > half_w or absf(raw_pos.z) > half_d:
+		return false
+
+	# Keep cover anchors out of deep river channel
+	if _has_river and _river_width > 0.5:
+		if absf(raw_pos.z - _river_z) < (_river_width * 0.5 + 1.6):
+			return false
+
+	# Keep cover anchors clear of solid barbed wire obstacles
+	if _is_inside_exclusions(raw_pos.x, raw_pos.z, _barbed_wire_exclusions, 1.0):
+		return false
+
+	var nrm: Vector3 = Vector3(raw_normal.x, 0.0, raw_normal.z)
+	if nrm.length_squared() > 0.0001:
+		nrm = nrm.normalized()
+	else:
+		nrm = Vector3.BACK
+
+	var same_min_sq: float = COVER_MIN_SPACING * COVER_MIN_SPACING
+	var opp_min_sq: float = COVER_OPPOSITE_MIN_SPACING * COVER_OPPOSITE_MIN_SPACING
+
+	for existing in _cover_nodes:
+		var ep: Vector3 = existing.get("pos", Vector3.ZERO) as Vector3
+		var dx: float = raw_pos.x - ep.x
+		var dz: float = raw_pos.z - ep.z
+		var dsq: float = dx * dx + dz * dz
+		if dsq < same_min_sq:
+			var en: Vector3 = existing.get("normal", Vector3.BACK) as Vector3
+			if en.dot(nrm) > -0.35:
+				return false
+			if dsq < opp_min_sq:
+				return false
+
+	var snapped_y: float = get_terrain_height(raw_pos.x, raw_pos.z)
+	_cover_nodes.append({
+		"pos": Vector3(raw_pos.x, snapped_y, raw_pos.z),
+		"normal": nrm,
+		"cover_type": cover_type,
+		"height": cover_height,
+		"occupied_by": "",
+	})
+	return true
 
 
 # --- Single-Draw-Call Atmospheric Weather GPUParticles3D ---

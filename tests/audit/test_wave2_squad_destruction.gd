@@ -1,6 +1,7 @@
 extends SceneTree
 
-# Official QA Gate 2 Suite — Wave 2 Squad AI, Drag-Revive, Mortar, Khmer Rouge AI, Tactical Destruction, Vehicles & Audio
+# Official QA Gate 2 Suite -- Wave 2 Squad AI (Autonomous Default + Orders), Drag-Revive,
+# Mortar, Khmer Rouge AI, Tactical Destruction, Vehicles & Studio DSP Audio (35+ WAVs)
 
 var _passed: int = 0
 var _failed: int = 0
@@ -27,6 +28,22 @@ func _assert(cond: bool, msg: String) -> void:
 		printerr("  [FAIL] " + msg)
 
 
+func _on_vehicle_destroyed(_vid: String, _f: String, _p: Vector3) -> void:
+	_veh_destroyed_count += 1
+
+
+func _on_squad_member_revived(_id: String, _cs: String) -> void:
+	_revive_events += 1
+
+
+func _on_destructible_breached(_id: String, _t: String, _p: Vector3) -> void:
+	_breach_events += 1
+
+
+func _on_mortar_strike_called(_p: Vector3, _n: int) -> void:
+	_mortar_called += 1
+
+
 func _run() -> void:
 	print("=== QA GATE 2: WAVE 2 SQUAD, DESTRUCTION, ENEMIES, VEHICLES & AUDIO ===")
 
@@ -38,12 +55,13 @@ func _run() -> void:
 	catalog.reload_all()
 	_assert(catalog.squad_members.size() == 3, "squad.json loaded 3 squadmates (got %d)" % catalog.squad_members.size())
 	_assert(catalog.enemies.size() == 6, "enemies.json loaded 6 Khmer Rouge archetypes (got %d)" % catalog.enemies.size())
-	_assert(int(audio.call("get_loaded_stream_count")) == 21, "AudioManager loaded all 21 Studio DSP WAVs")
+	var wav_count: int = int(audio.call("get_loaded_stream_count"))
+	_assert(wav_count >= 35, "AudioManager loaded >= 35 Studio DSP WAVs (got %d)" % wav_count)
 
-	eb.connect("vehicle_destroyed", func(_vid: String, _f: String, _p: Vector3) -> void: _veh_destroyed_count += 1)
-	eb.connect("squad_member_revived", func(_id: String, _cs: String) -> void: _revive_events += 1)
-	eb.connect("destructible_breached", func(_id: String, _t: String, _p: Vector3) -> void: _breach_events += 1)
-	eb.connect("mortar_strike_called", func(_p: Vector3, _n: int) -> void: _mortar_called += 1)
+	eb.connect("vehicle_destroyed", _on_vehicle_destroyed)
+	eb.connect("squad_member_revived", _on_squad_member_revived)
+	eb.connect("destructible_breached", _on_destructible_breached)
+	eb.connect("mortar_strike_called", _on_mortar_strike_called)
 
 	# Build integrated combat arena
 	var arena: Node3D = Node3D.new()
@@ -73,13 +91,17 @@ func _run() -> void:
 
 	# Spawn all 3 squadmates
 	var squad_nodes: Array[SquadAIController] = []
+	var all_auto_default: bool = true
 	for i in range(catalog.squad_members.size()):
 		var prof: Dictionary = catalog.squad_members[i]
 		var sq: SquadAIController = SquadAIController.new()
 		sq.position = Vector3(-2.5 + float(i) * 2.5, 0.1, 2.0)
 		arena.add_child(sq)
 		sq.configure_member(prof, player, ballistics)
+		if sq.current_order != GameConstants.SquadOrder.AUTONOMOUS:
+			all_auto_default = false
 		squad_nodes.append(sq)
+	_assert(all_auto_default, "All 3 squadmates default to GameConstants.SquadOrder.AUTONOMOUS")
 
 	# Spawn Khmer Rouge enemies
 	var enemy1: EnemyAIController = EnemyAIController.new()
@@ -92,7 +114,7 @@ func _run() -> void:
 	arena.add_child(enemy2)
 	enemy2.configure_enemy("kr_02", "kr_rpd", ballistics, enemy2.position)
 
-	# Destructible props: Brick wall, Watchtower, Log Bunker, 3 adjacent Fuel Barrels
+	# Destructible props: Brick wall, Watchtower, 3 adjacent Fuel Barrels
 	var brick: DestructibleProp = DestructibleProp.new()
 	brick.position = Vector3(14.0, 0.0, -10.0)
 	arena.add_child(brick)
@@ -134,8 +156,9 @@ func _run() -> void:
 		await physics_frame
 	_assert(not enemy1.has_los_to(player.global_position + Vector3(0.0, 1.3, 0.0)), "Smoke cloud physically blinds enemy LOS raycast")
 
-	# 2. BF6 Squad Orders + Suppression
+	# 2. Explicit Squad Orders still honored + Suppression
 	eb.emit_signal("squad_order_issued", GameConstants.SquadOrder.SUPPRESS, enemy2.global_position, enemy2)
+	_assert(squad_nodes[0].current_order == GameConstants.SquadOrder.SUPPRESS, "Autonomous squad still accepts explicit SUPPRESS order")
 	enemy2.add_suppression(0.85)
 	for _i in range(10):
 		await physics_frame
@@ -152,7 +175,6 @@ func _run() -> void:
 	nam.global_position = Vector3(0.0, 0.1, -1.6)
 	nam.force_downed()
 	_assert(nam.is_downed, "NAM-32 entered downed bleedout state cleanly")
-	# Hostile Probe: send orders to downed ally
 	eb.emit_signal("squad_order_issued", GameConstants.SquadOrder.ADVANCE, Vector3(0.0, 0.0, -20.0), null)
 	_assert(nam.is_downed, "Hostile Probe: downed ally safely ignored advance order")
 	var nam_start_z: float = nam.global_position.z
@@ -161,7 +183,6 @@ func _run() -> void:
 	for _i in range(45):
 		await physics_frame
 	_assert(nam.global_position.z > nam_start_z + 0.25, "Player physically dragged downed NAM-32 backward behind cover")
-	# Complete remaining revive duration
 	for _i in range(140):
 		await physics_frame
 		if not nam.is_downed:
@@ -170,7 +191,7 @@ func _run() -> void:
 	player.clear_simulated_input()
 	_assert(not nam.is_downed and _revive_events >= 1, "Drag & Revive restored NAM-32 cleanly")
 	var rev_before: int = _revive_events
-	nam.complete_revive("QUAN-31") # Hostile Probe: double revive idempotency
+	nam.complete_revive("QUAN-31")
 	_assert(_revive_events == rev_before, "Hostile Probe: double complete_revive is strictly idempotent")
 
 	# 4. Tactical Destruction: Brick Wall 2.2m center breach + Watchtower collapse + 3-Barrel chain explosion
@@ -207,12 +228,21 @@ func _run() -> void:
 	_assert(called and _mortar_called >= 1 and mortar.get_ready_ratio() < 0.1, "Mortar Designator called 82mm barrage & started cooldown")
 	_assert(not mortar.force_call_strike(Vector3(0.0, 0.0, -35.0)), "Hostile Probe: Mortar Designator rejected spam call during cooldown")
 
-	# 7. AudioManager runtime crossfade & cleanup
+	# 7. AudioManager runtime crossfade & clean disconnect
 	audio.call("start_chapter_ambience", "ch01_xa_mat_1977")
 	audio.call("set_combat_intensity", 0.9)
 	audio.call("stop_all_gameplay_audio")
 	vfx.clear_all_vfx()
 	ballistics.clear_all_projectiles()
+
+	if eb.is_connected("vehicle_destroyed", _on_vehicle_destroyed):
+		eb.disconnect("vehicle_destroyed", _on_vehicle_destroyed)
+	if eb.is_connected("squad_member_revived", _on_squad_member_revived):
+		eb.disconnect("squad_member_revived", _on_squad_member_revived)
+	if eb.is_connected("destructible_breached", _on_destructible_breached):
+		eb.disconnect("destructible_breached", _on_destructible_breached)
+	if eb.is_connected("mortar_strike_called", _on_mortar_strike_called):
+		eb.disconnect("mortar_strike_called", _on_mortar_strike_called)
 
 	arena.queue_free()
 	await process_frame

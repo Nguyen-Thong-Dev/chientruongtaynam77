@@ -210,10 +210,13 @@ var _btn_primary_rpd: Button = null
 var _btn_sec_b41: Button = null
 var _btn_sec_m79: Button = null
 var _btn_deploy: Button = null
+var _btn_sandbox: Button = null
 var _btn_unlock_all: Button = null
+var _btn_hud_editor: Button = null
 var _btn_settings: Button = null
 
 var _timeline_cards: Dictionary = {} # chapter_id -> TimelineChapterCard
+var _cached_eb: Node = null
 var _cached_catalog: Node = null
 var _cached_state: Node = null
 var _cached_audio: Node = null
@@ -362,11 +365,16 @@ func _build_ui() -> void:
 	util_row.add_theme_constant_override("separation", 10)
 	top_bar.add_child(util_row)
 
-	_btn_unlock_all = _create_styled_button("MỞ KHÓA 5 CHƯƠNG", Vector2(174.0, 38.0), false)
+	_btn_unlock_all = _create_styled_button("MỞ KHÓA 5 CHƯƠNG", Vector2(166.0, 38.0), false)
 	_btn_unlock_all.pressed.connect(_on_unlock_all_pressed)
 	util_row.add_child(_btn_unlock_all)
 
-	_btn_settings = _create_icon_button("settings", "CÀI ĐẶT", Vector2(126.0, 38.0))
+	_btn_hud_editor = _create_icon_button("layout", "TÙY CHỈNH HUD", Vector2(146.0, 38.0))
+	_btn_hud_editor.name = "BtnMainMenuHUDEditor"
+	_btn_hud_editor.pressed.connect(_on_hud_editor_pressed)
+	util_row.add_child(_btn_hud_editor)
+
+	_btn_settings = _create_icon_button("settings", "CÀI ĐẶT", Vector2(118.0, 38.0))
 	_btn_settings.pressed.connect(_on_settings_pressed)
 	util_row.add_child(_btn_settings)
 
@@ -483,21 +491,28 @@ func _build_ui() -> void:
 	_btn_sec_m79.pressed.connect(func() -> void: _select_secondary_weapon(GameConstants.WEAPON_M79))
 	sec_row.add_child(_btn_sec_m79)
 
-	# Primary CTA Row
+	# Primary CTA Row: Campaign Deploy + Sandbox Training Range side by side
 	var cta_row: HBoxContainer = HBoxContainer.new()
-	cta_row.add_theme_constant_override("separation", 14)
+	cta_row.add_theme_constant_override("separation", 12)
 	card_v.add_child(cta_row)
 
-	_btn_deploy = _create_styled_button("RA TRẬN NGAY", Vector2(236.0, 46.0), true)
+	_btn_deploy = _create_styled_button("RA TRẬN NGAY", Vector2(230.0, 44.0), true)
+	_btn_deploy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_deploy.pressed.connect(_on_deploy_pressed)
 	cta_row.add_child(_btn_deploy)
+
+	_btn_sandbox = _create_sandbox_button("THAO TRƯỜNG THỰC ĐỊA", Vector2(246.0, 44.0))
+	_btn_sandbox.name = "BtnSandboxTraining"
+	_btn_sandbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_sandbox.pressed.connect(launch_sandbox)
+	cta_row.add_child(_btn_sandbox)
 
 	_lbl_lock_notice = Label.new()
 	_lbl_lock_notice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_lbl_lock_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_lbl_lock_notice.add_theme_font_size_override("font_size", 12)
+	_lbl_lock_notice.add_theme_font_size_override("font_size", 11)
 	_lbl_lock_notice.add_theme_color_override("font_color", COL_TEXT_DIM)
-	cta_row.add_child(_lbl_lock_notice)
+	card_v.add_child(_lbl_lock_notice)
 
 	# --- BOTTOM 1977-1979 HORIZONTAL CAMPAIGN TIMELINE BAR ---
 	var timeline_wrap: VBoxContainer = VBoxContainer.new()
@@ -652,6 +667,32 @@ func _on_deploy_pressed() -> void:
 	deploy_chapter_requested.emit(_selected_chapter_id)
 
 
+func launch_sandbox() -> void:
+	_play_ui_click()
+	var cs: Node = _state()
+	if cs != null:
+		if "current_chapter_id" in cs:
+			cs.set("current_chapter_id", GameConstants.SANDBOX_CHAPTER_ID)
+		if cs.has_method("save_progress"):
+			cs.call("save_progress")
+	deploy_chapter_requested.emit(GameConstants.SANDBOX_CHAPTER_ID)
+
+
+func get_sandbox_button() -> Button:
+	return _btn_sandbox
+
+
+func get_hud_editor_button() -> Button:
+	return _btn_hud_editor
+
+
+func _on_hud_editor_pressed() -> void:
+	_play_ui_click()
+	var eb: Node = _eb()
+	if eb != null and eb.has_signal("request_open_hud_editor"):
+		eb.emit_signal("request_open_hud_editor")
+
+
 func _on_unlock_all_pressed() -> void:
 	_play_ui_click()
 	var cs: Node = _state()
@@ -726,6 +767,22 @@ func _create_styled_button(label_text: String, min_sz: Vector2, is_primary: bool
 	return btn
 
 
+func _create_sandbox_button(label_text: String, min_sz: Vector2) -> Button:
+	var btn: Button = Button.new()
+	btn.text = label_text
+	btn.custom_minimum_size = min_sz
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.add_theme_font_size_override("font_size", 14)
+	btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.08, 0.20, 0.13, 0.92), COL_EMERALD, 1, 3, COL_EMERALD))
+	btn.add_theme_stylebox_override("hover", _make_panel_style(Color(0.12, 0.30, 0.19, 0.96), COL_GOLD, 2, 3, COL_GOLD))
+	btn.add_theme_stylebox_override("pressed", _make_panel_style(Color(0.06, 0.16, 0.10, 0.96), COL_EMERALD, 1, 3, COL_EMERALD))
+	btn.add_theme_color_override("font_color", COL_TEXT)
+	btn.add_theme_color_override("font_hover_color", COL_GOLD)
+	btn.add_theme_color_override("font_pressed_color", COL_EMERALD)
+	return btn
+
+
 func _create_icon_button(icon_key: String, label_text: String, min_sz: Vector2) -> Button:
 	var btn: Button = Button.new()
 	btn.text = ""
@@ -747,7 +804,7 @@ func _create_icon_button(icon_key: String, label_text: String, min_sz: Vector2) 
 	glyph.name = "IconGlyph"
 	glyph.icon_name = icon_key
 	glyph.icon_color = COL_TEXT
-	glyph.custom_minimum_size = Vector2(28.0 if icon_key != "settings" else 20.0, 22.0)
+	glyph.custom_minimum_size = Vector2(20.0 if (icon_key == "settings" or icon_key == "layout") else 28.0, 22.0)
 	glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(glyph)
 
@@ -846,6 +903,12 @@ func _is_chapter_unlocked(chapter_id: String) -> bool:
 	if cs != null and cs.has_method("is_chapter_unlocked"):
 		return bool(cs.call("is_chapter_unlocked", chapter_id))
 	return chapter_id == GameConstants.CHAPTER_IDS[0]
+
+
+func _eb() -> Node:
+	if not is_instance_valid(_cached_eb) and is_inside_tree():
+		_cached_eb = get_node_or_null("/root/EventBus")
+	return _cached_eb
 
 
 func _catalog() -> Node:

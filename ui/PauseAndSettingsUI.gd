@@ -50,6 +50,9 @@ var _lbl_aim_assist_val: Label = null
 var _btn_fps_30: Button = null
 var _btn_fps_60: Button = null
 var _btn_touch_toggle: Button = null
+var _btn_ads_mode_toggle: Button = null
+var _btn_left_fire_toggle: Button = null
+var _btn_hud_editor: Button = null
 var _sld_vol_master: HSlider = null
 var _lbl_vol_master_val: Label = null
 var _sld_vol_sfx: HSlider = null
@@ -60,6 +63,7 @@ var _lbl_vol_music_val: Label = null
 var _cached_eb: Node = null
 var _cached_state: Node = null
 var _cached_audio: Node = null
+var _signals_connected: bool = false
 
 
 func _init() -> void:
@@ -74,8 +78,13 @@ func _ready() -> void:
 	visible = false
 
 	_build_ui()
+	_connect_event_bus()
 	_apply_safe_margins()
 	resized.connect(_apply_safe_margins)
+
+
+func _exit_tree() -> void:
+	_disconnect_event_bus()
 
 
 func open_pause(in_battle: bool) -> void:
@@ -240,14 +249,14 @@ func _build_ui() -> void:
 	guide_v.add_child(lbl_guide_hdr)
 
 	var lbl_pc: Label = Label.new()
-	lbl_pc.text = "PC: WASD Di chuyển | Shift Chạy | C Ngồi/Trượt | Space Vượt rào | Q Lệnh Tiểu đội | F Kéo & Cứu | B Pháo cối 82mm | R Nạp đạn | G/T Lựu đạn & Khói | 1-3 Đổi súng."
+	lbl_pc.text = "PC: WASD Di chuyển | Shift Chạy | C Ngồi/Trượt | Z Nằm | Space Vượt rào | Q Đánh dấu Ping | V Chế độ bắn | H Băng bó | F Kéo & Cứu | B Cối 82mm | R Nạp đạn | G/T Lựu đạn & Đổi loại | 1-3 Đổi súng."
 	lbl_pc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lbl_pc.add_theme_font_size_override("font_size", 11)
 	lbl_pc.add_theme_color_override("font_color", COL_TEXT)
 	guide_v.add_child(lbl_pc)
 
 	var lbl_mob: Label = Label.new()
-	lbl_mob.text = "MOBILE: Cần trái di chuyển (đẩy viền ngoài để Xung kích) | Vuốt nửa phải để xoay tâm | Giữ nút Bắn phải để vừa bắn vừa ngắm | Nút Q ra lệnh Tiểu đội 3."
+	lbl_mob.text = "MOBILE: Cần trái di chuyển (đẩy viền ngoài để Xung kích) | Vuốt nửa phải xoay tâm | Giữ Bắn phải để vừa bắn vừa ngắm | Chạm Đánh dấu (Ping) chỉ điểm cho Tiểu đội 3 | Tùy chỉnh vị trí mọi nút trong TÙY CHỈNH NÚT BẤM (HUD)."
 	lbl_mob.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lbl_mob.add_theme_font_size_override("font_size", 11)
 	lbl_mob.add_theme_color_override("font_color", COL_TEXT_DIM)
@@ -314,6 +323,44 @@ func _build_ui() -> void:
 	_btn_touch_toggle = _create_button("ĐANG BẬT", Vector2(124.0, 32.0), false)
 	_btn_touch_toggle.pressed.connect(_on_toggle_touch_controls)
 	touch_row.add_child(_btn_touch_toggle)
+
+	# ADS Hold vs Tap Mode Toggle Row
+	var ads_row: HBoxContainer = HBoxContainer.new()
+	ads_row.add_theme_constant_override("separation", 10)
+	right_col.add_child(ads_row)
+
+	var lbl_ads_mode: Label = Label.new()
+	lbl_ads_mode.text = "Chế độ ngắm ADS: CHẠM / GIỮ"
+	lbl_ads_mode.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl_ads_mode.add_theme_font_size_override("font_size", 13)
+	lbl_ads_mode.add_theme_color_override("font_color", COL_TEXT)
+	ads_row.add_child(lbl_ads_mode)
+
+	_btn_ads_mode_toggle = _create_button("CHẠM", Vector2(124.0, 32.0), false)
+	_btn_ads_mode_toggle.pressed.connect(_on_toggle_ads_hold_mode)
+	ads_row.add_child(_btn_ads_mode_toggle)
+
+	# Left Fire Button Toggle Row
+	var lfire_row: HBoxContainer = HBoxContainer.new()
+	lfire_row.add_theme_constant_override("separation", 10)
+	right_col.add_child(lfire_row)
+
+	var lbl_lfire: Label = Label.new()
+	lbl_lfire.text = "Hiện nút bắn phụ (Trái)"
+	lbl_lfire.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl_lfire.add_theme_font_size_override("font_size", 13)
+	lbl_lfire.add_theme_color_override("font_color", COL_TEXT)
+	lfire_row.add_child(lbl_lfire)
+
+	_btn_left_fire_toggle = _create_button("ĐANG BẬT", Vector2(124.0, 32.0), false)
+	_btn_left_fire_toggle.pressed.connect(_on_toggle_left_fire_button)
+	lfire_row.add_child(_btn_left_fire_toggle)
+
+	# Prominent Tactical HUD Layout Editor Launch Button
+	_btn_hud_editor = _create_button("TÙY CHỈNH NÚT BẤM (HUD)", Vector2(0.0, 40.0), true)
+	_btn_hud_editor.name = "BtnOpenHUDEditor"
+	_btn_hud_editor.pressed.connect(_on_open_hud_editor_pressed)
+	right_col.add_child(_btn_hud_editor)
 
 	var div_audio: ColorRect = ColorRect.new()
 	div_audio.custom_minimum_size = Vector2(0.0, 1.0)
@@ -390,6 +437,8 @@ func _pull_values_from_state() -> void:
 	var aa: float = 0.75
 	var fps_val: int = GameConstants.TARGET_FPS_HIGH
 	var touch_vis: bool = true
+	var ads_hold: bool = false
+	var show_lfire: bool = true
 	var v_master: float = 0.85
 	var v_sfx: float = 0.90
 	var v_music: float = 0.65
@@ -403,6 +452,10 @@ func _pull_values_from_state() -> void:
 			fps_val = int(cs.get("target_fps"))
 		if "show_touch_controls" in cs:
 			touch_vis = bool(cs.get("show_touch_controls"))
+		if "ads_hold_mode" in cs:
+			ads_hold = bool(cs.get("ads_hold_mode"))
+		if "show_left_fire_button" in cs:
+			show_lfire = bool(cs.get("show_left_fire_button"))
 		if "master_volume" in cs:
 			v_master = clampf(float(cs.get("master_volume")), 0.0, 1.0)
 		if "sfx_volume" in cs:
@@ -433,6 +486,8 @@ func _pull_values_from_state() -> void:
 
 	_style_fps_buttons(fps_val)
 	_style_touch_toggle_button(touch_vis)
+	_style_ads_mode_button(ads_hold)
+	_style_left_fire_button(show_lfire)
 	_syncing_ui = false
 
 
@@ -479,6 +534,66 @@ func _on_toggle_touch_controls() -> void:
 		if cs.has_method("save_progress"):
 			cs.call("save_progress")
 	_style_touch_toggle_button(next_vis)
+
+
+func _on_toggle_ads_hold_mode() -> void:
+	_play_ui_click()
+	var next_hold: bool = true
+	var cs: Node = _state()
+	if cs != null and "ads_hold_mode" in cs:
+		next_hold = not bool(cs.get("ads_hold_mode"))
+		cs.set("ads_hold_mode", next_hold)
+		if cs.has_method("save_progress"):
+			cs.call("save_progress")
+	_style_ads_mode_button(next_hold)
+
+
+func _on_toggle_left_fire_button() -> void:
+	_play_ui_click()
+	var next_show: bool = true
+	var cs: Node = _state()
+	if cs != null:
+		if "show_left_fire_button" in cs:
+			next_show = not bool(cs.get("show_left_fire_button"))
+			cs.set("show_left_fire_button", next_show)
+		var cfg: Dictionary = {}
+		if cs.has_method("get_hud_control_config"):
+			var raw: Variant = cs.call("get_hud_control_config", "fire_left")
+			if raw is Dictionary:
+				cfg = raw as Dictionary
+		var hl_v: Variant = cs.get("hud_layout")
+		if hl_v is Dictionary:
+			var hl: Dictionary = hl_v as Dictionary
+			var fl_entry: Dictionary = cfg.duplicate(true)
+			fl_entry["visible"] = next_show
+			hl["fire_left"] = fl_entry
+			cs.set("hud_layout", hl)
+		if cs.has_method("save_progress"):
+			cs.call("save_progress")
+	var eb: Node = _eb()
+	if eb != null and eb.has_signal("hud_layout_changed"):
+		eb.emit_signal("hud_layout_changed")
+	_style_left_fire_button(next_show)
+
+
+func _on_open_hud_editor_pressed() -> void:
+	_save_state()
+	_play_ui_click()
+	var eb: Node = _eb()
+	if eb != null and eb.has_signal("request_open_hud_editor"):
+		eb.emit_signal("request_open_hud_editor")
+
+
+func get_hud_editor_button() -> Button:
+	return _btn_hud_editor
+
+
+func get_ads_mode_button() -> Button:
+	return _btn_ads_mode_toggle
+
+
+func get_left_fire_button() -> Button:
+	return _btn_left_fire_toggle
 
 
 func _on_master_vol_changed(val: float) -> void:
@@ -549,6 +664,46 @@ func _style_touch_toggle_button(enabled: bool) -> void:
 		return
 	_btn_touch_toggle.text = "ĐANG BẬT" if enabled else "ĐANG TẮT"
 	_apply_toggle_style(_btn_touch_toggle, enabled, COL_EMERALD)
+
+
+func _style_ads_mode_button(hold_mode: bool) -> void:
+	if not is_instance_valid(_btn_ads_mode_toggle):
+		return
+	_btn_ads_mode_toggle.text = "GIỮ (HOLD)" if hold_mode else "CHẠM (TAP)"
+	_apply_toggle_style(_btn_ads_mode_toggle, hold_mode, COL_AMBER)
+
+
+func _style_left_fire_button(enabled: bool) -> void:
+	if not is_instance_valid(_btn_left_fire_toggle):
+		return
+	_btn_left_fire_toggle.text = "ĐANG BẬT" if enabled else "ĐANG TẮT"
+	_apply_toggle_style(_btn_left_fire_toggle, enabled, COL_EMERALD)
+
+
+func _connect_event_bus() -> void:
+	if _signals_connected:
+		return
+	var eb: Node = _eb()
+	if eb == null:
+		return
+	if eb.has_signal("hud_layout_changed") and not eb.is_connected("hud_layout_changed", _on_hud_layout_changed):
+		eb.connect("hud_layout_changed", _on_hud_layout_changed)
+	_signals_connected = true
+
+
+func _disconnect_event_bus() -> void:
+	if not _signals_connected:
+		return
+	var eb: Node = _eb()
+	if eb != null and is_instance_valid(eb):
+		if eb.has_signal("hud_layout_changed") and eb.is_connected("hud_layout_changed", _on_hud_layout_changed):
+			eb.disconnect("hud_layout_changed", _on_hud_layout_changed)
+	_signals_connected = false
+
+
+func _on_hud_layout_changed() -> void:
+	if visible:
+		_pull_values_from_state()
 
 
 func _apply_toggle_style(btn: Button, active: bool, accent: Color) -> void:

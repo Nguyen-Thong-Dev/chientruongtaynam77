@@ -9,18 +9,23 @@ const BATTLE_LEVEL_SCENE_PATH: String = "res://scenes/BattleLevel.tscn"
 const MAIN_MENU_SCRIPT_PATH: String = "res://ui/MainMenuScene.gd"
 const BRIEFING_SCRIPT_PATH: String = "res://ui/BriefingCinematicUI.gd"
 const SETTINGS_SCRIPT_PATH: String = "res://ui/PauseAndSettingsUI.gd"
+const HUD_LAYOUT_EDITOR_PATH: String = "res://ui/HUDLayoutEditorUI.gd"
 
 var _battle_container: Node = null
 var _menu_layer: CanvasLayer = null
+var _hud_editor_layer: CanvasLayer = null
 
 var _main_menu: Control = null
 var _briefing_ui: Control = null
 var _settings_ui: Control = null
+var _hud_layout_editor: Control = null
 var _active_battle: Node = null
 
 var _current_chapter_id: String = GameConstants.CHAPTER_IDS[0]
 var _pending_briefing_chapter_id: String = ""
 var _signals_connected: bool = false
+var _hud_editor_open: bool = false
+var _settings_was_open_before_hud_editor: bool = false
 var _warm_resource_cache: Array[Resource] = []
 
 const WARM_CACHE_PATHS: Array[String] = [
@@ -30,6 +35,7 @@ const WARM_CACHE_PATHS: Array[String] = [
 	"res://assets/models/weapons/akm_rifle.glb",
 	"res://assets/models/weapons/rpd_lmg.glb",
 	"res://assets/models/weapons/b41_rpg7.glb",
+	"res://assets/models/weapons/m79_launcher.glb",
 	"res://assets/models/weapons/k54_pistol.glb",
 	"res://assets/models/vehicles/tank_t54.glb",
 	"res://assets/models/vehicles/apc_m113.glb",
@@ -107,9 +113,15 @@ func _exit_tree() -> void:
 	if is_instance_valid(au) and au.has_method("stop_all_gameplay_audio"):
 		au.call("stop_all_gameplay_audio")
 	_disconnect_event_bus()
+	_disconnect_local_ui_signals()
+	_close_menu_hud_editor_silently()
 	if is_instance_valid(_active_battle):
 		_destroy_active_battle()
 	_warm_resource_cache.clear()
+	_cached_eb = null
+	_cached_catalog = null
+	_cached_state = null
+	_cached_audio = null
 
 
 func _ensure_warm_resource_cache() -> void:
@@ -150,7 +162,9 @@ func start_chapter_direct(chapter_id: String) -> Node:
 	_current_chapter_id = target_id
 
 	var ok: bool = true
-	if battle_node.has_method("load_chapter"):
+	if battle_node.has_method("setup_chapter"):
+		ok = bool(battle_node.call("setup_chapter", target_id))
+	elif battle_node.has_method("load_chapter"):
 		ok = bool(battle_node.call("load_chapter", target_id))
 
 	if not ok:
@@ -171,6 +185,7 @@ func return_to_menu() -> void:
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
+	_close_menu_hud_editor_silently()
 	if is_instance_valid(_briefing_ui) and _briefing_ui.has_method("hide_overlay"):
 		_briefing_ui.call("hide_overlay")
 	if is_instance_valid(_settings_ui) and _settings_ui.has_method("close_panel"):
@@ -205,6 +220,12 @@ func get_briefing_ui() -> Control:
 func get_settings_ui() -> Control:
 	if is_instance_valid(_settings_ui):
 		return _settings_ui
+	return null
+
+
+func get_hud_layout_editor() -> Control:
+	if is_instance_valid(_hud_layout_editor):
+		return _hud_layout_editor
 	return null
 
 
@@ -254,6 +275,22 @@ func _build_root_containers() -> void:
 		if _settings_ui.has_method("close_panel"):
 			_settings_ui.call("close_panel")
 
+	# High CanvasLayer (layer = 50, PROCESS_MODE_ALWAYS) for Main Menu HUDLayoutEditorUI
+	_hud_editor_layer = CanvasLayer.new()
+	_hud_editor_layer.name = "MenuHUDLayoutEditorLayer"
+	_hud_editor_layer.layer = 50
+	_hud_editor_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	_hud_editor_layer.visible = false
+	add_child(_hud_editor_layer)
+
+	_hud_layout_editor = _instantiate_control_script(HUD_LAYOUT_EDITOR_PATH, "MenuHUDLayoutEditorUI")
+	if is_instance_valid(_hud_layout_editor):
+		_hud_layout_editor.process_mode = Node.PROCESS_MODE_ALWAYS
+		_hud_layout_editor.visible = false
+		_hud_editor_layer.add_child(_hud_layout_editor)
+		if _hud_layout_editor.has_signal("editor_closed"):
+			_hud_layout_editor.connect("editor_closed", _on_hud_editor_closed)
+
 
 func _instantiate_control_script(script_path: String, node_name: String) -> Control:
 	if not ResourceLoader.exists(script_path):
@@ -290,12 +327,22 @@ func _destroy_active_battle() -> void:
 
 
 func _hide_menu_overlays() -> void:
+	_close_menu_hud_editor_silently()
 	if is_instance_valid(_main_menu):
 		_main_menu.visible = false
 	if is_instance_valid(_briefing_ui) and _briefing_ui.has_method("hide_overlay"):
 		_briefing_ui.call("hide_overlay")
 	if is_instance_valid(_settings_ui) and _settings_ui.has_method("close_panel"):
 		_settings_ui.call("close_panel")
+
+
+func _close_menu_hud_editor_silently() -> void:
+	_hud_editor_open = false
+	_settings_was_open_before_hud_editor = false
+	if is_instance_valid(_hud_layout_editor):
+		_hud_layout_editor.visible = false
+	if is_instance_valid(_hud_editor_layer):
+		_hud_editor_layer.visible = false
 
 
 func _start_menu_ambience() -> void:
@@ -329,17 +376,22 @@ func _fetch_chapter_data(chapter_id: String) -> Dictionary:
 # MENU & EVENTBUS SIGNAL HANDLERS
 # ==============================================================================
 
+func _get_event_bus_signal_pairs() -> Array:
+	return [
+		["request_return_to_menu", _on_request_return_to_menu],
+		["request_restart_chapter", _on_request_restart_chapter],
+		["request_next_chapter", _on_request_next_chapter],
+		["request_open_hud_editor", _on_request_open_hud_editor],
+	]
+
+
 func _connect_event_bus() -> void:
 	if _signals_connected:
 		return
 	var eb: Node = _eb()
 	if eb == null:
 		return
-	var pairs: Array = [
-		["request_return_to_menu", _on_request_return_to_menu],
-		["request_restart_chapter", _on_request_restart_chapter],
-		["request_next_chapter", _on_request_next_chapter],
-	]
+	var pairs: Array = _get_event_bus_signal_pairs()
 	for p_item in pairs:
 		var p: Array = p_item as Array
 		var sig_name: String = str(p[0])
@@ -354,11 +406,7 @@ func _disconnect_event_bus() -> void:
 		return
 	var eb: Node = _eb()
 	if eb != null and is_instance_valid(eb):
-		var pairs: Array = [
-			["request_return_to_menu", _on_request_return_to_menu],
-			["request_restart_chapter", _on_request_restart_chapter],
-			["request_next_chapter", _on_request_next_chapter],
-		]
+		var pairs: Array = _get_event_bus_signal_pairs()
 		for p_item in pairs:
 			var p: Array = p_item as Array
 			var sig_name: String = str(p[0])
@@ -368,17 +416,42 @@ func _disconnect_event_bus() -> void:
 	_signals_connected = false
 
 
-func _on_deploy_chapter_requested(chapter_id: String) -> void:
-	var ch_data: Dictionary = _fetch_chapter_data(chapter_id)
-	_pending_briefing_chapter_id = chapter_id
-	_current_chapter_id = chapter_id
+func _disconnect_local_ui_signals() -> void:
+	if is_instance_valid(_main_menu):
+		if _main_menu.has_signal("deploy_chapter_requested") and _main_menu.is_connected("deploy_chapter_requested", _on_deploy_chapter_requested):
+			_main_menu.disconnect("deploy_chapter_requested", _on_deploy_chapter_requested)
+		if _main_menu.has_signal("open_settings_requested") and _main_menu.is_connected("open_settings_requested", _on_open_settings_requested):
+			_main_menu.disconnect("open_settings_requested", _on_open_settings_requested)
+	if is_instance_valid(_briefing_ui):
+		if _briefing_ui.has_signal("briefing_confirmed") and _briefing_ui.is_connected("briefing_confirmed", _on_briefing_confirmed):
+			_briefing_ui.disconnect("briefing_confirmed", _on_briefing_confirmed)
+		if _briefing_ui.has_signal("back_to_menu_requested") and _briefing_ui.is_connected("back_to_menu_requested", _on_briefing_back_to_menu):
+			_briefing_ui.disconnect("back_to_menu_requested", _on_briefing_back_to_menu)
+	if is_instance_valid(_settings_ui) and _settings_ui.has_signal("closed"):
+		if _settings_ui.is_connected("closed", _on_settings_closed):
+			_settings_ui.disconnect("closed", _on_settings_closed)
+	if is_instance_valid(_hud_layout_editor) and _hud_layout_editor.has_signal("editor_closed"):
+		if _hud_layout_editor.is_connected("editor_closed", _on_hud_editor_closed):
+			_hud_layout_editor.disconnect("editor_closed", _on_hud_editor_closed)
 
+
+func _on_deploy_chapter_requested(chapter_id: String) -> void:
+	var target_id: String = chapter_id.strip_edges()
+	_pending_briefing_chapter_id = target_id
+	_current_chapter_id = target_id
+
+	# Sandbox Training Range deploys immediately onto the live range without narrative briefing delay
+	if target_id == GameConstants.SANDBOX_CHAPTER_ID:
+		start_chapter_direct(target_id)
+		return
+
+	var ch_data: Dictionary = _fetch_chapter_data(target_id)
 	if not ch_data.is_empty() and is_instance_valid(_briefing_ui) and _briefing_ui.has_method("show_briefing"):
 		if is_instance_valid(_main_menu):
 			_main_menu.visible = false
 		_briefing_ui.call("show_briefing", ch_data)
 	else:
-		start_chapter_direct(chapter_id)
+		start_chapter_direct(target_id)
 
 
 func _on_open_settings_requested() -> void:
@@ -388,6 +461,44 @@ func _on_open_settings_requested() -> void:
 
 func _on_settings_closed() -> void:
 	if is_instance_valid(_main_menu) and _main_menu.visible and _main_menu.has_method("refresh_campaign_cards"):
+		_main_menu.call("refresh_campaign_cards")
+
+
+func _on_request_open_hud_editor() -> void:
+	# Strictly handle ONLY when in Main Menu (_active_battle == null) so BattleLevel handles in-battle edits without duplicates
+	if is_instance_valid(_active_battle):
+		return
+	if _hud_editor_open or not is_instance_valid(_hud_layout_editor):
+		return
+
+	_settings_was_open_before_hud_editor = is_instance_valid(_settings_ui) and _settings_ui.visible
+	if _settings_was_open_before_hud_editor:
+		_settings_ui.visible = false
+
+	_hud_editor_open = true
+	if is_instance_valid(_hud_editor_layer):
+		_hud_editor_layer.visible = true
+	if _hud_layout_editor.has_method("open_editor"):
+		_hud_layout_editor.call("open_editor")
+
+
+func _on_hud_editor_closed() -> void:
+	_hud_editor_open = false
+	if is_instance_valid(_hud_editor_layer):
+		_hud_editor_layer.visible = false
+
+	var restore_settings: bool = _settings_was_open_before_hud_editor
+	_settings_was_open_before_hud_editor = false
+
+	if is_instance_valid(_active_battle):
+		return
+
+	if restore_settings and is_instance_valid(_settings_ui):
+		if _settings_ui.has_method("open_settings_only"):
+			_settings_ui.call("open_settings_only")
+		else:
+			_settings_ui.visible = true
+	elif is_instance_valid(_main_menu) and _main_menu.visible and _main_menu.has_method("refresh_campaign_cards"):
 		_main_menu.call("refresh_campaign_cards")
 
 

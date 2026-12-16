@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Multi-layer Static Audit & 0-Emoji Gate for Chien Truong Tay Nam 77-79."""
+"""Multi-layer Static Audit, V3.0 Asset Gate & 0-Emoji Gate for Chien Truong Tay Nam 77-79."""
 
 import json
 import os
@@ -8,7 +8,18 @@ import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF\u2300-\u23FF\u25A0-\u25FF\uFE0F]")
-SCAN_DIRS = ("core", "gameplay", "world", "ui", "scenes", "data")
+SCAN_DIRS = ("core", "gameplay", "world", "ui", "scenes", "data", "tests")
+
+V3_HERO_GLBS = [
+    "assets/models/characters/soldier_vn_body.glb",
+    "assets/models/characters/enemy_kr_body.glb",
+    "assets/models/weapons/fp_arms.glb",
+    "assets/models/weapons/akm_rifle.glb",
+    "assets/models/weapons/rpd_lmg.glb",
+    "assets/models/weapons/b41_rpg7.glb",
+    "assets/models/weapons/m79_launcher.glb",
+    "assets/models/weapons/k54_pistol.glb",
+]
 
 EXPECTED_GLBS = [
     "assets/models/weapons/akm_rifle.glb",
@@ -53,6 +64,15 @@ EXPECTED_HDRIS = [
     "assets/hdri/ch05_clear_morning.hdr",
 ]
 
+EXPECTED_CHAPTERS = [
+    "ch00_thao_truong",
+    "ch01_xa_mat_1977",
+    "ch02_lo_go_1977",
+    "ch03_ba_chuc_1978",
+    "ch04_ben_soi_1978",
+    "ch05_phnom_penh_1979",
+]
+
 
 def check_emoji_and_json() -> list[str]:
     errors: list[str] = []
@@ -93,13 +113,15 @@ def check_emoji_and_json() -> list[str]:
         except Exception as exc:
             errors.append(f"[JSON FAIL] apps.json: {exc}")
 
-    print(f"[AUDIT] Scanned {files_checked} source/data files ({json_checked} JSON validated).")
+    print(f"[AUDIT] Scanned {files_checked} source/data/test files ({json_checked} JSON validated).")
     return errors
 
 
 def check_glbs(require_glbs: bool) -> list[str]:
     errors: list[str] = []
     present = 0
+    v3_hero_ok = 0
+    v3_hero_set = set(V3_HERO_GLBS)
     for rel in EXPECTED_GLBS:
         ap = os.path.join(ROOT, rel)
         if not os.path.isfile(ap):
@@ -109,11 +131,42 @@ def check_glbs(require_glbs: bool) -> list[str]:
         size = os.path.getsize(ap)
         with open(ap, "rb") as f:
             magic = f.read(4)
-        if magic != b"glTF" or size < 256:
+        min_bytes = 1024 if rel in v3_hero_set else 256
+        if magic != b"glTF" or size < min_bytes:
             errors.append(f"[GLB CORRUPT] {rel} (magic={magic!r}, size={size})")
         else:
             present += 1
-    print(f"[AUDIT] GLB 3D Assets verified: {present}/{len(EXPECTED_GLBS)} valid binary glTF 2.0 files.")
+            if rel in v3_hero_set:
+                v3_hero_ok += 1
+    if require_glbs and v3_hero_ok < len(V3_HERO_GLBS):
+        errors.append(f"[V3 HERO GLB INSUFFICIENT] Verified {v3_hero_ok}/{len(V3_HERO_GLBS)} V3.0 hero GLBs.")
+    print(
+        f"[AUDIT] GLB 3D Assets verified: {present}/{len(EXPECTED_GLBS)} valid binary glTF 2.0 files "
+        f"(V3.0 Hero GLBs: {v3_hero_ok}/{len(V3_HERO_GLBS)})."
+    )
+    return errors
+
+
+def check_chapters(require_assets: bool) -> list[str]:
+    errors: list[str] = []
+    present = 0
+    for ch_id in EXPECTED_CHAPTERS:
+        rel = os.path.join("data", "chapters", f"{ch_id}.json")
+        ap = os.path.join(ROOT, rel)
+        if not os.path.isfile(ap) or os.path.getsize(ap) < 64:
+            if require_assets or ch_id == "ch00_thao_truong":
+                errors.append(f"[CHAPTER MISSING/EMPTY] {rel}")
+            continue
+        try:
+            with open(ap, "r", encoding="utf-8") as f:
+                parsed = json.load(f)
+            if not isinstance(parsed, dict) or parsed.get("chapter_id") != ch_id:
+                errors.append(f"[CHAPTER INVALID] {rel}: chapter_id mismatch")
+            else:
+                present += 1
+        except Exception as exc:
+            errors.append(f"[CHAPTER JSON FAIL] {rel}: {exc}")
+    print(f"[AUDIT] Campaign & Sandbox Chapters verified: {present}/{len(EXPECTED_CHAPTERS)} (including ch00_thao_truong).")
     return errors
 
 
@@ -127,8 +180,8 @@ def check_audio(require_audio: bool) -> list[str]:
             hdr = f.read(4)
         if hdr != b"RIFF" or os.path.getsize(ap) < 128:
             errors.append(f"[AUDIO CORRUPT] assets/audio/{fn}")
-    if require_audio and len(wavs) < 15:
-        errors.append(f"[AUDIO INSUFFICIENT] Found {len(wavs)} WAVs, expected >= 15.")
+    if require_audio and len(wavs) < 35:
+        errors.append(f"[AUDIO INSUFFICIENT] Found {len(wavs)} WAVs, expected >= 35.")
     print(f"[AUDIT] WAV Studio DSP Audio files verified: {len(wavs)}.")
     return errors
 
@@ -151,7 +204,7 @@ def check_v2_hdris_and_pbr(require_assets: bool) -> list[str]:
         errors.append(f"[PBR INSUFFICIENT] Found {len(pbr_pngs)} PBR PNGs, expected >= 36.")
     if require_assets and len(fol_pngs) < 3:
         errors.append(f"[FOLIAGE INSUFFICIENT] Found {len(fol_pngs)} foliage alpha PNGs, expected >= 3.")
-    print(f"[AUDIT] v2.0 Poly Haven HDRIs: {hdri_ok}/{len(EXPECTED_HDRIS)}, PBR Maps: {len(pbr_pngs)}, Alpha Foliage Cards: {len(fol_pngs)}.")
+    print(f"[AUDIT] Poly Haven HDRIs: {hdri_ok}/{len(EXPECTED_HDRIS)}, PBR Maps: {len(pbr_pngs)}, Alpha Foliage Cards: {len(fol_pngs)}.")
     return errors
 
 
@@ -160,6 +213,7 @@ def main() -> int:
     errors = []
     errors.extend(check_emoji_and_json())
     errors.extend(check_glbs(require_assets))
+    errors.extend(check_chapters(require_assets))
     errors.extend(check_audio(require_assets))
     errors.extend(check_v2_hdris_and_pbr(require_assets))
     if errors:

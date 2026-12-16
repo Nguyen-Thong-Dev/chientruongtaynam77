@@ -1,14 +1,19 @@
 class_name WeaponSystem
 extends Node3D
 
-# First-Person Viewmodel, Smooth ADS, Kinesthetic Recoil, Hitscan/Projectile Firing & Gadgets
+# First-Person Viewmodel, Camera-Aligned Iron Sights ADS, Skeletal FPViewmodelAnimator,
+# Physical Ballistic Firing, Fire-Mode Selector, Combined Grenades, Prone/Bipod Recoil & Shell Ejection
 
 signal recoil_kick_applied(pitch_deg: float, yaw_deg: float)
 
-const FP_ARMS_PATH: String = "res://assets/models/weapons/fp_arms.glb"
+const FPViewmodelAnimatorClass = preload("res://gameplay/FPViewmodelAnimator.gd")
+
 const ADS_BLEND_SPEED: float = 11.5
 const GRENADE_THROW_COOLDOWN: float = 0.65
+const GRENADE_RELEASE_WINDUP: float = 0.26
 const MUZZLE_FLASH_DURATION: float = 0.05
+const SPRINT_TO_FIRE_LOCKOUT: float = 0.24
+const MAX_PENDING_CASING_SFX: int = 6
 
 var weapon_slots: Array[String] = [
 	GameConstants.WEAPON_AKM,
@@ -19,6 +24,10 @@ var current_slot: int = 0
 var is_reloading: bool = false
 var ads_weight: float = 0.0
 var is_cover_mounted: bool = false
+var bipod_deployed: bool = false
+
+var current_fire_mode: int = GameConstants.FireMode.AUTO
+var selected_grenade_type: int = GameConstants.GrenadeType.FRAG
 
 var frag_count: int = 3
 var max_frags: int = 4
@@ -26,20 +35,27 @@ var smoke_count: int = 2
 var max_smokes: int = 3
 
 var viewmodel_pivot: Node3D = null
+var fp_animator: FPViewmodelAnimatorClass = null
 var muzzle_point: Node3D = null
+var eject_point: Node3D = null
+var rear_vent_point: Node3D = null
 var muzzle_light: OmniLight3D = null
 
 var _fp_arms_node: Node3D = null
 var _muzzle_flash_mesh: MeshInstance3D = null
 var _weapon_models: Dictionary = {} # weapon_id -> Node3D
 var _ammo_store: Dictionary = {} # weapon_id -> {mag, reserve, mag_size, reserve_max}
+var _weapon_fire_modes: Dictionary = {} # weapon_id -> int (GameConstants.FireMode)
+var _shot_counters: Dictionary = {} # weapon_id -> int
 var _fallback_stats: Dictionary = {}
 
 var _fire_held: bool = false
-var _semi_auto_consumed: bool = false
+var _semi_trigger_locked: bool = false
 var _ads_requested: bool = false
+var _hold_ads_active: bool = false
 var _last_emitted_ads: bool = false
 var _actions_blocked: bool = false
+var _signals_connected: bool = false
 
 var _fire_cooldown: float = 0.0
 var _reload_timer: float = 0.0
@@ -48,22 +64,30 @@ var _throw_cooldown: float = 0.0
 var _muzzle_flash_timer: float = 0.0
 var _muzzle_flash_base_scale: float = 1.0
 var _mortar_ready_ratio: float = 1.0
+var _sprint_recovery_timer: float = 0.0
 
-# Procedural kinesthetic animation state
-var _sway_time: float = 0.0
-var _bob_time: float = 0.0
+var _pending_grenade_type: int = -1
+var _pending_grenade_timer: float = 0.0
+var _pending_casing_sfx: Array[Dictionary] = []
+
+# Movement, stance, lean & bandage telemetry
 var _move_speed_ratio: float = 0.0
 var _is_sprinting: bool = false
 var _is_sliding: bool = false
 var _is_grounded: bool = true
 var _player_velocity: Vector3 = Vector3.ZERO
 var _look_sway_offset: Vector2 = Vector2.ZERO
-var _recoil_kick_z: float = 0.0
-var _recoil_kick_pitch: float = 0.0
-var _recoil_kick_roll: float = 0.0
 var _equip_dip: float = 0.0
 
+var _player_stance: int = GameConstants.Stance.STANDING
+var _player_lean_ratio: float = 0.0
+var _player_bandaging: bool = false
+var _player_bandage_progress: float = 0.0
+var _mortar_active: bool = false
+
 var _ballistics: ProjectileBallistics = null
+var _vfx_manager: Node = null
+var _mortar_designator: Node = null
 var _player_exclude_rid: RID = RID()
 
 var _cached_eb: Node = null
@@ -73,7 +97,9 @@ var _cached_state: Node = null
 
 
 func _eb() -> Node:
-	if _cached_eb == null:
+	if not is_instance_valid(_cached_eb):
+		if not is_inside_tree():
+			return null
 		var tree: SceneTree = get_tree()
 		if tree != null and tree.root != null:
 			_cached_eb = tree.root.get_node_or_null("EventBus")
@@ -81,7 +107,9 @@ func _eb() -> Node:
 
 
 func _audio() -> Node:
-	if _cached_audio == null:
+	if not is_instance_valid(_cached_audio):
+		if not is_inside_tree():
+			return null
 		var tree: SceneTree = get_tree()
 		if tree != null and tree.root != null:
 			_cached_audio = tree.root.get_node_or_null("AudioManager")
@@ -89,7 +117,9 @@ func _audio() -> Node:
 
 
 func _catalog() -> Node:
-	if _cached_catalog == null:
+	if not is_instance_valid(_cached_catalog):
+		if not is_inside_tree():
+			return null
 		var tree: SceneTree = get_tree()
 		if tree != null and tree.root != null:
 			_cached_catalog = tree.root.get_node_or_null("DataCatalog")
@@ -97,7 +127,9 @@ func _catalog() -> Node:
 
 
 func _state() -> Node:
-	if _cached_state == null:
+	if not is_instance_valid(_cached_state):
+		if not is_inside_tree():
+			return null
 		var tree: SceneTree = get_tree()
 		if tree != null and tree.root != null:
 			_cached_state = tree.root.get_node_or_null("CampaignState")
@@ -107,6 +139,8 @@ func _state() -> Node:
 func _ready() -> void:
 	_build_fallback_stats()
 	_build_viewmodel_rig()
+	_connect_signals()
+
 	var cs: Node = _state()
 	var prim: String = GameConstants.WEAPON_AKM
 	var sec: String = GameConstants.WEAPON_B41
@@ -120,6 +154,73 @@ func _ready() -> void:
 	configure_loadout(prim, sec)
 
 
+func _exit_tree() -> void:
+	_disconnect_signals()
+	_pending_casing_sfx.clear()
+	_weapon_models.clear()
+	_ammo_store.clear()
+	_weapon_fire_modes.clear()
+	_shot_counters.clear()
+	_ballistics = null
+	_vfx_manager = null
+	_mortar_designator = null
+	_cached_eb = null
+	_cached_audio = null
+	_cached_catalog = null
+	_cached_state = null
+
+
+func _connect_signals() -> void:
+	if _signals_connected:
+		return
+	var eb: Node = _eb()
+	if eb == null:
+		return
+	var pairs: Array = [
+		["touch_fire_mode_pressed", _on_touch_fire_mode_pressed],
+		["touch_grenade_throw_pressed", _on_touch_grenade_throw_pressed],
+		["touch_grenade_cycle_pressed", _on_touch_grenade_cycle_pressed],
+		["touch_ads_state", _on_touch_ads_state],
+		["touch_ads_toggled", _on_touch_ads_toggled],
+		["player_stance_changed", _on_player_stance_changed],
+		["player_lean_changed", _on_player_lean_changed],
+		["player_bandage_changed", _on_player_bandage_changed],
+		["mortar_designator_toggled", _on_mortar_designator_toggled],
+	]
+	for pair_item in pairs:
+		var pair: Array = pair_item as Array
+		var sig_name: String = str(pair[0])
+		var cb: Callable = pair[1] as Callable
+		if eb.has_signal(sig_name) and not eb.is_connected(sig_name, cb):
+			eb.connect(sig_name, cb)
+	_signals_connected = true
+
+
+func _disconnect_signals() -> void:
+	if not _signals_connected:
+		return
+	var eb: Node = _eb()
+	if eb != null and is_instance_valid(eb):
+		var pairs: Array = [
+			["touch_fire_mode_pressed", _on_touch_fire_mode_pressed],
+			["touch_grenade_throw_pressed", _on_touch_grenade_throw_pressed],
+			["touch_grenade_cycle_pressed", _on_touch_grenade_cycle_pressed],
+			["touch_ads_state", _on_touch_ads_state],
+			["touch_ads_toggled", _on_touch_ads_toggled],
+			["player_stance_changed", _on_player_stance_changed],
+			["player_lean_changed", _on_player_lean_changed],
+			["player_bandage_changed", _on_player_bandage_changed],
+			["mortar_designator_toggled", _on_mortar_designator_toggled],
+		]
+		for pair_item in pairs:
+			var pair: Array = pair_item as Array
+			var sig_name: String = str(pair[0])
+			var cb: Callable = pair[1] as Callable
+			if eb.has_signal(sig_name) and eb.is_connected(sig_name, cb):
+				eb.disconnect(sig_name, cb)
+	_signals_connected = false
+
+
 func _build_viewmodel_rig() -> void:
 	if viewmodel_pivot != null:
 		return
@@ -128,18 +229,23 @@ func _build_viewmodel_rig() -> void:
 	viewmodel_pivot.name = "ViewmodelPivot"
 	add_child(viewmodel_pivot)
 
-	if ResourceLoader.exists(FP_ARMS_PATH):
-		var arms_ps: PackedScene = load(FP_ARMS_PATH) as PackedScene
-		if arms_ps != null:
-			_fp_arms_node = arms_ps.instantiate() as Node3D
-			if _fp_arms_node != null:
-				_fp_arms_node.name = "FPArms"
-				viewmodel_pivot.add_child(_fp_arms_node)
-				_disable_shadows_recursive(_fp_arms_node)
+	fp_animator = FPViewmodelAnimatorClass.new()
+	fp_animator.name = "FPViewmodelAnimator"
+	viewmodel_pivot.add_child(fp_animator)
+	fp_animator.setup_arms()
+	_fp_arms_node = fp_animator.get_arms_root()
 
 	muzzle_point = Node3D.new()
 	muzzle_point.name = "MuzzlePoint"
 	viewmodel_pivot.add_child(muzzle_point)
+
+	eject_point = Node3D.new()
+	eject_point.name = "EjectPoint"
+	viewmodel_pivot.add_child(eject_point)
+
+	rear_vent_point = Node3D.new()
+	rear_vent_point.name = "RearVentPoint"
+	viewmodel_pivot.add_child(rear_vent_point)
 
 	muzzle_light = OmniLight3D.new()
 	muzzle_light.name = "MuzzleLight"
@@ -194,13 +300,12 @@ func _build_muzzle_flash_starburst_mesh() -> ArrayMesh:
 		var p_wing_b: Vector3 = Vector3(-axis_x, -axis_y, z_mid)
 		var p_tip: Vector3 = Vector3(0.0, 0.0, z_tip)
 
-		# 4 triangles per fin radiating from hot center spine to soft wings & needle tip
 		_push_flash_tri(st, p_root, col_core, p_wing_a, col_mid, p_center, col_core)
 		_push_flash_tri(st, p_root, col_core, p_center, col_core, p_wing_b, col_mid)
 		_push_flash_tri(st, p_center, col_core, p_wing_a, col_mid, p_tip, col_tip)
 		_push_flash_tri(st, p_center, col_core, p_tip, col_tip, p_wing_b, col_mid)
 
-	# 6-point radial cross-starburst disc right at muzzle exit (cinematic in ADS & hip-fire)
+	# 6-point radial cross-starburst disc right at muzzle exit
 	var spike_count: int = 6
 	var p_disc_center: Vector3 = Vector3(0.0, 0.0, -0.018)
 	var inner_r: float = 0.016
@@ -237,6 +342,10 @@ func _push_flash_tri(
 	st.add_vertex(v2)
 
 
+# ==============================================================================
+# PUBLIC LOADOUT, EQUIP, FIRE MODE & GADGET API
+# ==============================================================================
+
 func configure_loadout(primary_id: String, secondary_id: String) -> void:
 	_build_fallback_stats()
 	_build_viewmodel_rig()
@@ -246,6 +355,8 @@ func configure_loadout(primary_id: String, secondary_id: String) -> void:
 	weapon_slots = [p_id, s_id, GameConstants.WEAPON_K54]
 
 	_ammo_store.clear()
+	_weapon_fire_modes.clear()
+	_shot_counters.clear()
 	for w_id in weapon_slots:
 		var st: Dictionary = _get_weapon_stats(w_id)
 		var mag_sz: int = maxi(int(st.get("mag_size", 30)), 1)
@@ -256,18 +367,25 @@ func configure_loadout(primary_id: String, secondary_id: String) -> void:
 			"mag_size": mag_sz,
 			"reserve_max": res_max,
 		}
+		var def_mode_str: String = str(st.get("default_fire_mode", "auto" if bool(st.get("automatic", true)) else "semi")).to_lower()
+		_weapon_fire_modes[w_id] = GameConstants.FireMode.SEMI if def_mode_str == "semi" else GameConstants.FireMode.AUTO
+		_shot_counters[w_id] = 0
 		_ensure_weapon_model(w_id, st)
 
 	is_reloading = false
 	_reload_timer = 0.0
 	_fire_cooldown = 0.0
+	_pending_grenade_type = -1
+	_pending_grenade_timer = 0.0
 	frag_count = 3
 	smoke_count = 2
+	selected_grenade_type = GameConstants.GrenadeType.FRAG
 	current_slot = -1
 	equip_slot(0)
 	var eb: Node = _eb()
 	if eb != null:
 		eb.emit_signal("gadget_counts_changed", frag_count, smoke_count, _mortar_ready_ratio)
+		eb.emit_signal("weapon_grenade_selected", selected_grenade_type)
 
 
 func equip_slot(slot_idx: int) -> void:
@@ -281,7 +399,7 @@ func equip_slot(slot_idx: int) -> void:
 	is_reloading = false
 	_reload_timer = 0.0
 	_fire_cooldown = 0.0
-	_semi_auto_consumed = false
+	_semi_trigger_locked = false
 	_equip_dip = 1.0
 
 	current_slot = clamped_idx
@@ -289,18 +407,36 @@ func equip_slot(slot_idx: int) -> void:
 	var st: Dictionary = _get_weapon_stats(w_id)
 	_ensure_weapon_model(w_id, st)
 
+	var active_model: Node3D = null
 	for key in _weapon_models.keys():
 		var model_n: Node3D = _weapon_models[key] as Node3D
 		if is_instance_valid(model_n):
-			model_n.visible = (str(key) == w_id)
+			var is_cur: bool = (str(key) == w_id)
+			model_n.visible = is_cur
+			if is_cur:
+				active_model = model_n
 
-	if is_instance_valid(_fp_arms_node):
-		_fp_arms_node.position = _arr_to_vec3(st.get("arms_offset", [0.0, 0.0, 0.0]), Vector3.ZERO)
-
-	if is_instance_valid(muzzle_point):
-		muzzle_point.position = _arr_to_vec3(st.get("muzzle_offset", [0.0, 0.024, -0.58]), Vector3(0.0, 0.024, -0.58))
+	if _weapon_fire_modes.has(w_id):
+		current_fire_mode = int(_weapon_fire_modes[w_id])
+	else:
+		var def_fm: String = str(st.get("default_fire_mode", "auto" if bool(st.get("automatic", true)) else "semi")).to_lower()
+		current_fire_mode = GameConstants.FireMode.SEMI if def_fm == "semi" else GameConstants.FireMode.AUTO
+		_weapon_fire_modes[w_id] = current_fire_mode
 
 	var ammo: Dictionary = _get_current_ammo_entry()
+	var mag_cur: int = int(ammo.get("mag", 0))
+
+	if is_instance_valid(fp_animator):
+		fp_animator.set_arms_offset(_arr_to_vec3(st.get("arms_offset", [0.0, 0.0, 0.0]), Vector3.ZERO))
+		fp_animator.bind_weapon(w_id, active_model, mag_cur <= 0, current_fire_mode)
+
+	if is_instance_valid(muzzle_point):
+		muzzle_point.position = _arr_to_vec3(st.get("muzzle_offset", [0.0, 0.0064, -0.5454]), Vector3(0.0, 0.0064, -0.5454))
+	if is_instance_valid(eject_point):
+		eject_point.position = _arr_to_vec3(st.get("eject_offset", [0.028, 0.018, -0.06]), Vector3(0.028, 0.018, -0.06))
+	if is_instance_valid(rear_vent_point):
+		rear_vent_point.position = _arr_to_vec3(st.get("rear_vent_offset", [0.0, 0.0, 0.48]), Vector3(0.0, 0.0, 0.48))
+
 	var disp: String = str(st.get("display_name", w_id.to_upper()))
 	var eb: Node = _eb()
 	if eb != null:
@@ -308,25 +444,129 @@ func equip_slot(slot_idx: int) -> void:
 			"weapon_changed",
 			w_id,
 			disp,
-			int(ammo.get("mag", 0)),
+			mag_cur,
 			int(ammo.get("mag_size", 1)),
 			int(ammo.get("reserve", 0))
 		)
+		eb.emit_signal("weapon_fire_mode_changed", w_id, current_fire_mode)
 	if _last_emitted_ads:
 		_last_emitted_ads = false
 		if eb != null:
 			eb.emit_signal("weapon_ads_changed", false, w_id)
 
 
+func toggle_fire_mode() -> void:
+	if _actions_blocked or _is_player_bandaging_live() or _is_mortar_active_live():
+		return
+	var w_id: String = get_current_weapon_id()
+	var st: Dictionary = _get_weapon_stats(w_id)
+	if not bool(st.get("supports_fire_mode", false)):
+		return
+
+	if current_fire_mode == GameConstants.FireMode.AUTO:
+		current_fire_mode = GameConstants.FireMode.SEMI
+	else:
+		current_fire_mode = GameConstants.FireMode.AUTO
+	_weapon_fire_modes[w_id] = current_fire_mode
+	_semi_trigger_locked = false
+
+	var au: Node = _audio()
+	if au != null and au.has_method("play_fire_selector"):
+		au.call("play_fire_selector")
+	if is_instance_valid(fp_animator):
+		fp_animator.play_fire_mode_switch(current_fire_mode)
+	var eb: Node = _eb()
+	if eb != null:
+		eb.emit_signal("weapon_fire_mode_changed", w_id, current_fire_mode)
+
+
+func get_fire_mode() -> int:
+	return current_fire_mode
+
+
+func cycle_grenade_type() -> void:
+	if _actions_blocked:
+		return
+	if selected_grenade_type == GameConstants.GrenadeType.FRAG:
+		selected_grenade_type = GameConstants.GrenadeType.SMOKE
+	else:
+		selected_grenade_type = GameConstants.GrenadeType.FRAG
+	var au: Node = _audio()
+	if au != null and au.has_method("play_ui_click"):
+		au.call("play_ui_click")
+	var eb: Node = _eb()
+	if eb != null:
+		eb.emit_signal("weapon_grenade_selected", selected_grenade_type)
+
+
+func get_selected_grenade_type() -> int:
+	return selected_grenade_type
+
+
+func throw_selected_grenade() -> bool:
+	if _actions_blocked or _is_player_bandaging_live() or _is_mortar_active_live():
+		return false
+	if _throw_cooldown > 0.0 or _pending_grenade_type != -1:
+		return false
+
+	var throw_type: int = selected_grenade_type
+	if throw_type == GameConstants.GrenadeType.FRAG and frag_count <= 0:
+		if smoke_count > 0:
+			throw_type = GameConstants.GrenadeType.SMOKE
+		else:
+			return false
+	elif throw_type == GameConstants.GrenadeType.SMOKE and smoke_count <= 0:
+		if frag_count > 0:
+			throw_type = GameConstants.GrenadeType.FRAG
+		else:
+			return false
+
+	# Cancel active reload safely if player commits to throwing a grenade
+	if is_reloading:
+		is_reloading = false
+		_reload_timer = 0.0
+
+	if throw_type == GameConstants.GrenadeType.FRAG:
+		frag_count = maxi(frag_count - 1, 0)
+	else:
+		smoke_count = maxi(smoke_count - 1, 0)
+
+	_throw_cooldown = GRENADE_THROW_COOLDOWN
+	_pending_grenade_type = throw_type
+	_pending_grenade_timer = GRENADE_RELEASE_WINDUP
+
+	var au: Node = _audio()
+	if au != null and au.has_method("play_grenade_pin"):
+		au.call("play_grenade_pin")
+	if is_instance_valid(fp_animator):
+		fp_animator.play_grenade_throw(throw_type)
+
+	# Auto-switch selected type if the thrown type hit 0 and the other type still has inventory
+	var next_sel: int = throw_type
+	if throw_type == GameConstants.GrenadeType.FRAG and frag_count == 0 and smoke_count > 0:
+		next_sel = GameConstants.GrenadeType.SMOKE
+	elif throw_type == GameConstants.GrenadeType.SMOKE and smoke_count == 0 and frag_count > 0:
+		next_sel = GameConstants.GrenadeType.FRAG
+
+	var eb: Node = _eb()
+	if next_sel != selected_grenade_type:
+		selected_grenade_type = next_sel
+		if eb != null:
+			eb.emit_signal("weapon_grenade_selected", selected_grenade_type)
+	if eb != null:
+		eb.emit_signal("gadget_counts_changed", frag_count, smoke_count, _mortar_ready_ratio)
+	return true
+
+
 func set_firing(active: bool) -> void:
 	_fire_held = active
 	if not active:
-		_semi_auto_consumed = false
+		_semi_trigger_locked = false
 
 
 func set_ads(active: bool) -> void:
 	_ads_requested = active
-	var effective: bool = active and not is_reloading and not _actions_blocked and not _is_sprinting and not _is_sliding
+	var effective: bool = _compute_effective_ads_request()
 	if effective != _last_emitted_ads:
 		_last_emitted_ads = effective
 		var eb: Node = _eb()
@@ -339,6 +579,7 @@ func set_actions_blocked(blocked: bool) -> void:
 	if blocked:
 		_fire_held = false
 		_ads_requested = false
+		_hold_ads_active = false
 		if _last_emitted_ads:
 			_last_emitted_ads = false
 			var eb: Node = _eb()
@@ -383,7 +624,7 @@ func set_mortar_ready_ratio(ratio: float) -> void:
 
 
 func start_reload() -> void:
-	if is_reloading or _actions_blocked:
+	if is_reloading or _actions_blocked or _is_player_bandaging_live() or _is_mortar_active_live() or _pending_grenade_type != -1:
 		return
 	var w_id: String = get_current_weapon_id()
 	var ammo: Dictionary = _get_current_ammo_entry()
@@ -411,7 +652,7 @@ func start_reload() -> void:
 
 
 func throw_frag() -> bool:
-	if _actions_blocked or frag_count <= 0 or _throw_cooldown > 0.0:
+	if _actions_blocked or _is_player_bandaging_live() or _is_mortar_active_live() or frag_count <= 0 or _throw_cooldown > 0.0:
 		return false
 	var ballistics: ProjectileBallistics = _resolve_ballistics()
 	if ballistics == null:
@@ -419,15 +660,15 @@ func throw_frag() -> bool:
 
 	frag_count = maxi(frag_count - 1, 0)
 	_throw_cooldown = GRENADE_THROW_COOLDOWN
-	var cam: Camera3D = _get_parent_camera()
-	var origin: Vector3 = global_position
-	var fwd: Vector3 = -global_transform.basis.z.normalized()
-	if cam != null:
-		fwd = -cam.global_transform.basis.z.normalized()
-		origin = cam.global_position + fwd * 0.55 + Vector3(0.0, -0.1, 0.0)
 
-	var throw_vel: Vector3 = fwd * 16.5 + Vector3.UP * 3.8 + _player_velocity * 0.35
-	ballistics.spawn_frag_grenade(origin, throw_vel, 3.0, GameConstants.FACTION_VN, "QUAN-31")
+	var au: Node = _audio()
+	if au != null and au.has_method("play_grenade_pin"):
+		au.call("play_grenade_pin")
+	if is_instance_valid(fp_animator):
+		fp_animator.play_grenade_throw(GameConstants.GrenadeType.FRAG)
+
+	_spawn_thrown_grenade_projectile(ballistics, GameConstants.GrenadeType.FRAG)
+
 	var eb: Node = _eb()
 	if eb != null:
 		eb.emit_signal("gadget_counts_changed", frag_count, smoke_count, _mortar_ready_ratio)
@@ -435,7 +676,7 @@ func throw_frag() -> bool:
 
 
 func throw_smoke() -> bool:
-	if _actions_blocked or smoke_count <= 0 or _throw_cooldown > 0.0:
+	if _actions_blocked or _is_player_bandaging_live() or _is_mortar_active_live() or smoke_count <= 0 or _throw_cooldown > 0.0:
 		return false
 	var ballistics: ProjectileBallistics = _resolve_ballistics()
 	if ballistics == null:
@@ -443,15 +684,15 @@ func throw_smoke() -> bool:
 
 	smoke_count = maxi(smoke_count - 1, 0)
 	_throw_cooldown = GRENADE_THROW_COOLDOWN
-	var cam: Camera3D = _get_parent_camera()
-	var origin: Vector3 = global_position
-	var fwd: Vector3 = -global_transform.basis.z.normalized()
-	if cam != null:
-		fwd = -cam.global_transform.basis.z.normalized()
-		origin = cam.global_position + fwd * 0.55 + Vector3(0.0, -0.1, 0.0)
 
-	var throw_vel: Vector3 = fwd * 14.5 + Vector3.UP * 3.2 + _player_velocity * 0.30
-	ballistics.spawn_smoke_grenade(origin, throw_vel, 1.8, 6.5, 16.0)
+	var au: Node = _audio()
+	if au != null and au.has_method("play_grenade_pin"):
+		au.call("play_grenade_pin")
+	if is_instance_valid(fp_animator):
+		fp_animator.play_grenade_throw(GameConstants.GrenadeType.SMOKE)
+
+	_spawn_thrown_grenade_projectile(ballistics, GameConstants.GrenadeType.SMOKE)
+
 	var eb: Node = _eb()
 	if eb != null:
 		eb.emit_signal("gadget_counts_changed", frag_count, smoke_count, _mortar_ready_ratio)
@@ -506,16 +747,23 @@ func get_ammo_state() -> Dictionary:
 		"slot": current_slot,
 		"frags": frag_count,
 		"smokes": smoke_count,
+		"fire_mode": current_fire_mode,
+		"selected_grenade": selected_grenade_type,
+		"bipod_deployed": bipod_deployed,
 	}
 
 
 func get_ads_fov() -> float:
 	var st: Dictionary = _get_weapon_stats(get_current_weapon_id())
-	return float(st.get("ads_fov", 50.0))
+	return float(st.get("ads_fov", 54.0))
 
 
 func get_ads_weight() -> float:
 	return ads_weight
+
+
+func get_viewmodel_animator() -> FPViewmodelAnimatorClass:
+	return fp_animator
 
 
 func get_muzzle_world_pos() -> Vector3:
@@ -524,18 +772,88 @@ func get_muzzle_world_pos() -> Vector3:
 	return global_position + (-global_transform.basis.z * 0.5)
 
 
+func get_eject_world_pos() -> Vector3:
+	if is_instance_valid(eject_point):
+		return eject_point.global_position
+	return get_muzzle_world_pos()
+
+
+func get_rear_vent_world_pos() -> Vector3:
+	if is_instance_valid(rear_vent_point):
+		return rear_vent_point.global_position
+	return global_position + (global_transform.basis.z * 0.48)
+
+
+func is_sprint_fire_locked() -> bool:
+	return _is_player_sprinting_live() or _sprint_recovery_timer > 0.0
+
+
+# ==============================================================================
+# FRAME UPDATE LOOPS
+# ==============================================================================
+
 func _physics_process(delta: float) -> void:
 	if _fire_cooldown > 0.0:
 		_fire_cooldown = maxf(_fire_cooldown - delta, 0.0)
 	if _throw_cooldown > 0.0:
 		_throw_cooldown = maxf(_throw_cooldown - delta, 0.0)
 
+	# Sprint-to-fire lockout tracking (0.24s authentic recovery from combat low-ready)
+	var sprinting_now: bool = _is_player_sprinting_live()
+	if sprinting_now:
+		_sprint_recovery_timer = SPRINT_TO_FIRE_LOCKOUT
+	elif _sprint_recovery_timer > 0.0:
+		_sprint_recovery_timer = maxf(_sprint_recovery_timer - delta, 0.0)
+
+	# Keyboard fire-mode toggle (V)
+	if not _actions_blocked and not _is_player_using_sim_input():
+		if InputMap.has_action("fire_mode") and Input.is_action_just_pressed("fire_mode"):
+			toggle_fire_mode()
+
+	# Pending animated grenade windup release (0.26s after pin pull)
+	if _pending_grenade_type != -1:
+		_pending_grenade_timer -= delta
+		if _pending_grenade_timer <= 0.0:
+			var g_type: int = _pending_grenade_type
+			_pending_grenade_type = -1
+			_pending_grenade_timer = 0.0
+			var ballistics: ProjectileBallistics = _resolve_ballistics()
+			if ballistics != null:
+				_spawn_thrown_grenade_projectile(ballistics, g_type)
+
+	# Delayed metallic shell casing bounce clink audio
+	if not _pending_casing_sfx.is_empty():
+		var au: Node = _audio()
+		var idx: int = _pending_casing_sfx.size() - 1
+		while idx >= 0:
+			var item: Dictionary = _pending_casing_sfx[idx]
+			var t_rem: float = float(item.get("timer", 0.0)) - delta
+			item["timer"] = t_rem
+			if t_rem <= 0.0:
+				if au != null and au.has_method("play_shell_casing"):
+					au.call("play_shell_casing", item.get("pos", global_position) as Vector3)
+				_pending_casing_sfx.remove_at(idx)
+			idx -= 1
+
+	# Update RPD bipod deployed state
+	var w_id: String = get_current_weapon_id()
+	var st: Dictionary = _get_weapon_stats(w_id)
+	var cur_stance: int = _get_player_stance_live()
+	var is_prone: bool = (cur_stance == GameConstants.Stance.PRONE)
+	bipod_deployed = (
+		bool(st.get("has_bipod", false))
+		and (is_prone or is_cover_mounted)
+		and not is_reloading
+		and not sprinting_now
+		and not _is_sliding
+	)
+
 	if is_reloading:
 		_reload_timer -= delta
 		if _reload_timer <= 0.0:
 			_complete_reload()
 
-	if _fire_held and not _actions_blocked and not is_reloading:
+	if _fire_held and _can_fire_now(sprinting_now):
 		_try_fire()
 
 
@@ -544,11 +862,40 @@ func _process(delta: float) -> void:
 	_update_viewmodel_kinesthetics(delta)
 
 
+func _can_fire_now(sprinting_now: bool) -> bool:
+	if _actions_blocked or is_reloading or _pending_grenade_type != -1:
+		return false
+	if sprinting_now or _sprint_recovery_timer > 0.0:
+		return false
+	if _is_player_bandaging_live() or _is_mortar_active_live():
+		return false
+	return true
+
+
+func _compute_effective_ads_request() -> bool:
+	var want_raw: bool = _ads_requested or _hold_ads_active
+	if not want_raw:
+		return false
+	if is_reloading or _actions_blocked or _is_player_sprinting_live() or _is_sliding:
+		return false
+	if _is_player_bandaging_live() or _is_mortar_active_live() or _pending_grenade_type != -1:
+		return false
+	return true
+
+
+# ==============================================================================
+# FIRING, PHYSICAL BALLISTICS, RECOIL & SHELL EJECTION
+# ==============================================================================
+
 func _try_fire() -> void:
 	var w_id: String = get_current_weapon_id()
 	var st: Dictionary = _get_weapon_stats(w_id)
+	var supports_fm: bool = bool(st.get("supports_fire_mode", false))
 	var is_auto: bool = bool(st.get("automatic", true))
-	if not is_auto and _semi_auto_consumed:
+	if supports_fm:
+		is_auto = (current_fire_mode == GameConstants.FireMode.AUTO)
+
+	if not is_auto and _semi_trigger_locked:
 		return
 
 	var entry: Dictionary = _get_current_ammo_entry()
@@ -559,7 +906,7 @@ func _try_fire() -> void:
 	if mag <= 0:
 		if reserve > 0:
 			start_reload()
-		_semi_auto_consumed = true
+		_semi_trigger_locked = true
 		return
 
 	if _fire_cooldown > 0.0:
@@ -569,16 +916,21 @@ func _try_fire() -> void:
 	mag = maxi(mag - 1, 0)
 	entry["mag"] = mag
 	_ammo_store[w_id] = entry
-	_semi_auto_consumed = true
+	_semi_trigger_locked = true
 
-	var rpm: float = maxf(float(st.get("rpm", 600.0)), 1.0)
+	var rpm: float = maxf(float(st.get("fire_rate_rpm", st.get("rpm", 600.0))), 1.0)
 	_fire_cooldown = 60.0 / rpm
+
+	var shot_num: int = int(_shot_counters.get(w_id, 0)) + 1
+	_shot_counters[w_id] = shot_num
+	var tracer_n: int = int(st.get("tracer_every_n", 0))
+	var is_tracer: bool = (tracer_n > 0 and (shot_num % tracer_n) == 0)
 
 	var eb: Node = _eb()
 	if eb != null:
 		eb.emit_signal("weapon_ammo_changed", w_id, mag, mag_size, reserve)
 
-	# Compute firing origin & direction with spread
+	# Compute firing origin & direction with stance, bipod & fire-mode spread modifiers
 	var cam: Camera3D = _get_parent_camera()
 	var cam_pos: Vector3 = cam.global_position if cam != null else global_position
 	var cam_basis: Basis = cam.global_transform.basis if cam != null else global_transform.basis
@@ -586,12 +938,25 @@ func _try_fire() -> void:
 	var cam_right: Vector3 = cam_basis.x.normalized()
 	var cam_up: Vector3 = cam_basis.y.normalized()
 
+	var cur_stance: int = _get_player_stance_live()
+	var is_prone: bool = (cur_stance == GameConstants.Stance.PRONE)
+	var is_crouching: bool = (cur_stance == GameConstants.Stance.CROUCHING)
+	var is_semi_precision: bool = supports_fm and (current_fire_mode == GameConstants.FireMode.SEMI)
+
 	var spread_hip: float = float(st.get("spread_hip", 2.5))
-	var spread_ads: float = float(st.get("spread_ads", 0.35))
+	var spread_ads: float = float(st.get("spread_ads", 0.32))
 	var spread_deg: float = lerpf(spread_hip, spread_ads, ads_weight)
 	spread_deg += _move_speed_ratio * (1.15 if ads_weight < 0.5 else 0.22)
-	if is_cover_mounted:
+	if bipod_deployed:
+		spread_deg *= 0.32
+	elif is_prone:
 		spread_deg *= 0.45
+	elif is_cover_mounted:
+		spread_deg *= 0.45
+	elif is_crouching:
+		spread_deg *= 0.80
+	if is_semi_precision:
+		spread_deg *= 0.75 # -25% spread in SEMI fire mode
 
 	var spread_rad: float = deg_to_rad(spread_deg)
 	var angle: float = randf() * TAU
@@ -633,42 +998,176 @@ func _try_fire() -> void:
 	if au != null:
 		au.call("play_weapon_shot", w_id, muzzle_pos, true)
 
-	# Apply kinesthetic recoil kick (mount cuts recoil by 55%)
-	var recoil_scale: float = 0.45 if is_cover_mounted else 1.0
+	# Compute stance, bipod, mount & fire-mode recoil modifiers
+	var recoil_scale: float = 1.0
+	if bipod_deployed:
+		recoil_scale = float(st.get("bipod_recoil_mult", 0.25)) # -75% RPD bipod recoil
+	elif is_prone:
+		recoil_scale = 0.35 # -65% prone recoil
+	elif is_cover_mounted:
+		recoil_scale = 0.45 # -55% cover-mount recoil
+	elif is_crouching:
+		recoil_scale = 0.82
 	if ads_weight > 0.5:
 		recoil_scale *= 0.80
-	var kick_z: float = float(st.get("recoil_kick_z", 0.045)) * recoil_scale
-	var pitch_deg: float = float(st.get("recoil_pitch", 1.2)) * recoil_scale
-	var yaw_range: float = float(st.get("recoil_yaw", 0.5)) * recoil_scale
-	var yaw_deg: float = randf_range(-yaw_range, yaw_range)
+	if is_semi_precision:
+		recoil_scale *= 0.80 # -20% recoil in SEMI mode
 
-	_recoil_kick_z = clampf(_recoil_kick_z + kick_z, 0.0, 0.14)
-	_recoil_kick_pitch = clampf(_recoil_kick_pitch + deg_to_rad(pitch_deg * 1.4), 0.0, deg_to_rad(14.0))
-	_recoil_kick_roll = clampf(_recoil_kick_roll + randf_range(-0.04, 0.04) * recoil_scale, -0.09, 0.09)
+	var kick_z: float = float(st.get("kick_z", st.get("recoil_kick_z", 0.042))) * recoil_scale
+	var pitch_deg: float = float(st.get("recoil_pitch", 2.0)) * recoil_scale
+	var yaw_range: float = float(st.get("recoil_yaw", 0.6)) * recoil_scale
+	var right_bias: float = float(st.get("recoil_right_bias", 0.0)) * recoil_scale
+	# Negative yaw rotates clockwise (right) in Godot right-handed Y-up space
+	var yaw_deg: float = randf_range(-yaw_range, yaw_range) - right_bias
+	var roll_kick_deg: float = float(st.get("camera_roll_kick", 0.85)) * recoil_scale * (1.0 if randf() > 0.35 else -1.0)
+
+	if is_instance_valid(fp_animator):
+		fp_animator.notify_shot_fired(w_id, mag, kick_z, pitch_deg, roll_kick_deg)
 	recoil_kick_applied.emit(pitch_deg, yaw_deg)
 
-	# Execute projectile OR hitscan ballistics
+	# Execute Explosive Launcher OR Physical Bullet Ballistics + VFX
+	var vfx: Node = _resolve_vfx_manager()
 	if bool(st.get("is_projectile", false)):
-		_fire_projectile(w_id, st, cam_pos, shoot_dir, disp_name)
+		_fire_launcher_projectile(w_id, st, cam_pos, shoot_dir, disp_name, vfx)
 	else:
-		_fire_hitscan(st, cam_pos, shoot_dir, disp_name)
+		_fire_physical_bullet(w_id, st, cam_pos, muzzle_pos, shoot_dir, disp_name, is_tracer)
+		_emit_firearm_ejection_vfx(w_id, cam_fwd, cam_right, cam_up, muzzle_pos, shoot_dir, vfx)
 
 
-func _fire_projectile(w_id: String, st: Dictionary, cam_pos: Vector3, shoot_dir: Vector3, disp_name: String) -> void:
+func _fire_launcher_projectile(
+	w_id: String,
+	st: Dictionary,
+	cam_pos: Vector3,
+	shoot_dir: Vector3,
+	disp_name: String,
+	vfx: Node
+) -> void:
 	var ballistics: ProjectileBallistics = _resolve_ballistics()
 	if ballistics == null:
 		return
 	var spawn_origin: Vector3 = cam_pos + shoot_dir * 0.60
-	var proj_speed: float = float(st.get("projectile_speed", 50.0))
-	var blast_dmg: float = float(st.get("blast_damage", 200.0))
+	var proj_speed: float = float(st.get("projectile_speed", 58.0))
+	var blast_dmg: float = float(st.get("blast_damage", st.get("damage", 200.0)))
 	var blast_rad: float = float(st.get("blast_radius", 6.0))
 	if w_id == GameConstants.WEAPON_B41:
-		ballistics.spawn_rocket(spawn_origin, shoot_dir, proj_speed, blast_dmg, blast_rad, GameConstants.FACTION_VN, "QUAN-31", disp_name)
+		ballistics.spawn_rocket(
+			spawn_origin,
+			shoot_dir,
+			proj_speed,
+			blast_dmg,
+			blast_rad,
+			GameConstants.FACTION_VN,
+			"QUAN-31",
+			disp_name,
+			_player_exclude_rid
+		)
+		if is_instance_valid(vfx) and vfx.has_method("spawn_backblast"):
+			var vent_pos: Vector3 = get_rear_vent_world_pos()
+			var rear_dir: Vector3 = (-shoot_dir).normalized()
+			vfx.call("spawn_backblast", vent_pos, rear_dir)
 	else:
-		ballistics.spawn_grenade_40mm(spawn_origin, shoot_dir, proj_speed, blast_dmg, blast_rad, GameConstants.FACTION_VN, "QUAN-31")
+		var safe_arm: float = float(st.get("safe_arm_dist", ProjectileBallistics.M79_SAFE_ARM_DIST))
+		var proj_grav: float = float(st.get("gravity", ProjectileBallistics.GRAVITY_40MM))
+		ballistics.spawn_grenade_40mm(
+			spawn_origin,
+			shoot_dir,
+			proj_speed,
+			blast_dmg,
+			blast_rad,
+			GameConstants.FACTION_VN,
+			"QUAN-31",
+			safe_arm,
+			proj_grav,
+			_player_exclude_rid
+		)
 
 
-func _fire_hitscan(st: Dictionary, cam_pos: Vector3, shoot_dir: Vector3, disp_name: String) -> void:
+func _fire_physical_bullet(
+	w_id: String,
+	st: Dictionary,
+	cam_pos: Vector3,
+	muzzle_pos: Vector3,
+	shoot_dir: Vector3,
+	disp_name: String,
+	is_tracer: bool
+) -> void:
+	var base_dmg: float = float(st.get("damage", 40.0))
+	var hs_mult: float = float(st.get("headshot_mult", 2.4))
+	var pen_power: float = float(st.get("penetration_power", 1.0))
+	var proj_speed: float = maxf(float(st.get("projectile_speed", 295.0)), 60.0)
+	var range_max: float = float(st.get("range_max", 260.0))
+
+	var ballistics: ProjectileBallistics = _resolve_ballistics()
+	if ballistics != null:
+		ballistics.spawn_bullet(
+			cam_pos,
+			shoot_dir,
+			proj_speed,
+			base_dmg,
+			hs_mult,
+			_get_player_node(),
+			GameConstants.FACTION_VN,
+			w_id,
+			disp_name,
+			is_tracer,
+			true,
+			muzzle_pos,
+			pen_power,
+			range_max
+		)
+		return
+
+	# Safe fallback if unit test runs WeaponSystem without ProjectileBallistics in tree
+	_fire_hitscan_fallback(st, cam_pos, shoot_dir, disp_name)
+
+
+func _emit_firearm_ejection_vfx(
+	w_id: String,
+	cam_fwd: Vector3,
+	cam_right: Vector3,
+	cam_up: Vector3,
+	muzzle_pos: Vector3,
+	shoot_dir: Vector3,
+	vfx: Node
+) -> void:
+	var eject_pos: Vector3 = get_eject_world_pos()
+	var eject_dir: Vector3
+	if w_id == GameConstants.WEAPON_RPD:
+		eject_dir = (cam_right * 0.62 - cam_up * 0.50 - cam_fwd * 0.14).normalized()
+	else:
+		eject_dir = (cam_right * 0.84 + cam_up * 0.44 + cam_fwd * 0.14).normalized()
+
+	if is_instance_valid(vfx):
+		if vfx.has_method("spawn_shell_casing"):
+			vfx.call("spawn_shell_casing", eject_pos, eject_dir, w_id)
+		if vfx.has_method("spawn_cordite_smoke"):
+			vfx.call("spawn_cordite_smoke", muzzle_pos, shoot_dir)
+
+	# Queue brief floor-bounce metallic clink audio
+	if _pending_casing_sfx.size() < MAX_PENDING_CASING_SFX:
+		_pending_casing_sfx.append({
+			"timer": randf_range(0.24, 0.34),
+			"pos": eject_pos,
+		})
+
+
+func _spawn_thrown_grenade_projectile(ballistics: ProjectileBallistics, grenade_type: int) -> void:
+	var cam: Camera3D = _get_parent_camera()
+	var origin: Vector3 = global_position
+	var fwd: Vector3 = -global_transform.basis.z.normalized()
+	if cam != null:
+		fwd = -cam.global_transform.basis.z.normalized()
+		origin = cam.global_position + fwd * 0.55 + Vector3(0.0, -0.1, 0.0)
+
+	if grenade_type == GameConstants.GrenadeType.SMOKE:
+		var smoke_vel: Vector3 = fwd * 14.5 + Vector3.UP * 3.2 + _player_velocity * 0.30
+		ballistics.spawn_smoke_grenade(origin, smoke_vel, 1.8, 6.5, 16.0)
+	else:
+		var frag_vel: Vector3 = fwd * 16.5 + Vector3.UP * 3.8 + _player_velocity * 0.35
+		ballistics.spawn_frag_grenade(origin, frag_vel, 3.0, GameConstants.FACTION_VN, "QUAN-31")
+
+
+func _fire_hitscan_fallback(st: Dictionary, cam_pos: Vector3, shoot_dir: Vector3, disp_name: String) -> void:
 	var world: World3D = get_world_3d()
 	if world == null or world.direct_space_state == null:
 		return
@@ -718,13 +1217,11 @@ func _fire_hitscan(st: Dictionary, cam_pos: Vector3, shoot_dir: Vector3, disp_na
 		comp = _find_damageable(root_target)
 
 	if comp != null:
-		# Do not friendly-fire allied VN squadmates
 		if comp.faction == GameConstants.FACTION_VN:
 			return
 		var hit_zone: int = _detect_hit_zone(col_node, root_target, hit_pos, hit_normal)
 		var raw_dmg: float = base_dmg
 		if hit_zone == GameConstants.HitZone.HEAD:
-			# Normalize so weapon's headshot_mult determines final headshot damage cleanly
 			raw_dmg = base_dmg * (hs_mult / maxf(comp.head_multiplier, 0.1))
 
 		var res: Dictionary = comp.apply_damage(
@@ -768,6 +1265,9 @@ func _complete_reload() -> void:
 	entry["reserve"] = reserve
 	_ammo_store[w_id] = entry
 
+	if is_instance_valid(fp_animator):
+		fp_animator.set_ammo_empty_state(w_id, mag <= 0)
+
 	var eb: Node = _eb()
 	if eb != null:
 		eb.emit_signal("weapon_ammo_changed", w_id, mag, mag_size, reserve)
@@ -797,7 +1297,7 @@ func _update_viewmodel_kinesthetics(delta: float) -> void:
 	var w_id: String = get_current_weapon_id()
 	var st: Dictionary = _get_weapon_stats(w_id)
 
-	var want_ads: bool = _ads_requested and not is_reloading and not _actions_blocked and not _is_sprinting and not _is_sliding
+	var want_ads: bool = _compute_effective_ads_request()
 	var target_ads: float = 1.0 if want_ads else 0.0
 	ads_weight = move_toward(ads_weight, target_ads, delta * ADS_BLEND_SPEED)
 	if want_ads != _last_emitted_ads and (ads_weight > 0.5 or ads_weight < 0.05):
@@ -806,64 +1306,115 @@ func _update_viewmodel_kinesthetics(delta: float) -> void:
 		if eb != null:
 			eb.emit_signal("weapon_ads_changed", want_ads, w_id)
 
-	# Decay springs
-	_recoil_kick_z = lerpf(_recoil_kick_z, 0.0, minf(delta * 16.0, 1.0))
-	_recoil_kick_pitch = lerpf(_recoil_kick_pitch, 0.0, minf(delta * 14.0, 1.0))
-	_recoil_kick_roll = lerpf(_recoil_kick_roll, 0.0, minf(delta * 14.0, 1.0))
 	_look_sway_offset = _look_sway_offset.lerp(Vector2.ZERO, minf(delta * 10.0, 1.0))
 	_equip_dip = move_toward(_equip_dip, 0.0, delta * 3.8)
 
-	# Breathing & walk/sprint bob
-	_sway_time += delta * 1.4
-	if _is_grounded and _move_speed_ratio > 0.05:
-		var bob_rate: float = 11.5 if _is_sprinting else 7.8
-		_bob_time += delta * bob_rate * clampf(_move_speed_ratio, 0.35, 1.25)
-
-	var damp: float = lerpf(1.0, 0.12, ads_weight)
-	if is_cover_mounted:
-		damp *= 0.45
-	var breath_x: float = sin(_sway_time) * 0.0020 * damp
-	var breath_y: float = cos(_sway_time * 2.0) * 0.0016 * damp
-
-	var bob_amp: float = _move_speed_ratio * (0.015 if _is_sprinting else 0.0085) * damp
-	if not _is_grounded or _is_sliding:
-		bob_amp *= 0.25
-	var bob_x: float = cos(_bob_time) * bob_amp
-	var bob_y: float = absf(sin(_bob_time)) * bob_amp * 1.15
-
-	# Crisp reload dip/cant curve with subtle bolt-rack pulse near completion
-	var reload_curve: float = 0.0
-	var reload_rack_z: float = 0.0
+	var reload_prog: float = 0.0
 	if is_reloading and _reload_duration > 0.01:
-		var prog: float = clampf(1.0 - (_reload_timer / _reload_duration), 0.0, 1.0)
-		reload_curve = pow(sin(prog * PI), 0.85)
-		if prog > 0.78 and prog < 0.94:
-			var rack_t: float = (prog - 0.78) / 0.16
-			reload_rack_z = sin(rack_t * PI) * 0.022
+		reload_prog = clampf(1.0 - (_reload_timer / _reload_duration), 0.0, 1.0)
 
-	var hip_pos: Vector3 = _arr_to_vec3(st.get("hip_pos", [0.19, -0.20, -0.34]), Vector3(0.19, -0.20, -0.34))
-	var ads_pos: Vector3 = _arr_to_vec3(st.get("ads_pos", [0.0, -0.068, -0.26]), Vector3(0.0, -0.068, -0.26))
-	var base_pos: Vector3 = hip_pos.lerp(ads_pos, ads_weight)
+	var ammo: Dictionary = _get_current_ammo_entry()
+	var mag_cur: int = int(ammo.get("mag", 0))
+	var cur_stance: int = _get_player_stance_live()
+	var cur_lean: float = _get_player_lean_live()
+	var bandaging_now: bool = _is_player_bandaging_live()
 
-	var pos_offset: Vector3 = Vector3(
-		breath_x + bob_x + _look_sway_offset.x * damp,
-		breath_y - bob_y + _look_sway_offset.y * damp - reload_curve * 0.12 - _equip_dip * 0.15,
-		_recoil_kick_z + reload_curve * 0.036 + reload_rack_z
-	)
-	if _actions_blocked:
-		pos_offset.y -= 0.22
+	# Smooth camera-aligned ADS interpolation from exact weapons.json hip_pos -> ads_pos
+	var hip_pos: Vector3 = _arr_to_vec3(st.get("hip_pos", [0.145, -0.155, -0.34]), Vector3(0.145, -0.155, -0.34))
+	var ads_pos: Vector3 = _arr_to_vec3(st.get("ads_pos", [0.0, -0.0575, -0.19]), Vector3(0.0, -0.0575, -0.19))
+	var ads_smooth: float = ads_weight * ads_weight * (3.0 - 2.0 * ads_weight)
+	var base_pos: Vector3 = hip_pos.lerp(ads_pos, ads_smooth)
+
+	var pos_offset: Vector3 = Vector3.ZERO
+	var rot_offset: Vector3 = Vector3.ZERO
+	if is_instance_valid(fp_animator):
+		var anim_state: Dictionary = {
+			"weapon_id": w_id,
+			"ads_weight": ads_smooth,
+			"move_speed_ratio": _move_speed_ratio,
+			"is_sprinting": _is_player_sprinting_live(),
+			"is_sliding": _is_sliding,
+			"is_grounded": _is_grounded,
+			"stance": cur_stance,
+			"is_mounted": is_cover_mounted,
+			"lean_ratio": cur_lean,
+			"is_reloading": is_reloading,
+			"reload_progress": reload_prog,
+			"reload_duration": _reload_duration,
+			"is_bandaging": bandaging_now,
+			"bandage_progress": _player_bandage_progress,
+			"mag_ammo": mag_cur,
+			"fire_mode": current_fire_mode,
+			"look_sway": _look_sway_offset,
+			"equip_dip": _equip_dip,
+			"actions_blocked": _actions_blocked or _is_mortar_active_live(),
+		}
+		var anim_res: Dictionary = fp_animator.update_animation(delta, anim_state)
+		pos_offset = anim_res.get("pos_offset", Vector3.ZERO) as Vector3
+		rot_offset = anim_res.get("rot_offset", Vector3.ZERO) as Vector3
+
 	viewmodel_pivot.position = base_pos + pos_offset
+	viewmodel_pivot.rotation = rot_offset
 
-	var sprint_tilt_x: float = deg_to_rad(-10.0) if (_is_sprinting and not _is_sliding) else 0.0
-	var sprint_tilt_y: float = deg_to_rad(18.0) if (_is_sprinting and not _is_sliding) else 0.0
-	var slide_roll: float = deg_to_rad(-12.0) if _is_sliding else 0.0
-	var ads_kick_damp: float = lerpf(1.0, 0.65, ads_weight)
 
-	var rot_x: float = _recoil_kick_pitch * ads_kick_damp + sprint_tilt_x * (1.0 - ads_weight) - reload_curve * deg_to_rad(20.0) - _equip_dip * deg_to_rad(24.0)
-	var rot_y: float = sprint_tilt_y * (1.0 - ads_weight) + _look_sway_offset.x * 1.4 * damp + reload_curve * deg_to_rad(13.0)
-	var rot_z: float = _recoil_kick_roll * ads_kick_damp + slide_roll * (1.0 - ads_weight) + reload_curve * deg_to_rad(26.0)
-	viewmodel_pivot.rotation = Vector3(rot_x, rot_y, rot_z)
+# ==============================================================================
+# EVENTBUS SIGNAL HANDLERS
+# ==============================================================================
 
+func _on_touch_fire_mode_pressed() -> void:
+	toggle_fire_mode()
+
+
+func _on_touch_grenade_throw_pressed() -> void:
+	throw_selected_grenade()
+
+
+func _on_touch_grenade_cycle_pressed() -> void:
+	cycle_grenade_type()
+
+
+func _on_touch_ads_state(is_holding: bool) -> void:
+	_hold_ads_active = is_holding
+	set_ads(is_holding)
+
+
+func _on_touch_ads_toggled() -> void:
+	# Only handle standalone toggle when no PlayerController owns touch_ads_toggled
+	if _get_player_node() == null:
+		set_ads(not _ads_requested)
+
+
+func _on_player_stance_changed(new_stance: int, is_mounted: bool) -> void:
+	_player_stance = new_stance
+	is_cover_mounted = is_mounted
+
+
+func _on_player_lean_changed(lean_ratio: float) -> void:
+	_player_lean_ratio = clampf(lean_ratio, -1.0, 1.0)
+
+
+func _on_player_bandage_changed(active: bool, progress: float, _can_bandage: bool) -> void:
+	_player_bandaging = active
+	_player_bandage_progress = clampf(progress, 0.0, 1.0)
+	if is_instance_valid(fp_animator):
+		fp_animator.set_bandaging(active, _player_bandage_progress)
+	if active and is_reloading:
+		is_reloading = false
+		_reload_timer = 0.0
+
+
+func _on_mortar_designator_toggled(active: bool) -> void:
+	_mortar_active = active
+	if active and _last_emitted_ads:
+		_last_emitted_ads = false
+		var eb: Node = _eb()
+		if eb != null:
+			eb.emit_signal("weapon_ads_changed", false, get_current_weapon_id())
+
+
+# ==============================================================================
+# MODEL LOADING & SCENE RESOLUTION HELPERS
+# ==============================================================================
 
 func _ensure_weapon_model(w_id: String, st: Dictionary) -> void:
 	if _weapon_models.has(w_id) and is_instance_valid(_weapon_models[w_id]):
@@ -898,6 +1449,8 @@ func _disable_shadows_recursive(node: Node) -> void:
 func _resolve_ballistics() -> ProjectileBallistics:
 	if is_instance_valid(_ballistics):
 		return _ballistics
+	if not is_inside_tree():
+		return null
 	var tree: SceneTree = get_tree()
 	if tree == null:
 		return null
@@ -909,11 +1462,133 @@ func _resolve_ballistics() -> ProjectileBallistics:
 	return null
 
 
+func _resolve_vfx_manager() -> Node:
+	if is_instance_valid(_vfx_manager):
+		return _vfx_manager
+	if not is_inside_tree():
+		return null
+	var tree: SceneTree = get_tree()
+	if tree == null:
+		return null
+	for grp in ["vfx_manager", "combat_vfx"]:
+		var gnodes: Array[Node] = tree.get_nodes_in_group(grp)
+		for gn in gnodes:
+			if is_instance_valid(gn):
+				_vfx_manager = gn
+				return _vfx_manager
+	if tree.root != null:
+		var found: Node = tree.root.find_child("CombatVFXManager", true, false)
+		if is_instance_valid(found):
+			_vfx_manager = found
+			return _vfx_manager
+	return null
+
+
+func _resolve_mortar_designator() -> Node:
+	if is_instance_valid(_mortar_designator):
+		return _mortar_designator
+	if not is_inside_tree():
+		return null
+	var tree: SceneTree = get_tree()
+	if tree == null:
+		return null
+	var nodes: Array[Node] = tree.get_nodes_in_group("mortar_designator")
+	for n in nodes:
+		if is_instance_valid(n):
+			_mortar_designator = n
+			return _mortar_designator
+	return null
+
+
 func _get_parent_camera() -> Camera3D:
 	var p: Node = get_parent()
 	if p is Camera3D:
 		return p as Camera3D
 	return null
+
+
+func _get_player_node() -> Node:
+	var cur: Node = get_parent()
+	var depth: int = 0
+	while cur != null and depth < 4:
+		if cur.is_in_group("player"):
+			return cur
+		cur = cur.get_parent()
+		depth += 1
+	return null
+
+
+func _is_player_sprinting_live() -> bool:
+	if _is_sprinting:
+		return true
+	var p: Node = _get_player_node()
+	if p != null:
+		if p.has_method("is_sprinting"):
+			return bool(p.call("is_sprinting"))
+		var sv: Variant = p.get("is_sprinting")
+		if sv is bool:
+			return sv as bool
+	return false
+
+
+func _is_player_bandaging_live() -> bool:
+	if _player_bandaging or _player_stance == GameConstants.Stance.BANDAGING:
+		return true
+	var p: Node = _get_player_node()
+	if p != null:
+		if p.has_method("is_bandaging"):
+			if bool(p.call("is_bandaging")):
+				return true
+		else:
+			var bv: Variant = p.get("is_bandaging")
+			if bv is bool and (bv as bool):
+				return true
+		var stv: Variant = p.get("stance")
+		if stv is int and (stv as int) == GameConstants.Stance.BANDAGING:
+			return true
+	return false
+
+
+func _is_mortar_active_live() -> bool:
+	if _mortar_active:
+		return true
+	var md: Node = _resolve_mortar_designator()
+	if is_instance_valid(md):
+		var av: Variant = md.get("is_active")
+		if av is bool and (av as bool):
+			return true
+	return false
+
+
+func _get_player_stance_live() -> int:
+	var p: Node = _get_player_node()
+	if p != null:
+		if p.has_method("get_stance"):
+			return int(p.call("get_stance"))
+		var stv: Variant = p.get("stance")
+		if stv is int:
+			return stv as int
+	return _player_stance
+
+
+func _get_player_lean_live() -> float:
+	var p: Node = _get_player_node()
+	if p != null:
+		if p.has_method("get_lean_ratio"):
+			return clampf(float(p.call("get_lean_ratio")), -1.0, 1.0)
+		var lrv: Variant = p.get("lean_ratio")
+		if lrv is float or lrv is int:
+			return clampf(float(lrv), -1.0, 1.0)
+	return _player_lean_ratio
+
+
+func _is_player_using_sim_input() -> bool:
+	var p: Node = _get_player_node()
+	if p != null:
+		var sim_v: Variant = p.get("_use_simulated_input")
+		if sim_v is bool:
+			return sim_v as bool
+	return false
 
 
 func _get_current_ammo_entry() -> Dictionary:
@@ -1090,61 +1765,78 @@ func _build_fallback_stats() -> void:
 		"akm": {
 			"id": "akm", "display_name": "AKM 7.62mm", "category": "rifle",
 			"model_path": "res://assets/models/weapons/akm_rifle.glb",
-			"damage": 40.0, "headshot_mult": 2.6, "rpm": 600.0, "automatic": true,
-			"mag_size": 30, "reserve_max": 180, "reload_time": 2.1,
-			"spread_hip": 2.5, "spread_ads": 0.32, "recoil_pitch": 1.35, "recoil_yaw": 0.55,
-			"recoil_kick_z": 0.048, "ads_fov": 48.0, "muzzle_offset": [0.0, 0.024, -0.58],
-			"hip_pos": [0.19, -0.20, -0.34], "ads_pos": [0.0, -0.068, -0.26],
+			"damage": 42.0, "headshot_mult": 2.5, "rpm": 600.0, "fire_rate_rpm": 600.0,
+			"automatic": true, "supports_fire_mode": true, "default_fire_mode": "auto",
+			"mag_size": 30, "reserve_max": 180, "reload_time": 2.35,
+			"spread_hip": 2.5, "spread_ads": 0.30, "recoil_pitch": 2.45, "recoil_yaw": 0.72,
+			"recoil_right_bias": 0.35, "kick_z": 0.042, "recoil_kick_z": 0.042,
+			"camera_roll_kick": 0.9, "ads_fov": 54.0,
+			"muzzle_offset": [0.0, 0.0064, -0.5454], "hip_pos": [0.145, -0.155, -0.34],
+			"ads_pos": [0.0, -0.0575, -0.19], "eject_offset": [0.028, 0.018, -0.06],
 			"arms_offset": [0.0, 0.0, 0.0], "is_projectile": false,
-			"projectile_speed": 0.0, "blast_radius": 0.0, "blast_damage": 0.0,
-			"penetration_power": 1.25, "range_max": 240.0, "damage_type": 0,
+			"projectile_speed": 295.0, "tracer_every_n": 4, "blast_radius": 0.0,
+			"blast_damage": 0.0, "penetration_power": 1.25, "range_max": 260.0, "damage_type": 0,
 		},
 		"rpd": {
 			"id": "rpd", "display_name": "RPD 7.62mm", "category": "lmg",
 			"model_path": "res://assets/models/weapons/rpd_lmg.glb",
-			"damage": 36.0, "headshot_mult": 2.3, "rpm": 650.0, "automatic": true,
-			"mag_size": 100, "reserve_max": 300, "reload_time": 3.6,
-			"spread_hip": 3.6, "spread_ads": 0.62, "recoil_pitch": 1.05, "recoil_yaw": 0.72,
-			"recoil_kick_z": 0.038, "ads_fov": 52.0, "muzzle_offset": [0.0, 0.028, -0.69],
-			"hip_pos": [0.21, -0.22, -0.35], "ads_pos": [0.0, -0.068, -0.32],
-			"arms_offset": [0.0, -0.004, -0.02], "is_projectile": false,
-			"projectile_speed": 0.0, "blast_radius": 0.0, "blast_damage": 0.0,
-			"penetration_power": 1.45, "range_max": 280.0, "damage_type": 0,
+			"damage": 40.0, "headshot_mult": 2.3, "rpm": 650.0, "fire_rate_rpm": 650.0,
+			"automatic": true, "supports_fire_mode": false, "default_fire_mode": "auto",
+			"has_bipod": true, "bipod_recoil_mult": 0.25,
+			"mag_size": 100, "reserve_max": 300, "reload_time": 3.9,
+			"spread_hip": 3.6, "spread_ads": 0.58, "recoil_pitch": 2.85, "recoil_yaw": 1.05,
+			"recoil_right_bias": 0.20, "kick_z": 0.034, "recoil_kick_z": 0.034,
+			"camera_roll_kick": 1.1, "ads_fov": 56.0,
+			"muzzle_offset": [0.0, 0.015, -0.7351], "hip_pos": [0.16, -0.175, -0.36],
+			"ads_pos": [0.0, -0.065, -0.24], "eject_offset": [0.032, -0.012, -0.10],
+			"arms_offset": [0.0, 0.0, 0.0], "is_projectile": false,
+			"projectile_speed": 300.0, "tracer_every_n": 3, "blast_radius": 0.0,
+			"blast_damage": 0.0, "penetration_power": 1.45, "range_max": 290.0, "damage_type": 0,
 		},
 		"b41": {
 			"id": "b41", "display_name": "B41 (RPG-7)", "category": "launcher",
 			"model_path": "res://assets/models/weapons/b41_rpg7.glb",
-			"damage": 450.0, "headshot_mult": 1.0, "rpm": 24.0, "automatic": false,
-			"mag_size": 1, "reserve_max": 5, "reload_time": 2.9,
-			"spread_hip": 1.8, "spread_ads": 0.25, "recoil_pitch": 3.4, "recoil_yaw": 0.75,
-			"recoil_kick_z": 0.11, "ads_fov": 44.0, "muzzle_offset": [0.0, 0.020, -0.83],
-			"hip_pos": [0.23, -0.20, -0.26], "ads_pos": [0.036, -0.088, -0.22],
-			"arms_offset": [0.0, -0.015, -0.14], "is_projectile": true,
-			"projectile_speed": 68.0, "blast_radius": 7.5, "blast_damage": 380.0,
-			"penetration_power": 4.5, "range_max": 240.0, "damage_type": 5,
+			"damage": 340.0, "headshot_mult": 1.0, "rpm": 24.0, "fire_rate_rpm": 24.0,
+			"automatic": false, "supports_fire_mode": false, "default_fire_mode": "semi",
+			"mag_size": 1, "reserve_max": 5, "reload_time": 3.4,
+			"spread_hip": 1.8, "spread_ads": 0.25, "recoil_pitch": 5.2, "recoil_yaw": 0.75,
+			"recoil_right_bias": 0.0, "kick_z": 0.075, "recoil_kick_z": 0.075,
+			"camera_roll_kick": 1.8, "ads_fov": 50.0,
+			"muzzle_offset": [0.0, 0.0, -0.8015], "hip_pos": [0.17, -0.18, -0.28],
+			"ads_pos": [0.0, -0.124, -0.18], "rear_vent_offset": [0.0, 0.0, 0.48],
+			"arms_offset": [0.0, 0.0, 0.0], "is_projectile": true,
+			"projectile_speed": 105.0, "tracer_every_n": 0, "blast_radius": 7.5,
+			"blast_damage": 340.0, "backblast_radius": 4.5, "penetration_power": 4.5,
+			"range_max": 260.0, "damage_type": 5,
 		},
 		"m79": {
 			"id": "m79", "display_name": "M79 40mm", "category": "launcher",
 			"model_path": "res://assets/models/weapons/m79_launcher.glb",
-			"damage": 165.0, "headshot_mult": 1.2, "rpm": 35.0, "automatic": false,
-			"mag_size": 1, "reserve_max": 12, "reload_time": 1.9,
-			"spread_hip": 2.1, "spread_ads": 0.42, "recoil_pitch": 2.4, "recoil_yaw": 0.48,
-			"recoil_kick_z": 0.085, "ads_fov": 56.0, "muzzle_offset": [0.0, 0.024, -0.43],
-			"hip_pos": [0.19, -0.20, -0.32], "ads_pos": [0.0, -0.064, -0.24],
-			"arms_offset": [0.0, 0.0, 0.01], "is_projectile": true,
-			"projectile_speed": 38.0, "blast_radius": 5.5, "blast_damage": 155.0,
-			"penetration_power": 2.4, "range_max": 150.0, "damage_type": 1,
+			"damage": 145.0, "headshot_mult": 1.2, "rpm": 35.0, "fire_rate_rpm": 35.0,
+			"automatic": false, "supports_fire_mode": false, "default_fire_mode": "semi",
+			"mag_size": 1, "reserve_max": 12, "reload_time": 2.25,
+			"spread_hip": 2.1, "spread_ads": 0.42, "recoil_pitch": 3.6, "recoil_yaw": 0.48,
+			"recoil_right_bias": 0.0, "kick_z": 0.055, "recoil_kick_z": 0.055,
+			"camera_roll_kick": 1.35, "ads_fov": 56.0,
+			"muzzle_offset": [0.0, 0.004, -0.382], "hip_pos": [0.15, -0.165, -0.31],
+			"ads_pos": [0.0, -0.120, -0.18], "arms_offset": [0.0, 0.0, 0.0],
+			"is_projectile": true, "projectile_speed": 58.0, "gravity": 13.5,
+			"safe_arm_dist": 6.0, "tracer_every_n": 0, "blast_radius": 5.5,
+			"blast_damage": 145.0, "penetration_power": 2.4, "range_max": 180.0, "damage_type": 1,
 		},
 		"k54": {
 			"id": "k54", "display_name": "K54 7.62mm", "category": "pistol",
 			"model_path": "res://assets/models/weapons/k54_pistol.glb",
-			"damage": 32.0, "headshot_mult": 2.4, "rpm": 360.0, "automatic": false,
-			"mag_size": 8, "reserve_max": 48, "reload_time": 1.45,
-			"spread_hip": 1.9, "spread_ads": 0.38, "recoil_pitch": 1.6, "recoil_yaw": 0.45,
-			"recoil_kick_z": 0.042, "ads_fov": 60.0, "muzzle_offset": [0.0, 0.030, -0.175],
-			"hip_pos": [0.17, -0.18, -0.33], "ads_pos": [0.0, -0.050, -0.23],
-			"arms_offset": [0.0, 0.012, -0.03], "is_projectile": false,
-			"projectile_speed": 0.0, "blast_radius": 0.0, "blast_damage": 0.0,
-			"penetration_power": 0.65, "range_max": 90.0, "damage_type": 0,
+			"damage": 36.0, "headshot_mult": 2.4, "rpm": 360.0, "fire_rate_rpm": 360.0,
+			"automatic": false, "supports_fire_mode": false, "default_fire_mode": "semi",
+			"mag_size": 8, "reserve_max": 48, "reload_time": 1.55,
+			"spread_hip": 1.9, "spread_ads": 0.36, "recoil_pitch": 1.85, "recoil_yaw": 0.45,
+			"recoil_right_bias": 0.15, "kick_z": 0.032, "recoil_kick_z": 0.032,
+			"camera_roll_kick": 0.65, "ads_fov": 62.0,
+			"muzzle_offset": [0.0, 0.028, -0.152], "hip_pos": [0.135, -0.145, -0.32],
+			"ads_pos": [0.0, -0.044, -0.22], "eject_offset": [0.018, 0.030, -0.04],
+			"arms_offset": [0.0, 0.0, 0.0], "is_projectile": false,
+			"projectile_speed": 210.0, "tracer_every_n": 0, "blast_radius": 0.0,
+			"blast_damage": 0.0, "penetration_power": 0.65, "range_max": 100.0, "damage_type": 0,
 		},
 	}

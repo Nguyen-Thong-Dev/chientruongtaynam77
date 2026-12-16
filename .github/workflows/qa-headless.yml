@@ -69,8 +69,20 @@ jobs:
           set -euo pipefail
           "$GODOT_BIN" --headless --audio-driver Dummy --script res://tests/audit/test_wave3_campaign_levels.gd
 
-      - name: "[4/4] Wave 4 — Release Soak, Performance Budget & Hostile Probe"
+      - name: "[4/6] Wave 4 — Hostile Probe & Multi-Touch Stress"
         shell: bash
         run: |
           set -euo pipefail
-          "$GODOT_BIN" --headless --audio-driver Dummy --script res://tests/audit/test_wave4_aaa_full_vulkan.gd
+          "$GODOT_BIN" --headless --audio-driver Dummy --script res://tests/audit/test_wave4_hostile_probe.gd
+
+      - name: "[5/6] Wave 5 — Photorealistic PBR, HDRI & Zero-Flare Contract"
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$GODOT_BIN" --headless --audio-driver Dummy --script res://tests/audit/test_wave5_v2_photoreal_vulkan.gd
+
+      - name: "[6/6] Wave 6 — V3.0 Tactical Realism Core, Skeletons, Ballistics & Custom HUD"
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$GODOT_BIN" --headless --audio-driver Dummy --script res://tests/audit/test_wave6_v3_core_realism.gd

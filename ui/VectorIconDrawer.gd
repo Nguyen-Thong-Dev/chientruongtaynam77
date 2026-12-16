@@ -29,6 +29,13 @@ const SUPPORTED_ICONS: Array = [
 	"pause",
 	"settings",
 	"star",
+	"prone",
+	"ping",
+	"bandage",
+	"fire_mode",
+	"fire_mode_semi",
+	"layout",
+	"stealth",
 ]
 
 const MIN_STROKE_WIDTH: float = 1.5
@@ -137,6 +144,20 @@ static func draw_icon(
 			_draw_settings(center, r, color, lw)
 		"star":
 			_draw_star(center, r, color)
+		"prone":
+			_draw_prone(center, r, color, lw)
+		"ping":
+			_draw_ping(center, r, color, lw)
+		"bandage":
+			_draw_bandage(center, r, color, lw)
+		"fire_mode":
+			_draw_fire_mode(center, r, color, lw)
+		"fire_mode_semi":
+			_draw_fire_mode_semi(center, r, color, lw)
+		"layout":
+			_draw_layout(center, r, color, lw)
+		"stealth":
+			_draw_stealth(center, r, color, lw)
 		_:
 			_draw_fallback_diamond(center, r, color, lw)
 
@@ -1058,6 +1079,181 @@ static func _draw_star(c: Vector2, r: float, col: Color) -> void:
 		var rad: float = outer_r if (i % 2 == 0) else inner_r
 		pts[i] = c + Vector2(cos(ang), sin(ang)) * rad
 	batch_polygon(pts, col)
+
+
+# 24. PRONE: Low horizontal prone soldier silhouette + rifle + ground line
+static func _draw_prone(c: Vector2, r: float, col: Color, lw: float) -> void:
+	var limb_w: float = maxf(lw * 1.4, r * 0.16)
+	# Head facing right, low to ground
+	batch_circle(_pt(c, r, 0.30, 0.04), r * 0.16, col, 14)
+	# Horizontal torso and outstretched legs
+	var body_line: PackedVector2Array = _pts(c, r, [
+		Vector2(-0.82, 0.42),
+		Vector2(-0.20, 0.34),
+		Vector2(0.20, 0.24),
+	])
+	batch_polyline(body_line, col, limb_w)
+	# Propped elbow supporting rifle
+	var arm_line: PackedVector2Array = _pts(c, r, [
+		Vector2(0.14, 0.24),
+		Vector2(0.36, 0.44),
+		Vector2(0.56, 0.22),
+	])
+	batch_polyline(arm_line, col, lw * 1.15)
+	# Forward rifle silhouette
+	batch_line(_pt(c, r, 0.18, 0.14), _pt(c, r, 0.88, 0.12), col, maxf(lw * 1.1, r * 0.09))
+	# Ground reference hairline
+	var ground_col: Color = Color(col.r, col.g, col.b, col.a * 0.58)
+	batch_line(_pt(c, r, -0.88, 0.60), _pt(c, r, 0.88, 0.60), ground_col, maxf(lw * 0.95, MIN_STROKE_WIDTH))
+	# Subtle downward tactical chevron above back
+	var chev: PackedVector2Array = _pts(c, r, [
+		Vector2(-0.46, -0.44),
+		Vector2(-0.22, -0.20),
+		Vector2(0.02, -0.44),
+	])
+	batch_polyline(chev, Color(col.r, col.g, col.b, col.a * 0.82), lw * 1.05)
+
+
+# 25. PING: Tactical diamond target reticle + bottom location pointer chevron
+static func _draw_ping(c: Vector2, r: float, col: Color, lw: float) -> void:
+	var stroke: float = maxf(lw * 1.15, r * 0.11)
+	var diamond: PackedVector2Array = _pts(c, r, [
+		Vector2(0.0, -0.84),
+		Vector2(0.64, -0.20),
+		Vector2(0.0, 0.44),
+		Vector2(-0.64, -0.20),
+		Vector2(0.0, -0.84),
+	])
+	batch_polyline(diamond, col, stroke)
+	# Center target lock dot
+	batch_circle(_pt(c, r, 0.0, -0.20), maxf(r * 0.14, 2.0), col, 12)
+	# Side horizontal ticks
+	var tick_col: Color = Color(col.r, col.g, col.b, col.a * 0.72)
+	batch_line(_pt(c, r, -0.92, -0.20), _pt(c, r, -0.72, -0.20), tick_col, lw)
+	batch_line(_pt(c, r, 0.72, -0.20), _pt(c, r, 0.92, -0.20), tick_col, lw)
+	# Downward tactical location chevron
+	var chev: PackedVector2Array = _pts(c, r, [
+		Vector2(-0.34, 0.56),
+		Vector2(0.0, 0.90),
+		Vector2(0.34, 0.56),
+	])
+	batch_polyline(chev, col, stroke)
+
+
+# 26. BANDAGE: Clean medical cross inside sterile field dressing pad
+static func _draw_bandage(c: Vector2, r: float, col: Color, lw: float) -> void:
+	var pad_rect: Rect2 = Rect2(c.x - r * 0.84, c.y - r * 0.54, r * 1.68, r * 1.08)
+	var stroke: float = maxf(lw * 1.1, r * 0.10)
+	batch_rect_outline(pad_rect, col, stroke)
+	# Gauze roll fold seams on left & right flaps
+	var seam_col: Color = Color(col.r, col.g, col.b, col.a * 0.52)
+	batch_line(_pt(c, r, -0.48, -0.50), _pt(c, r, -0.48, 0.50), seam_col, maxf(lw * 0.85, MIN_STROKE_WIDTH))
+	batch_line(_pt(c, r, 0.48, -0.50), _pt(c, r, 0.48, 0.50), seam_col, maxf(lw * 0.85, MIN_STROKE_WIDTH))
+	# Crisp center medical cross
+	var arm_len: float = r * 0.34
+	var arm_hw: float = r * 0.11
+	batch_rect_filled(Rect2(c.x - arm_hw, c.y - arm_len, arm_hw * 2.0, arm_len * 2.0), col)
+	batch_rect_filled(Rect2(c.x - arm_len, c.y - arm_hw, arm_len * 2.0, arm_hw * 2.0), col)
+
+
+# 27. FIRE_MODE: Triple rifle cartridge stack (FULL AUTO)
+static func _draw_fire_mode(c: Vector2, r: float, col: Color, lw: float) -> void:
+	var xs: Array[float] = [-0.54, 0.0, 0.54]
+	for x_off in xs:
+		_draw_vertical_cartridge(c, r, x_off, 0.16, col, lw)
+
+
+# 28. FIRE_MODE_SEMI: Single centered cartridge with selector brackets (SEMI)
+static func _draw_fire_mode_semi(c: Vector2, r: float, col: Color, lw: float) -> void:
+	_draw_vertical_cartridge(c, r, 0.0, 0.21, col, lw)
+	var soft: Color = Color(col.r, col.g, col.b, col.a * 0.58)
+	var br_l: PackedVector2Array = _pts(c, r, [
+		Vector2(-0.46, -0.48),
+		Vector2(-0.68, -0.48),
+		Vector2(-0.68, 0.48),
+		Vector2(-0.46, 0.48),
+	])
+	var br_r: PackedVector2Array = _pts(c, r, [
+		Vector2(0.46, -0.48),
+		Vector2(0.68, -0.48),
+		Vector2(0.68, 0.48),
+		Vector2(0.46, 0.48),
+	])
+	batch_polyline(br_l, soft, lw)
+	batch_polyline(br_r, soft, lw)
+
+
+static func _draw_vertical_cartridge(c: Vector2, r: float, x_off: float, half_w: float, col: Color, lw: float) -> void:
+	var poly: PackedVector2Array = _pts(c, r, [
+		Vector2(x_off, -0.74),
+		Vector2(x_off + half_w, -0.26),
+		Vector2(x_off + half_w, 0.54),
+		Vector2(x_off - half_w, 0.54),
+		Vector2(x_off - half_w, -0.26),
+	])
+	batch_polygon(poly, col)
+	batch_line(_pt(c, r, x_off - half_w * 1.15, 0.68), _pt(c, r, x_off + half_w * 1.15, 0.68), col, maxf(lw * 1.05, MIN_STROKE_WIDTH))
+
+
+# 29. LAYOUT: 4-corner HUD grid & control zone icon
+static func _draw_layout(c: Vector2, r: float, col: Color, lw: float) -> void:
+	var stroke: float = maxf(lw * 1.1, r * 0.10)
+	# Four crisp corner brackets
+	var tl: PackedVector2Array = _pts(c, r, [Vector2(-0.84, -0.34), Vector2(-0.84, -0.84), Vector2(-0.34, -0.84)])
+	var tr: PackedVector2Array = _pts(c, r, [Vector2(0.34, -0.84), Vector2(0.84, -0.84), Vector2(0.84, -0.34)])
+	var bl: PackedVector2Array = _pts(c, r, [Vector2(-0.84, 0.34), Vector2(-0.84, 0.84), Vector2(-0.34, 0.84)])
+	var br: PackedVector2Array = _pts(c, r, [Vector2(0.34, 0.84), Vector2(0.84, 0.84), Vector2(0.84, 0.34)])
+	batch_polyline(tl, col, stroke)
+	batch_polyline(tr, col, stroke)
+	batch_polyline(bl, col, stroke)
+	batch_polyline(br, col, stroke)
+	# Inner HUD preview: top compass hairline + two bottom thumb control circles + center crosshair
+	var soft: Color = Color(col.r, col.g, col.b, col.a * 0.72)
+	batch_line(_pt(c, r, -0.34, -0.48), _pt(c, r, 0.34, -0.48), soft, lw)
+	batch_arc(_pt(c, r, -0.36, 0.30), r * 0.22, 0.0, TAU, 14, col, lw)
+	batch_arc(_pt(c, r, 0.36, 0.30), r * 0.22, 0.0, TAU, 14, col, lw)
+	batch_line(_pt(c, r, -0.14, -0.06), _pt(c, r, 0.14, -0.06), soft, maxf(lw * 0.85, MIN_STROKE_WIDTH))
+	batch_line(_pt(c, r, 0.0, -0.20), _pt(c, r, 0.0, 0.08), soft, maxf(lw * 0.85, MIN_STROKE_WIDTH))
+
+
+# 30. STEALTH: Fanning jungle grass blades concealment silhouette
+static func _draw_stealth(c: Vector2, r: float, col: Color, lw: float) -> void:
+	# Center tall blade
+	var b_mid: PackedVector2Array = _pts(c, r, [
+		Vector2(-0.11, 0.66),
+		Vector2(0.0, -0.84),
+		Vector2(0.11, 0.66),
+	])
+	# Mid-left blade curving left
+	var b_ml: PackedVector2Array = _pts(c, r, [
+		Vector2(-0.28, 0.66),
+		Vector2(-0.46, -0.56),
+		Vector2(-0.12, 0.66),
+	])
+	# Mid-right blade curving right
+	var b_mr: PackedVector2Array = _pts(c, r, [
+		Vector2(0.12, 0.66),
+		Vector2(0.46, -0.56),
+		Vector2(0.28, 0.66),
+	])
+	# Outer-left low blade
+	var b_ol: PackedVector2Array = _pts(c, r, [
+		Vector2(-0.50, 0.66),
+		Vector2(-0.84, -0.14),
+		Vector2(-0.32, 0.66),
+	])
+	# Outer-right low blade
+	var b_or: PackedVector2Array = _pts(c, r, [
+		Vector2(0.32, 0.66),
+		Vector2(0.84, -0.14),
+		Vector2(0.50, 0.66),
+	])
+	batch_polygon(b_mid, col)
+	batch_polygon(b_ml, col)
+	batch_polygon(b_mr, col)
+	batch_polygon(b_ol, Color(col.r, col.g, col.b, col.a * 0.85))
+	batch_polygon(b_or, Color(col.r, col.g, col.b, col.a * 0.85))
+	batch_line(_pt(c, r, -0.78, 0.72), _pt(c, r, 0.78, 0.72), Color(col.r, col.g, col.b, col.a * 0.65), maxf(lw * 0.95, MIN_STROKE_WIDTH))
 
 
 static func _draw_fallback_diamond(c: Vector2, r: float, col: Color, lw: float) -> void:

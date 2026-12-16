@@ -1,9 +1,12 @@
 class_name EnemyAIController
 extends CharacterBody3D
 
-# Tactical Khmer Rouge Enemy AI Controller (6 Archetypes, Physical Smoke/Cover LOS,
-# BF6 Suppression Ducking, Lateral Flanking, B40 Anti-Armor Rockets, Enemy Mortar Crew,
-# Dedicated Head Hitbox & 60 FPS Articulated Procedural Limb Animation)
+# Tactical Khmer Rouge Enemy AI Controller (V3.0):
+# - 53-Bone Skeletal CharacterRigAnimator (enemy_kr_body.glb + 14 animations)
+# - Live Bone-Tracked HeadHitbox (standing / crouching / suppressed / prone)
+# - Fair Zero-Cheat Perception (110-deg Forward Vision Cone, MASK_AI_LOS, Stealth Factor,
+#   Continuous Detection Meter 0..1, 0.35s First-Shot Aim Acquire, Zero Wallhack Memory)
+# - Physical Ballistic Burst Fire, Lateral Flanking, Suppression Ducking, B40 & 82mm Mortar Crew.
 
 enum AIState {
 	PATROL = 0,
@@ -17,17 +20,28 @@ enum AIState {
 const GRAVITY: float = 20.0
 const STAND_CAPSULE_HEIGHT: float = 1.40
 const CROUCH_CAPSULE_HEIGHT: float = 0.96
+const PRONE_CAPSULE_HEIGHT: float = 0.58
 const CAPSULE_RADIUS: float = 0.36
 const HEAD_RADIUS: float = 0.21
+
 const SUPPRESSION_THRESHOLD: float = 0.55
 const SUPPRESSION_RECOVER_THRESHOLD: float = 0.35
 const SUPPRESSION_DECAY_RATE: float = 0.18
+
+const DETECTION_DECAY_RATE: float = 0.35
+const HEARING_GUNFIRE_RANGE: float = 55.0
+const ALLY_ALERT_RADIUS: float = 18.0
+const NIGHT_VISION_CAP: float = 46.0
+
 const FLANK_LATERAL_DIST: float = 9.0
-const DEATH_CLEANUP_DELAY: float = 12.0
+const DEATH_CLEANUP_DELAY: float = 10.0
+const DEATH_FADE_DURATION: float = 1.5
 const NEAR_MISS_WHIZ_DIST: float = 3.2
 const NEAR_MISS_SUPPRESS_RADIUS: float = 4.2
+const RELOAD_DURATION: float = 1.85
 
 const DEFAULT_MODEL_PATH: String = "res://assets/models/characters/enemy_kr_body.glb"
+const CharacterRigAnimatorClass = preload("res://gameplay/CharacterRigAnimator.gd")
 
 static var _fallback_archetypes: Dictionary = {}
 static var _audio_arity_cache: Dictionary = {}
@@ -35,29 +49,34 @@ static var _audio_arity_cache: Dictionary = {}
 # Identity & Archetype Configuration
 var enemy_id: String = ""
 var archetype_id: String = "kr_rifleman"
-var display_name: String = "Linh bo binh Pol Pot"
+var display_name: String = "Lính bộ binh Pol Pot"
 var weapon_id: String = "akm"
 var weapon_display_name: String = "AKM 7.62mm"
 var max_hp: float = 85.0
 var move_speed: float = 4.2
-var fire_rate: float = 0.26
+var fire_rate: float = 0.22
 var burst_len: int = 3
-var burst_pause: float = 1.15
-var weapon_damage: float = 9.0
-var accuracy: float = 0.70
-var sight_range: float = 62.0
+var burst_pause: float = 1.25
+var mag_size: int = 30
+var weapon_damage: float = 12.0
+var accuracy: float = 0.72
+var sight_range: float = 66.0
+var vision_cone_deg: float = 110.0
+var aim_acquire_sec: float = 0.35
+var detection_rate: float = 1.95
 var preferred_range: float = 24.0
 var flank_bias: float = 0.45
-var suppression_power: float = 0.09
+var suppression_power: float = 0.11
 var is_static: bool = false
 var fires_rockets: bool = false
 var calls_mortar: bool = false
 var mortar_interval: float = 13.5
 var model_path: String = DEFAULT_MODEL_PATH
 
-# Runtime Combat & FSM State
+# Runtime Combat, Fair Perception & FSM State
 var is_dead: bool = false
 var suppression: float = 0.0
+var detection_meter: float = 0.0
 var _ai_state: int = AIState.PATROL
 var _configured: bool = false
 var _signals_connected: bool = false
@@ -69,12 +88,24 @@ var _patrol_wait_timer: float = 0.0
 var _patrol_sweep_phase: float = 0.0
 
 var _current_target: Node3D = null
+var _spotted_candidate: Node3D = null
 var _last_known_target_pos: Vector3 = Vector3.ZERO
 var _has_last_known_pos: bool = false
 var _has_target_los: bool = false
 var _time_without_los: float = 0.0
 var _alert_timer: float = 0.0
 var _scan_timer: float = 0.0
+var _best_sight_rate: float = 0.0
+var _saw_any_candidate_last_scan: bool = false
+
+# Aim-acquire & exposure tightening (fair reaction window + punishes standing in open)
+var _aim_acquire_timer: float = 0.0
+var _target_exposure_time: float = 0.0
+var _blind_suppress_shots_left: int = 0
+var _fire_anim_timer: float = 0.0
+var _mag_ammo: int = 30
+var _reload_timer: float = 0.0
+var _shot_counter: int = 0
 
 var _flank_target_pos: Vector3 = Vector3.ZERO
 var _flank_timer: float = 0.0
@@ -87,47 +118,29 @@ var _burst_shots_left: int = 0
 var _burst_pause_timer: float = 0.0
 var _whiz_cooldown: float = 0.0
 
-# Enemy Mortar Crew delayed targeting (drops shell on player's older position for fair dodging)
+# Enemy Mortar Crew delayed targeting (drops shell on older snapshot for fair dodging)
 var _mortar_timer: float = 7.5
 var _mortar_queued_pos: Vector3 = Vector3.ZERO
 var _mortar_pos_ready: bool = false
 var _mortar_snapshot_timer: float = 0.0
 
-# Visual, Hitbox & Articulated Limb References
+# Hitbox & Skeletal Rig References
 var damageable: DamageableComponent = null
+var rig_animator: CharacterRigAnimatorClass = null
 var _body_col_shape: CollisionShape3D = null
 var _body_capsule: CapsuleShape3D = null
 var _head_hitbox: Area3D = null
 var _head_col_shape: CollisionShape3D = null
+var _loaded_model_path: String = ""
+var _loaded_weapon_id: String = ""
 
-var _visual_pivot: Node3D = null
-var _model_instance: Node3D = null
-var _weapon_instance: Node3D = null
-var _muzzle_node: Node3D = null
-
-var _node_head: Node3D = null
-var _node_torso: Node3D = null
-var _node_arm_l: Node3D = null
-var _node_arm_r: Node3D = null
-var _node_leg_l: Node3D = null
-var _node_leg_r: Node3D = null
-var _node_weapon_mount: Node3D = null
-
-var _rest_pos: Dictionary = {}
-var _rest_rot: Dictionary = {}
-
-# Procedural 60 FPS Animation State
-var _anim_time: float = 0.0
-var _stride_phase: float = 0.0
+# Stance, Flinch & Corpse Cleanup State
+var _is_crouching: bool = false
+var _is_prone: bool = false
 var _crouch_blend: float = 0.0
-var _lean_x_blend: float = 0.0
-var _aim_raise_blend: float = -0.22
-var _aim_pitch_rad: float = 0.0
-var _recoil_kick: float = 0.0
 var _flinch_timer: float = 0.0
-var _death_anim_t: float = 0.0
-var _death_start_crouch: float = 0.0
-var _death_fall_dir: Vector2 = Vector2(0.25, 1.0)
+var _last_hit_origin: Vector3 = Vector3.ZERO
+var _has_hit_origin: bool = false
 var _death_cleanup_timer: float = -1.0
 
 # External & Autoload References
@@ -135,10 +148,13 @@ var _ballistics: ProjectileBallistics = null
 var _cached_eb: Node = null
 var _cached_catalog: Node = null
 var _cached_audio: Node = null
+var _cached_state: Node = null
 
 
 func _eb() -> Node:
-	if _cached_eb == null:
+	if not is_instance_valid(_cached_eb):
+		if not is_inside_tree():
+			return null
 		var tree: SceneTree = get_tree()
 		if tree != null and tree.root != null:
 			_cached_eb = tree.root.get_node_or_null("EventBus")
@@ -146,7 +162,9 @@ func _eb() -> Node:
 
 
 func _catalog() -> Node:
-	if _cached_catalog == null:
+	if not is_instance_valid(_cached_catalog):
+		if not is_inside_tree():
+			return null
 		var tree: SceneTree = get_tree()
 		if tree != null and tree.root != null:
 			_cached_catalog = tree.root.get_node_or_null("DataCatalog")
@@ -154,11 +172,23 @@ func _catalog() -> Node:
 
 
 func _audio() -> Node:
-	if _cached_audio == null:
+	if not is_instance_valid(_cached_audio):
+		if not is_inside_tree():
+			return null
 		var tree: SceneTree = get_tree()
 		if tree != null and tree.root != null:
 			_cached_audio = tree.root.get_node_or_null("AudioManager")
 	return _cached_audio
+
+
+func _state() -> Node:
+	if not is_instance_valid(_cached_state):
+		if not is_inside_tree():
+			return null
+		var tree: SceneTree = get_tree()
+		if tree != null and tree.root != null:
+			_cached_state = tree.root.get_node_or_null("CampaignState")
+	return _cached_state
 
 
 func _ready() -> void:
@@ -181,10 +211,11 @@ func _ready() -> void:
 	if not _has_explicit_guard_pos and _guard_pos == Vector3.ZERO:
 		_guard_pos = global_position
 	_patrol_target = _guard_pos
-	_scan_timer = randf_range(0.02, 0.18)
-	_flank_cooldown = randf_range(2.6, 4.8)
+	_scan_timer = randf_range(0.02, 0.14)
+	_flank_cooldown = randf_range(2.8, 5.0)
 	_flank_side = 1.0 if randf() > 0.5 else -1.0
 	_patrol_sweep_phase = randf() * TAU
+	_mag_ammo = maxi(mag_size, 1)
 
 	_ensure_components_and_rig()
 	_connect_event_bus()
@@ -192,6 +223,14 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	_disconnect_event_bus()
+	if is_instance_valid(damageable):
+		if damageable.damaged.is_connected(_on_damaged):
+			damageable.damaged.disconnect(_on_damaged)
+		if damageable.died.is_connected(_on_died):
+			damageable.died.disconnect(_on_died)
+	_ballistics = null
+	_current_target = null
+	_spotted_candidate = null
 
 
 func configure_enemy(
@@ -217,14 +256,23 @@ func configure_enemy(
 	is_dead = false
 	_ai_state = AIState.PATROL
 	suppression = 0.0
+	detection_meter = 0.0
+	_best_sight_rate = 0.0
+	_saw_any_candidate_last_scan = false
+	_aim_acquire_timer = aim_acquire_sec
+	_target_exposure_time = 0.0
+	_blind_suppress_shots_left = 0
 	_suppression_hold_timer = 0.0
 	_burst_shots_left = burst_len
 	_burst_pause_timer = 0.0
-	_fire_cooldown = randf_range(0.15, 0.45)
+	_fire_cooldown = randf_range(0.12, 0.35)
+	_mag_ammo = maxi(mag_size, 1)
+	_reload_timer = 0.0
 	_mortar_timer = randf_range(5.5, 9.5)
 	_patrol_target = _guard_pos
-	_death_anim_t = 0.0
 	_death_cleanup_timer = -1.0
+	_is_prone = false
+	_is_crouching = calls_mortar
 
 	_ensure_components_and_rig()
 	if is_instance_valid(damageable):
@@ -234,7 +282,7 @@ func configure_enemy(
 		damageable.reset_health(max_hp)
 
 
-# --- Public Query & Tactical Interface ---
+# --- Public Query, Fair Perception QA & Tactical Interface ---
 
 func is_alive() -> bool:
 	if is_dead:
@@ -256,6 +304,39 @@ func get_damageable() -> DamageableComponent:
 	return damageable
 
 
+func get_rig_animator() -> CharacterRigAnimatorClass:
+	return rig_animator
+
+
+func get_detection_meter() -> float:
+	return detection_meter
+
+
+func has_visual_los() -> bool:
+	return _has_target_los
+
+
+func get_eye_world_pos() -> Vector3:
+	if is_instance_valid(rig_animator) and rig_animator.has_skeleton():
+		return rig_animator.get_head_world_pos()
+	var eye_y: float = 0.50 if _is_prone else lerpf(1.54, 1.08, _crouch_blend)
+	return global_position + Vector3(0.0, eye_y, 0.0)
+
+
+func can_see_point(world_pos: Vector3, stealth_factor: float = 1.0) -> bool:
+	if is_dead:
+		return false
+	var cone_mult: float = _compute_vision_cone_mult(world_pos)
+	if cone_mult <= 0.0:
+		return false
+	var eff_range: float = _get_effective_vision_range()
+	var stealth_range_mult: float = clampf(0.45 + 0.55 * stealth_factor, 0.35, 1.05)
+	var max_dist: float = eff_range * stealth_range_mult
+	if global_position.distance_to(world_pos) > max_dist:
+		return false
+	return has_los_to(world_pos)
+
+
 func add_suppression(amount: float) -> void:
 	if is_dead or amount <= 0.0:
 		return
@@ -271,7 +352,7 @@ func alert_to(world_pos: Vector3) -> void:
 		return
 	_last_known_target_pos = world_pos
 	_has_last_known_pos = true
-	_alert_timer = 9.0
+	_alert_timer = 9.5
 	if _ai_state == AIState.PATROL:
 		_ai_state = AIState.ALERT
 
@@ -280,8 +361,7 @@ func has_los_to(target_pos: Vector3) -> bool:
 	var world: World3D = get_world_3d()
 	if world == null or world.direct_space_state == null:
 		return false
-	var eye_y: float = lerpf(1.52, 1.06, _crouch_blend)
-	var eye_origin: Vector3 = global_position + Vector3(0.0, eye_y, 0.0)
+	var eye_origin: Vector3 = get_eye_world_pos()
 	if eye_origin.distance_squared_to(target_pos) < 0.04:
 		return true
 
@@ -334,6 +414,15 @@ func _update_timers_and_suppression(delta: float) -> void:
 		_whiz_cooldown = maxf(_whiz_cooldown - delta, 0.0)
 	if _flinch_timer > 0.0:
 		_flinch_timer = maxf(_flinch_timer - delta, 0.0)
+	if _fire_anim_timer > 0.0:
+		_fire_anim_timer = maxf(_fire_anim_timer - delta, 0.0)
+	if _aim_acquire_timer > 0.0 and _has_target_los and _ai_state == AIState.ENGAGE:
+		_aim_acquire_timer = maxf(_aim_acquire_timer - delta, 0.0)
+
+	if _reload_timer > 0.0:
+		_reload_timer = maxf(_reload_timer - delta, 0.0)
+		if _reload_timer <= 0.0:
+			_mag_ammo = maxi(mag_size, 1)
 
 	if _suppression_hold_timer > 0.0:
 		_suppression_hold_timer = maxf(_suppression_hold_timer - delta, 0.0)
@@ -341,7 +430,7 @@ func _update_timers_and_suppression(delta: float) -> void:
 		suppression = maxf(suppression - SUPPRESSION_DECAY_RATE * delta, 0.0)
 
 	if _ai_state == AIState.SUPPRESSED and suppression < SUPPRESSION_RECOVER_THRESHOLD:
-		if is_instance_valid(_current_target) and _has_target_los:
+		if is_instance_valid(_current_target) and _has_target_los and detection_meter >= 1.0:
 			_ai_state = AIState.ENGAGE
 		elif _has_last_known_pos and _alert_timer > 0.0:
 			_ai_state = AIState.ALERT
@@ -349,23 +438,123 @@ func _update_timers_and_suppression(delta: float) -> void:
 			_ai_state = AIState.PATROL
 
 
+# --- Fair Zero-Cheat Perception Pipeline (110-deg Cone + MASK_AI_LOS + Stealth + Gauge) ---
+
+func _compute_vision_cone_mult(world_pos: Vector3) -> float:
+	var fwd: Vector3 = -global_transform.basis.z
+	fwd.y = 0.0
+	if fwd.length_squared() < 0.0001:
+		fwd = Vector3.FORWARD
+	else:
+		fwd = fwd.normalized()
+
+	var to_pt: Vector3 = world_pos - global_position
+	to_pt.y = 0.0
+	if to_pt.length_squared() < 0.04:
+		return 1.0
+
+	var cos_ang: float = clampf(fwd.dot(to_pt.normalized()), -1.0, 1.0)
+	var ang_deg: float = rad_to_deg(acos(cos_ang))
+	var half_cone: float = vision_cone_deg * 0.5
+	var focal_half: float = minf(25.0, half_cone * 0.46)
+
+	if ang_deg <= focal_half:
+		return 1.0
+	if ang_deg <= half_cone:
+		return 0.42
+	# Outside 110-degree forward cone: completely blind behind/sides!
+	return 0.0
+
+
+func _get_effective_vision_range() -> float:
+	var r: float = sight_range
+	var ch_id: String = _resolve_current_chapter_id()
+	if ch_id == "ch01_xa_mat_1977":
+		r = minf(r, NIGHT_VISION_CAP)
+	return r
+
+
+func _resolve_current_chapter_id() -> String:
+	var cs: Node = _state()
+	if cs != null:
+		var cid_v: Variant = cs.get("current_chapter_id")
+		if cid_v != null and str(cid_v) != "":
+			return str(cid_v)
+	return ""
+
+
+func _get_target_stealth_factor(target: Node3D) -> float:
+	if not is_instance_valid(target):
+		return 1.0
+	if target.has_method("get_stealth_factor"):
+		var sf_v: Variant = target.call("get_stealth_factor")
+		if sf_v != null:
+			return clampf(float(sf_v), 0.12, 1.25)
+
+	# Clean fallback when target does not expose get_stealth_factor()
+	var in_fol: bool = false
+	var fol_v: Variant = target.get("in_foliage")
+	if fol_v != null:
+		in_fol = bool(fol_v)
+
+	var st_v: Variant = target.get("stance")
+	if st_v != null:
+		var st_i: int = int(st_v)
+		if st_i == GameConstants.Stance.PRONE:
+			return 0.18 if in_fol else 0.42
+		if st_i == GameConstants.Stance.CROUCHING:
+			return 0.35 if in_fol else 0.72
+	return 0.78 if in_fol else 1.0
+
+
 func _scan_for_targets(delta: float) -> void:
+	# Continuously integrate or decay detection_meter every physics tick (smooth 60 Hz gauge!)
+	if _saw_any_candidate_last_scan and is_instance_valid(_spotted_candidate) and _is_valid_hostile(_spotted_candidate):
+		var prev_meter: float = detection_meter
+		detection_meter = minf(detection_meter + _best_sight_rate * delta, 1.0)
+		if detection_meter >= 1.0:
+			var was_unengaged: bool = (_ai_state == AIState.PATROL or _ai_state == AIState.ALERT or prev_meter < 1.0)
+			_current_target = _spotted_candidate
+			_has_target_los = true
+			_last_known_target_pos = _spotted_candidate.global_position
+			_has_last_known_pos = true
+			_time_without_los = 0.0
+			_alert_timer = 9.5
+			_blind_suppress_shots_left = mini(burst_len, 3)
+			if was_unengaged:
+				_aim_acquire_timer = maxf(_aim_acquire_timer, aim_acquire_sec)
+			if _ai_state == AIState.PATROL or _ai_state == AIState.ALERT:
+				_ai_state = AIState.ENGAGE
+		elif detection_meter >= 0.35 and _ai_state == AIState.PATROL:
+			# Curious glance toward unconfirmed sighting without wallhack firing
+			_last_known_target_pos = _spotted_candidate.global_position
+			_has_last_known_pos = true
+	else:
+		detection_meter = maxf(detection_meter - DETECTION_DECAY_RATE * delta, 0.0)
+		_has_target_los = false
+		_target_exposure_time = maxf(_target_exposure_time - delta * 1.4, 0.0)
+
+	if _has_target_los and is_instance_valid(_current_target) and _ai_state == AIState.ENGAGE:
+		_target_exposure_time = minf(_target_exposure_time + delta, 3.0)
+
 	_scan_timer -= delta
 	if _scan_timer > 0.0:
 		if is_instance_valid(_current_target) and not _is_valid_hostile(_current_target):
 			_current_target = null
 			_has_target_los = false
+			_saw_any_candidate_last_scan = false
 		return
-	_scan_timer = 0.22
+	_scan_timer = 0.16
 
 	var tree: SceneTree = get_tree()
 	if tree == null:
 		return
 
-	var best_target: Node3D = null
-	var best_score: float = -999999.0
-	var best_los: bool = false
+	var eff_range: float = _get_effective_vision_range()
 	var my_pos: Vector3 = global_position
+	var best_cand: Node3D = null
+	var best_score: float = -999999.0
+	var best_rate: float = 0.0
 
 	var groups_to_scan: Array[String] = ["player", "squad", "ally_vehicle", "vehicle"]
 	var checked_ids: Dictionary = {}
@@ -385,15 +574,31 @@ func _scan_for_targets(delta: float) -> void:
 				continue
 
 			var dist: float = my_pos.distance_to(cand.global_position)
-			if dist > sight_range:
+			if dist > eff_range:
 				continue
 
+			# 1. Strict 110-degree forward vision cone (completely blind behind!)
+			var cone_mult: float = _compute_vision_cone_mult(cand.global_position)
+			if cone_mult <= 0.0:
+				continue
+
+			# 2. Target stealth scaling (grass crouch/prone heavily reduces visibility & max spot range)
+			var stealth_f: float = _get_target_stealth_factor(cand)
+			var stealth_max_dist: float = eff_range * clampf(0.45 + 0.55 * stealth_f, 0.35, 1.05)
+			if dist > stealth_max_dist:
+				continue
+
+			# 3. Strict physical Line-of-Sight raycast via MASK_AI_LOS (trees/boulders/walls/smoke block 100%)
 			var aim_pt: Vector3 = _get_target_aim_point(cand)
-			var los: bool = _has_los_to_node(cand, aim_pt)
-			if not los:
+			if not _has_los_to_node(cand, aim_pt):
 				continue
 
-			var score: float = 120.0 - dist
+			# 4. Detection gauge fill rate (~0.45s close open, ~1.8s long range or crouched in grass)
+			var dist_norm: float = clampf(1.0 - (dist / eff_range), 0.0, 1.0)
+			var dist_factor: float = lerpf(0.28, 1.25, dist_norm * dist_norm)
+			var rate: float = detection_rate * cone_mult * stealth_f * dist_factor
+
+			var score: float = 120.0 - dist + rate * 18.0
 			var is_veh: bool = cand.is_in_group("vehicle") or cand.is_in_group("ally_vehicle")
 			if fires_rockets and is_veh:
 				score += 55.0
@@ -404,32 +609,31 @@ func _scan_for_targets(delta: float) -> void:
 
 			if score > best_score:
 				best_score = score
-				best_target = cand
-				best_los = true
+				best_cand = cand
+				best_rate = rate
 
-	if best_target != null:
-		_current_target = best_target
-		_has_target_los = best_los
-		_last_known_target_pos = best_target.global_position
-		_has_last_known_pos = true
-		_time_without_los = 0.0
-		_alert_timer = 9.0
-		if _ai_state == AIState.PATROL or _ai_state == AIState.ALERT:
-			_ai_state = AIState.ENGAGE
+	if best_cand != null:
+		var lost_los_long: bool = (not _has_target_los and _time_without_los > 0.9)
+		_spotted_candidate = best_cand
+		_best_sight_rate = best_rate
+		_saw_any_candidate_last_scan = true
+		if detection_meter >= 1.0:
+			_current_target = best_cand
+			_has_target_los = true
+			_last_known_target_pos = best_cand.global_position
+			_has_last_known_pos = true
+			_time_without_los = 0.0
+			_alert_timer = 9.5
+			_blind_suppress_shots_left = mini(burst_len, 3)
+			if lost_los_long:
+				_aim_acquire_timer = maxf(_aim_acquire_timer, aim_acquire_sec)
+			if _ai_state == AIState.PATROL or _ai_state == AIState.ALERT:
+				_ai_state = AIState.ENGAGE
 	else:
-		if is_instance_valid(_current_target) and _is_valid_hostile(_current_target):
-			var cur_aim: Vector3 = _get_target_aim_point(_current_target)
-			var cur_dist: float = my_pos.distance_to(_current_target.global_position)
-			if cur_dist <= sight_range * 1.15 and _has_los_to_node(_current_target, cur_aim):
-				_has_target_los = true
-				_last_known_target_pos = _current_target.global_position
-				_has_last_known_pos = true
-				_time_without_los = 0.0
-			else:
-				_has_target_los = false
-		else:
-			_current_target = null
-			_has_target_los = false
+		_spotted_candidate = null
+		_best_sight_rate = 0.0
+		_saw_any_candidate_last_scan = false
+		_has_target_los = false
 
 
 func _step_ai_fsm(delta: float) -> void:
@@ -453,6 +657,19 @@ func _step_ai_fsm(delta: float) -> void:
 
 
 func _process_patrol_state(delta: float) -> void:
+	_is_crouching = calls_mortar
+	_is_prone = false
+
+	# If partially detecting a sighting (0.35..0.99), turn smoothly toward it without shooting
+	if detection_meter >= 0.35 and _has_last_known_pos:
+		var to_curious: Vector3 = _last_known_target_pos - global_position
+		to_curious.y = 0.0
+		if to_curious.length_squared() > 0.1:
+			_face_direction(to_curious.normalized(), delta, 3.8)
+		velocity.x = lerpf(velocity.x, 0.0, minf(delta * 8.0, 1.0))
+		velocity.z = lerpf(velocity.z, 0.0, minf(delta * 8.0, 1.0))
+		return
+
 	if is_static or move_speed <= 0.05:
 		velocity.x = lerpf(velocity.x, 0.0, minf(delta * 10.0, 1.0))
 		velocity.z = lerpf(velocity.z, 0.0, minf(delta * 10.0, 1.0))
@@ -484,17 +701,21 @@ func _process_patrol_state(delta: float) -> void:
 
 func _process_alert_state(delta: float) -> void:
 	_alert_timer -= delta
-	if _has_target_los and is_instance_valid(_current_target):
+	_is_crouching = calls_mortar
+	_is_prone = false
+
+	if _has_target_los and detection_meter >= 1.0 and is_instance_valid(_current_target):
 		_ai_state = AIState.ENGAGE
 		return
 	if _alert_timer <= 0.0 or not _has_last_known_pos:
 		_ai_state = AIState.PATROL
 		return
 
+	# ZERO WALLHACK: only looks toward & investigates _last_known_target_pos (heard gunfire / last visual spot)
 	var to_last: Vector3 = _last_known_target_pos - global_position
 	to_last.y = 0.0
 	var dist: float = to_last.length()
-	if dist > 0.2:
+	if dist > 0.25:
 		_face_direction(to_last.normalized(), delta, 6.5)
 
 	if not is_static and move_speed > 0.05 and dist > maxf(preferred_range * 0.65, 8.0):
@@ -514,25 +735,43 @@ func _process_engage_state(delta: float) -> void:
 		_ai_state = AIState.ALERT if _has_last_known_pos else AIState.PATROL
 		return
 
-	if not _has_target_los and _time_without_los > 2.2:
-		if not is_static and flank_bias > 0.2 and _try_begin_flank(_last_known_target_pos):
+	# ZERO WALLHACK MEMORY: When LOS breaks behind cover/smoke, NEVER read live target position!
+	if not _has_target_los:
+		if _time_without_los > 1.85:
+			if not is_static and flank_bias > 0.2 and _has_last_known_pos and _try_begin_flank(_last_known_target_pos):
+				return
+			_ai_state = AIState.ALERT
 			return
-		_ai_state = AIState.ALERT
+
+		var to_lkp: Vector3 = _last_known_target_pos - global_position
+		to_lkp.y = 0.0
+		if to_lkp.length_squared() > 0.2:
+			_face_direction(to_lkp.normalized(), delta, 6.5)
+		velocity.x = lerpf(velocity.x, 0.0, minf(delta * 8.0, 1.0))
+		velocity.z = lerpf(velocity.z, 0.0, minf(delta * 8.0, 1.0))
+
+		# Optionally fire at most 1 short suppressing burst at _last_known_target_pos (never tracking live pos!)
+		if _blind_suppress_shots_left > 0 and _time_without_los < 1.35 and not fires_rockets:
+			if _try_fire_at_point(_last_known_target_pos + Vector3(0.0, 1.0, 0.0), false, false, true):
+				_blind_suppress_shots_left -= 1
 		return
 
+	# Confirmed physical LOS -> engage target fairly after 0.35s aim-acquire delay
 	var target_pos: Vector3 = _current_target.global_position
+	_last_known_target_pos = target_pos
+	_has_last_known_pos = true
+
 	var to_target: Vector3 = target_pos - global_position
 	var flat_to: Vector3 = Vector3(to_target.x, 0.0, to_target.z)
 	var dist: float = flat_to.length()
 	if dist > 0.1:
 		_face_direction(flat_to.normalized(), delta, 8.5)
-	_aim_pitch_rad = clampf(atan2((_get_target_aim_point(_current_target).y - (global_position.y + 1.35)), maxf(dist, 1.0)), -0.55, 0.55)
 
-	# Periodically launch lateral flanking maneuver
+	# Periodically launch lateral flanking maneuver using confirmed position
 	if not is_static and move_speed > 0.05 and _flank_cooldown <= 0.0 and dist > 9.0 and dist < sight_range * 0.9:
-		_flank_cooldown = randf_range(3.6, 5.8)
+		_flank_cooldown = randf_range(3.8, 6.0)
 		if randf() < flank_bias:
-			if _try_begin_flank(target_pos):
+			if _try_begin_flank(_last_known_target_pos):
 				return
 
 	# Tactical range spacing
@@ -547,18 +786,24 @@ func _process_engage_state(delta: float) -> void:
 	velocity.x = lerpf(velocity.x, desired_vel.x, minf(delta * 7.5, 1.0))
 	velocity.z = lerpf(velocity.z, desired_vel.z, minf(delta * 7.5, 1.0))
 
-	if _has_target_los:
+	_is_crouching = calls_mortar or (desired_vel.length_squared() < 0.04 and archetype_id == "kr_rpd")
+	_is_prone = false
+
+	# First-shot aim-acquire window (0.35s): enemy raises rifle visibly before firing!
+	if _aim_acquire_timer <= 0.0:
 		_try_fire_burst(false, false)
 
 
 func _process_flank_state(delta: float) -> void:
+	_is_crouching = false
+	_is_prone = false
 	_flank_timer -= delta
 	var to_flank: Vector3 = _flank_target_pos - global_position
 	to_flank.y = 0.0
 	var dist_to_pt: float = to_flank.length()
 
 	if is_static or _flank_timer <= 0.0 or dist_to_pt < 1.6:
-		_ai_state = AIState.ENGAGE if (is_instance_valid(_current_target) and _has_target_los) else AIState.ALERT
+		_ai_state = AIState.ENGAGE if (is_instance_valid(_current_target) and _has_target_los and detection_meter >= 1.0) else AIState.ALERT
 		return
 
 	var move_dir: Vector3 = _avoid_immediate_obstacle(to_flank.normalized())
@@ -567,34 +812,38 @@ func _process_flank_state(delta: float) -> void:
 	velocity.x = lerpf(velocity.x, move_dir.x * sprint_spd, minf(delta * 8.5, 1.0))
 	velocity.z = lerpf(velocity.z, move_dir.z * sprint_spd, minf(delta * 8.5, 1.0))
 
-	# Snap-shot while flanking if target is openly visible
-	if _has_target_los and is_instance_valid(_current_target):
+	# Snap-shot while flanking ONLY if physical LOS is currently confirmed & aim acquired
+	if _has_target_los and detection_meter >= 1.0 and _aim_acquire_timer <= 0.0 and is_instance_valid(_current_target):
 		_try_fire_burst(false, true)
 
 
 func _process_suppressed_state(delta: float) -> void:
-	# Duck low, dramatically reduced movement, half fire rate, triple spread
+	_is_crouching = true
+	_is_prone = false
 	velocity.x = lerpf(velocity.x, 0.0, minf(delta * 10.0, 1.0))
 	velocity.z = lerpf(velocity.z, 0.0, minf(delta * 10.0, 1.0))
 
-	if is_instance_valid(_current_target) and _is_valid_hostile(_current_target):
-		var flat_to: Vector3 = _current_target.global_position - global_position
+	# ZERO WALLHACK: face last known position (or visible target), only blind-fire if LOS confirmed
+	var look_pos: Vector3 = _last_known_target_pos
+	if _has_target_los and is_instance_valid(_current_target):
+		look_pos = _current_target.global_position
+	if _has_last_known_pos or _has_target_los:
+		var flat_to: Vector3 = look_pos - global_position
 		flat_to.y = 0.0
 		if flat_to.length() > 0.1:
 			_face_direction(flat_to.normalized(), delta, 4.5)
-		if _has_target_los:
-			_try_fire_burst(true, false)
+	if _has_target_los and detection_meter >= 1.0 and _aim_acquire_timer <= 0.0 and is_instance_valid(_current_target):
+		_try_fire_burst(true, false)
 
 
-func _try_begin_flank(target_pos: Vector3) -> bool:
-	var to_target: Vector3 = target_pos - global_position
+func _try_begin_flank(anchor_pos: Vector3) -> bool:
+	var to_target: Vector3 = anchor_pos - global_position
 	to_target.y = 0.0
 	if to_target.length_squared() < 1.0:
 		return false
 	var fwd: Vector3 = to_target.normalized()
 	var right: Vector3 = Vector3(-fwd.z, 0.0, fwd.x)
 
-	# Flip side each attempt for unpredictable Battlefield flanking
 	_flank_side = -_flank_side
 	var side_order: Array[float] = [_flank_side, -_flank_side]
 	var world: World3D = get_world_3d()
@@ -642,47 +891,63 @@ func _avoid_immediate_obstacle(desired_dir: Vector3) -> Vector3:
 	return (desired_dir * 0.35 + side_dir * 0.85).normalized()
 
 
-# --- Firing, Rockets, Bullet Whiz & Mortar Crew ---
+# --- Realistic Physical Ballistic Burst Fire, Rockets & Mortar Crew ---
 
 func _try_fire_burst(is_suppressed: bool, is_flanking: bool) -> void:
-	if not is_instance_valid(_current_target) or _fire_cooldown > 0.0 or _burst_pause_timer > 0.0:
+	if not is_instance_valid(_current_target):
 		return
+	var target_aim: Vector3 = _get_target_aim_point(_current_target)
+	_try_fire_at_point(target_aim, is_suppressed, is_flanking, false)
+
+
+func _try_fire_at_point(target_aim: Vector3, is_suppressed: bool, is_flanking: bool, is_blind_lkp: bool) -> bool:
+	if _reload_timer > 0.0 or _fire_cooldown > 0.0 or _burst_pause_timer > 0.0:
+		return false
 
 	if _burst_shots_left <= 0:
 		_burst_shots_left = maxi(burst_len, 1)
 
 	var muzzle_pos: Vector3 = _get_muzzle_world_pos()
-	var target_aim: Vector3 = _get_target_aim_point(_current_target)
 	var base_dir: Vector3 = (target_aim - muzzle_pos).normalized()
 	if base_dir.length_squared() < 0.001:
 		base_dir = -global_transform.basis.z.normalized()
 
-	# Spread: Suppressed triples spread; Flanking increases spread 1.55x
-	var base_spread_deg: float = lerpf(7.2, 1.5, clampf(accuracy, 0.1, 0.99))
+	# Realistic spread: slightly wider on first exposure, tightens over 2.5s if target stays exposed in open!
+	var exposure_t: float = clampf(_target_exposure_time / 2.5, 0.0, 1.0)
+	var exposure_mult: float = lerpf(1.35, 0.78, exposure_t)
+	var base_spread_deg: float = lerpf(6.5, 1.6, clampf(accuracy, 0.1, 0.99)) * exposure_mult
 	if is_suppressed:
 		base_spread_deg *= 3.0
+	elif is_blind_lkp:
+		base_spread_deg *= 2.2
 	elif is_flanking:
 		base_spread_deg *= 1.55
 
 	var spread_rad: float = deg_to_rad(base_spread_deg)
 	var right_v: Vector3 = base_dir.cross(Vector3.UP)
-	if right_v.length_squared() < 0.001:
-		right_v = Vector3.RIGHT
-	else:
-		right_v = right_v.normalized()
+	right_v = right_v.normalized() if right_v.length_squared() > 0.001 else Vector3.RIGHT
 	var up_v: Vector3 = right_v.cross(base_dir).normalized()
 	var rand_ang: float = randf() * TAU
 	var rand_rad: float = sqrt(randf()) * spread_rad
 	var shot_dir: Vector3 = (base_dir + right_v * (cos(rand_ang) * rand_rad) + up_v * (sin(rand_ang) * rand_rad)).normalized()
 
-	# Recoil & cooldown (Suppressed halves fire rate -> 2.0x interval)
-	_recoil_kick = clampf(_recoil_kick + (0.28 if fires_rockets else 0.12), 0.0, 0.42)
+	_fire_anim_timer = 0.26
+	if is_instance_valid(rig_animator):
+		rig_animator.apply_recoil_kick(0.09 if fires_rockets else 0.05)
+		rig_animator.play_state("aim_fire", 0.06, true)
+
 	var effective_interval: float = fire_rate * (2.0 if is_suppressed else 1.0)
 	_fire_cooldown = maxf(effective_interval, 0.08)
 	_burst_shots_left -= 1
 	if _burst_shots_left <= 0:
 		_burst_pause_timer = burst_pause * randf_range(0.85, 1.25) * (1.6 if is_suppressed else 1.0)
 		_burst_shots_left = maxi(burst_len, 1)
+
+	if not fires_rockets:
+		_mag_ammo -= 1
+		if _mag_ammo <= 0:
+			_reload_timer = RELOAD_DURATION
+			_burst_shots_left = 0
 
 	var vfx_weapon_id: String = "dshk" if archetype_id == "kr_dshk_gunner" else weapon_id
 	var eb: Node = _eb()
@@ -697,13 +962,14 @@ func _try_fire_burst(is_suppressed: bool, is_flanking: bool) -> void:
 		_fire_b40_rocket(muzzle_pos, shot_dir)
 	else:
 		_fire_ballistic_round(muzzle_pos, shot_dir)
+	return true
 
 
 func _fire_b40_rocket(muzzle_pos: Vector3, shot_dir: Vector3) -> void:
 	var ballistics: ProjectileBallistics = _resolve_ballistics()
 	if ballistics == null:
 		return
-	var launch_pos: Vector3 = muzzle_pos + shot_dir * 0.65
+	var launch_pos: Vector3 = muzzle_pos + shot_dir * 0.55
 	ballistics.spawn_rocket(
 		launch_pos,
 		shot_dir,
@@ -717,6 +983,35 @@ func _fire_b40_rocket(muzzle_pos: Vector3, shot_dir: Vector3) -> void:
 
 
 func _fire_ballistic_round(muzzle_pos: Vector3, shot_dir: Vector3) -> void:
+	_shot_counter += 1
+	var is_tracer: bool = (_shot_counter % 4 == 0) or archetype_id == "kr_rpd" or archetype_id == "kr_dshk_gunner"
+	var bullet_speed: float = 285.0 if archetype_id == "kr_dshk_gunner" else 255.0
+
+	# Preferred: real physical ballistic bullet via ProjectileBallistics.spawn_bullet
+	var ballistics: ProjectileBallistics = _resolve_ballistics()
+	if ballistics != null and ballistics.has_method("spawn_bullet"):
+		var pen_power: float = 1.6 if archetype_id == "kr_dshk_gunner" else (1.2 if weapon_id == GameConstants.WEAPON_RPD else 1.0)
+		var vfx_wid: String = "dshk" if archetype_id == "kr_dshk_gunner" else weapon_id
+		ballistics.call(
+			"spawn_bullet",
+			muzzle_pos,
+			shot_dir,
+			bullet_speed,
+			weapon_damage,
+			1.8,
+			self,
+			GameConstants.FACTION_KR,
+			vfx_wid,
+			weapon_display_name,
+			is_tracer,
+			false,
+			muzzle_pos,
+			pen_power,
+			sight_range + 40.0
+		)
+		return
+
+	# Clean fallback raycast when ProjectileBallistics.spawn_bullet is absent
 	var world: World3D = get_world_3d()
 	if world == null or world.direct_space_state == null:
 		return
@@ -808,43 +1103,31 @@ func _check_player_bullet_whiz(seg_start: Vector3, seg_end: Vector3) -> void:
 func _update_mortar_crew(delta: float) -> void:
 	if not calls_mortar or is_dead or _ai_state == AIState.SUPPRESSED:
 		return
-	var tree: SceneTree = get_tree()
-	if tree == null:
-		return
-	var players: Array[Node] = tree.get_nodes_in_group("player")
-	if players.is_empty():
-		return
-	var player_node: Node3D = players[0] as Node3D
-	if not is_instance_valid(player_node):
-		return
-	if bool(player_node.get("is_downed")):
+	# Fair zero-cheat: mortar crew only fires if alerted/engaged with a confirmed last-known position!
+	if _ai_state == AIState.PATROL or not _has_last_known_pos:
 		return
 
-	var dist_to_player: float = global_position.distance_to(player_node.global_position)
-	if dist_to_player > 95.0 or dist_to_player < 11.0:
+	var dist_to_lkp: float = global_position.distance_to(_last_known_target_pos)
+	if dist_to_lkp > 95.0 or dist_to_lkp < 11.0:
 		return
 
-	# Snapshot player's position every 2.8s so mortar shells drop near player's OLD position (fair & readable)
 	_mortar_snapshot_timer -= delta
 	if _mortar_snapshot_timer <= 0.0:
-		_mortar_snapshot_timer = 2.8
-		_mortar_queued_pos = player_node.global_position
+		_mortar_snapshot_timer = 3.0
+		_mortar_queued_pos = _last_known_target_pos
 		_mortar_pos_ready = true
-
-	if _ai_state == AIState.PATROL and dist_to_player > sight_range * 1.15:
-		return
 
 	_mortar_timer -= delta
 	if _mortar_timer <= 0.0 and _mortar_pos_ready:
 		_mortar_timer = mortar_interval * randf_range(0.88, 1.18)
 		var ballistics: ProjectileBallistics = _resolve_ballistics()
 		if ballistics != null:
-			var scatter: Vector3 = Vector3(randf_range(-4.2, 4.2), 0.0, randf_range(-4.2, 4.2))
+			var scatter: Vector3 = Vector3(randf_range(-4.5, 4.5), 0.0, randf_range(-4.5, 4.5))
 			var impact_pt: Vector3 = _mortar_queued_pos + scatter
-			ballistics.spawn_artillery_shell(impact_pt, 2.4, 95.0, 7.5, "Coi 82mm dich")
+			ballistics.spawn_artillery_shell(impact_pt, 2.5, 90.0, 7.5, "Cối 82mm địch")
 
 
-# --- Movement, Gravity & 60 FPS Procedural Limb Animation ---
+# --- Movement, Gravity, Skeletal Animation & Live Bone-Tracked HeadHitbox ---
 
 func _apply_movement_and_gravity(delta: float) -> void:
 	if not is_on_floor():
@@ -859,157 +1142,58 @@ func _apply_movement_and_gravity(delta: float) -> void:
 
 
 func _sync_hitboxes_and_animate(delta: float) -> void:
-	_anim_time += delta
-	_recoil_kick = lerpf(_recoil_kick, 0.0, minf(delta * 14.0, 1.0))
-
-	var want_crouch: bool = (_ai_state == AIState.SUPPRESSED or (calls_mortar and _ai_state != AIState.FLANK))
+	var want_crouch: bool = (_ai_state == AIState.SUPPRESSED or _is_crouching or (calls_mortar and _ai_state != AIState.FLANK))
 	var target_crouch: float = 1.0 if want_crouch else 0.0
 	_crouch_blend = move_toward(_crouch_blend, target_crouch, delta * 5.2)
 
-	# Sync body capsule height to crouch state
+	# Sync body capsule height to stance (standing / crouching / prone)
 	if is_instance_valid(_body_capsule) and is_instance_valid(_body_col_shape):
-		var h: float = lerpf(STAND_CAPSULE_HEIGHT, CROUCH_CAPSULE_HEIGHT, _crouch_blend)
+		var h: float = PRONE_CAPSULE_HEIGHT if _is_prone else lerpf(STAND_CAPSULE_HEIGHT, CROUCH_CAPSULE_HEIGHT, _crouch_blend)
 		_body_capsule.height = h
 		_body_col_shape.position.y = h * 0.5
 
-	var horiz_speed: float = Vector2(velocity.x, velocity.z).length()
-	if horiz_speed > 0.25:
-		_stride_phase += delta * clampf(horiz_speed * 2.45, 3.0, 13.0)
-	else:
-		_stride_phase = lerpf(_stride_phase, 0.0, minf(delta * 6.0, 1.0))
+	# Drive 14-clip skeletal animation cleanly
+	if is_instance_valid(rig_animator):
+		var horiz_speed: float = Vector2(velocity.x, velocity.z).length()
+		if _flinch_timer > 0.0:
+			rig_animator.play_state("hit_flinch", 0.06)
+		elif _reload_timer > 0.0:
+			rig_animator.play_state("reload", 0.14)
+		elif _ai_state == AIState.SUPPRESSED:
+			rig_animator.play_state("suppressed_duck", 0.12)
+		elif _is_prone:
+			rig_animator.play_state("prone_crawl" if horiz_speed > 0.25 else "prone_idle", 0.16)
+		elif _fire_anim_timer > 0.0 and horiz_speed < 3.4:
+			rig_animator.play_state("aim_fire", 0.08)
+		elif horiz_speed > 0.30:
+			if want_crouch:
+				rig_animator.play_state("crouch_walk", 0.14)
+			elif _ai_state == AIState.FLANK or horiz_speed > maxf(move_speed * 0.85, 3.8):
+				rig_animator.play_state("run_combat", 0.14)
+			else:
+				rig_animator.play_state("walk_tactical", 0.16)
+		elif want_crouch:
+			rig_animator.play_state("crouch_idle", 0.16)
+		elif _ai_state == AIState.ENGAGE and (_has_target_los or _aim_acquire_timer > 0.0):
+			rig_animator.play_state("aim_fire", 0.14)
+		else:
+			rig_animator.play_state("idle_ready", 0.18)
 
-	if is_instance_valid(_visual_pivot):
-		_visual_pivot.position = Vector3.ZERO
-		_visual_pivot.rotation = Vector3.ZERO
-
-	var speed_ratio: float = clampf(horiz_speed / maxf(move_speed, 1.0), 0.0, 1.25)
-	var stride_amp: float = speed_ratio * (0.56 if _ai_state == AIState.FLANK else 0.42)
-	var sin_s: float = sin(_stride_phase)
-	var bob_y: float = absf(sin_s) * 0.032 * speed_ratio
-	var breath_y: float = sin(_anim_time * 2.3) * 0.006
-	var crouch_drop_upper: float = 0.30 * _crouch_blend
-	var crouch_drop_hip: float = 0.18 * _crouch_blend
-	var upper_y_off: float = bob_y + breath_y - crouch_drop_upper
-	var flinch_pitch: float = -0.26 * (_flinch_timer / 0.18) if _flinch_timer > 0.0 else 0.0
-
-	var target_lean_x: float = 0.0
-	if _ai_state == AIState.FLANK:
-		target_lean_x = -0.18
-	elif _ai_state == AIState.SUPPRESSED:
-		target_lean_x = -0.28
-	elif _ai_state == AIState.ENGAGE:
-		target_lean_x = -0.07
-	_lean_x_blend = lerpf(_lean_x_blend, target_lean_x, minf(delta * 8.0, 1.0))
-
-	var target_aim_raise: float = 0.0
-	if _ai_state == AIState.PATROL:
-		target_aim_raise = deg_to_rad(-11.0)
-	elif _ai_state == AIState.FLANK:
-		target_aim_raise = deg_to_rad(-14.0)
-	elif _ai_state == AIState.SUPPRESSED:
-		target_aim_raise = deg_to_rad(-18.0)
-	else:
-		target_aim_raise = _aim_pitch_rad * 0.85
-	_aim_raise_blend = lerpf(_aim_raise_blend, target_aim_raise, minf(delta * 9.0, 1.0))
-
-	if is_instance_valid(_node_leg_l) and _rest_pos.has("LegL") and _rest_rot.has("LegL"):
-		var lp: Vector3 = _rest_pos["LegL"] as Vector3
-		var lr: Vector3 = _rest_rot["LegL"] as Vector3
-		var crouch_knee: float = 0.58 * _crouch_blend
-		_node_leg_l.position = lp + Vector3(0.0, -crouch_drop_hip, 0.0)
-		_node_leg_l.rotation = Vector3(lr.x + sin_s * stride_amp + crouch_knee, lr.y, lr.z)
-	if is_instance_valid(_node_leg_r) and _rest_pos.has("LegR") and _rest_rot.has("LegR"):
-		var rp: Vector3 = _rest_pos["LegR"] as Vector3
-		var rr: Vector3 = _rest_rot["LegR"] as Vector3
-		var crouch_knee_r: float = -0.42 * _crouch_blend
-		_node_leg_r.position = rp + Vector3(0.0, -crouch_drop_hip, 0.0)
-		_node_leg_r.rotation = Vector3(rr.x - sin_s * stride_amp + crouch_knee_r, rr.y, rr.z)
-
-	if is_instance_valid(_node_torso) and _rest_pos.has("Torso") and _rest_rot.has("Torso"):
-		var tp: Vector3 = _rest_pos["Torso"] as Vector3
-		var tr: Vector3 = _rest_rot["Torso"] as Vector3
-		var breath: float = sin(_anim_time * 2.4) * 0.016
-		var jitter: float = sin(_anim_time * 28.0) * 0.025 * _crouch_blend if _ai_state == AIState.SUPPRESSED else 0.0
-		_node_torso.position = tp + Vector3(0.0, upper_y_off, 0.0)
-		_node_torso.rotation = Vector3(tr.x + _lean_x_blend + breath + flinch_pitch - _recoil_kick * 0.20, tr.y + sin_s * stride_amp * 0.14, tr.z + jitter)
-
-	if is_instance_valid(_node_head) and _rest_pos.has("Head") and _rest_rot.has("Head"):
-		var hp: Vector3 = _rest_pos["Head"] as Vector3
-		var hr: Vector3 = _rest_rot["Head"] as Vector3
-		var head_yaw: float = sin(_anim_time * 1.1) * 0.26 if _ai_state == AIState.PATROL else 0.0
-		var head_pitch: float = -0.22 * _crouch_blend + _aim_pitch_rad * 0.45 + flinch_pitch * 0.65
-		_node_head.position = hp + Vector3(0.0, upper_y_off, 0.0)
-		_node_head.rotation = Vector3(hr.x + head_pitch, hr.y + head_yaw, hr.z)
-
-	if is_instance_valid(_node_arm_r) and _rest_pos.has("ArmR") and _rest_rot.has("ArmR"):
-		var arp: Vector3 = _rest_pos["ArmR"] as Vector3
-		var ar: Vector3 = _rest_rot["ArmR"] as Vector3
-		_node_arm_r.position = arp + Vector3(0.0, upper_y_off, _recoil_kick * 0.060)
-		_node_arm_r.rotation = Vector3(ar.x + _aim_raise_blend + _recoil_kick * 0.55 + sin_s * stride_amp * 0.12, ar.y, ar.z)
-	if is_instance_valid(_node_arm_l) and _rest_pos.has("ArmL") and _rest_rot.has("ArmL"):
-		var alp: Vector3 = _rest_pos["ArmL"] as Vector3
-		var al: Vector3 = _rest_rot["ArmL"] as Vector3
-		_node_arm_l.position = alp + Vector3(0.0, upper_y_off, _recoil_kick * 0.038)
-		_node_arm_l.rotation = Vector3(al.x + _aim_raise_blend + _recoil_kick * 0.38 - sin_s * stride_amp * 0.14, al.y, al.z)
-	if is_instance_valid(_node_weapon_mount) and _rest_pos.has("WeaponMount") and _rest_rot.has("WeaponMount"):
-		var wp: Vector3 = _rest_pos["WeaponMount"] as Vector3
-		var wr: Vector3 = _rest_rot["WeaponMount"] as Vector3
-		var mount_pitch: float = _aim_raise_blend + _recoil_kick * 0.48
-		var mount_arc: Vector3 = _compute_mount_shoulder_arc(mount_pitch)
-		_node_weapon_mount.position = wp + mount_arc + Vector3(0.0, upper_y_off, _recoil_kick * 0.16)
-		_node_weapon_mount.rotation = Vector3(wr.x + mount_pitch, wr.y, wr.z)
-
-	# Keep dedicated HeadHitbox locked directly onto the animated Head node!
+	# Keep dedicated HeadHitbox locked directly onto the live animated skeletal head bone!
 	if is_instance_valid(_head_hitbox):
-		var head_local_y: float = 1.57 - crouch_drop_upper
-		var head_local_z: float = -0.06 * _crouch_blend
-		_head_hitbox.position = Vector3(0.0, head_local_y, head_local_z)
+		var head_world: Vector3 = get_eye_world_pos()
+		if is_inside_tree():
+			_head_hitbox.position = to_local(head_world)
+		else:
+			_head_hitbox.position = Vector3(0.0, lerpf(1.56, 1.12, _crouch_blend), -0.06 * _crouch_blend)
 
 
 func _process_dead(delta: float) -> void:
-	if _death_anim_t < 1.0:
-		_death_anim_t = minf(_death_anim_t + delta * 1.85, 1.0)
-		var ease_t: float = 1.0 - pow(1.0 - _death_anim_t, 3.0)
-		var cur_crouch: float = lerpf(_death_start_crouch, 0.0, ease_t)
-		var upper_drop: float = -0.30 * cur_crouch
-		var hip_drop: float = -0.18 * cur_crouch
-
-		if is_instance_valid(_visual_pivot):
-			_visual_pivot.rotation.x = lerpf(0.0, deg_to_rad(84.0) * _death_fall_dir.y, ease_t)
-			_visual_pivot.rotation.z = lerpf(0.0, deg_to_rad(22.0) * _death_fall_dir.x, ease_t)
-			_visual_pivot.position.y = lerpf(0.0, 0.12, ease_t)
-		if is_instance_valid(_node_leg_l) and _rest_pos.has("LegL") and _rest_rot.has("LegL"):
-			var lp: Vector3 = _rest_pos["LegL"] as Vector3
-			var lr: Vector3 = _rest_rot["LegL"] as Vector3
-			_node_leg_l.position = lp + Vector3(0.0, hip_drop, 0.0)
-			_node_leg_l.rotation = lr.lerp(Vector3(lr.x + 0.12, lr.y, lr.z - 0.10), ease_t)
-		if is_instance_valid(_node_leg_r) and _rest_pos.has("LegR") and _rest_rot.has("LegR"):
-			var rp: Vector3 = _rest_pos["LegR"] as Vector3
-			var rr: Vector3 = _rest_rot["LegR"] as Vector3
-			_node_leg_r.position = rp + Vector3(0.0, hip_drop, 0.0)
-			_node_leg_r.rotation = rr.lerp(Vector3(rr.x - 0.08, rr.y, rr.z + 0.12), ease_t)
-		if is_instance_valid(_node_torso) and _rest_pos.has("Torso") and _rest_rot.has("Torso"):
-			_node_torso.position = (_rest_pos["Torso"] as Vector3) + Vector3(0.0, upper_drop, 0.0)
-			_node_torso.rotation = (_rest_rot["Torso"] as Vector3)
-		if is_instance_valid(_node_head) and _rest_pos.has("Head") and _rest_rot.has("Head"):
-			var hr: Vector3 = _rest_rot["Head"] as Vector3
-			_node_head.position = (_rest_pos["Head"] as Vector3) + Vector3(0.0, upper_drop, 0.0)
-			_node_head.rotation = hr.lerp(Vector3(hr.x + 0.22, hr.y + 0.18 * _death_fall_dir.x, hr.z + 0.15 * _death_fall_dir.x), ease_t)
-		if is_instance_valid(_node_arm_l) and _rest_pos.has("ArmL") and _rest_rot.has("ArmL"):
-			var al: Vector3 = _rest_rot["ArmL"] as Vector3
-			_node_arm_l.position = (_rest_pos["ArmL"] as Vector3) + Vector3(0.0, upper_drop, 0.0)
-			_node_arm_l.rotation = al.lerp(Vector3(al.x - 0.55, al.y, al.z + 0.48), ease_t)
-		if is_instance_valid(_node_arm_r) and _rest_pos.has("ArmR") and _rest_rot.has("ArmR"):
-			var ar: Vector3 = _rest_rot["ArmR"] as Vector3
-			_node_arm_r.position = (_rest_pos["ArmR"] as Vector3) + Vector3(0.0, upper_drop, 0.0)
-			_node_arm_r.rotation = ar.lerp(Vector3(ar.x - 0.45, ar.y, ar.z - 0.42), ease_t)
-		if is_instance_valid(_node_weapon_mount) and _rest_pos.has("WeaponMount") and _rest_rot.has("WeaponMount"):
-			var wr: Vector3 = _rest_rot["WeaponMount"] as Vector3
-			_node_weapon_mount.position = (_rest_pos["WeaponMount"] as Vector3) + Vector3(0.0, upper_drop, 0.0)
-			_node_weapon_mount.rotation = wr.lerp(Vector3(wr.x - 0.35, wr.y, wr.z + 0.30), ease_t)
-
 	if _death_cleanup_timer > 0.0:
 		_death_cleanup_timer -= delta
+		if _death_cleanup_timer <= DEATH_FADE_DURATION and is_instance_valid(rig_animator):
+			var alpha: float = clampf(_death_cleanup_timer / DEATH_FADE_DURATION, 0.0, 1.0)
+			rig_animator.set_fade_alpha(alpha)
 		if _death_cleanup_timer <= 0.0:
 			queue_free()
 
@@ -1027,11 +1211,14 @@ func _on_damaged(
 ) -> void:
 	if is_dead:
 		return
-	_flinch_timer = 0.18
+	_flinch_timer = 0.24
+	_last_hit_origin = attacker_pos
+	_has_hit_origin = true
 	var sup_add: float = 0.48 if damage_type != GameConstants.DamageType.BALLISTIC else clampf(amount * 0.008, 0.12, 0.30)
 	add_suppression(sup_add)
+	# Turns toward hit origin in ALERT; STILL requires physical LOS before shooting back!
 	alert_to(attacker_pos)
-	_alert_nearby_allies(attacker_pos, 16.0)
+	_alert_nearby_allies(attacker_pos, ALLY_ALERT_RADIUS)
 
 
 func _on_died(attacker_name: String, killer_weapon_name: String, is_headshot: bool, _world_pos: Vector3) -> void:
@@ -1040,10 +1227,25 @@ func _on_died(attacker_name: String, killer_weapon_name: String, is_headshot: bo
 	is_dead = true
 	_ai_state = AIState.DEAD
 	velocity = Vector3.ZERO
-	_death_anim_t = 0.0
-	_death_start_crouch = _crouch_blend
+	_has_target_los = false
+	detection_meter = 0.0
 	_death_cleanup_timer = DEATH_CLEANUP_DELAY
-	_death_fall_dir = Vector2(randf_range(-1.0, 1.0), 1.0 if randf() > 0.25 else -1.0)
+
+	# Choose death_front vs death_back from incoming hit direction relative to enemy forward!
+	var death_clip: String = "death_back"
+	if _has_hit_origin:
+		var fwd: Vector3 = -global_transform.basis.z
+		fwd.y = 0.0
+		var to_attacker: Vector3 = _last_hit_origin - global_position
+		to_attacker.y = 0.0
+		if fwd.length_squared() > 0.001 and to_attacker.length_squared() > 0.001:
+			# Shot from front falls onto back; shot from behind collapses forward face-down
+			death_clip = "death_back" if fwd.normalized().dot(to_attacker.normalized()) >= 0.0 else "death_front"
+	elif randf() < 0.45:
+		death_clip = "death_front"
+
+	if is_instance_valid(rig_animator):
+		rig_animator.play_state(death_clip, 0.10, true)
 
 	# Disable collisions cleanly so bullets & players pass over fallen enemy
 	collision_layer = 0
@@ -1058,6 +1260,10 @@ func _on_died(attacker_name: String, killer_weapon_name: String, is_headshot: bo
 	if is_in_group("enemy"):
 		remove_from_group("enemy")
 
+	# Alert nearby allies within 18m to check out where shots came from (zero wallhack)
+	if _has_hit_origin:
+		_alert_nearby_allies(_last_hit_origin, ALLY_ALERT_RADIUS)
+
 	var killer_label: String = attacker_name if attacker_name != "" else "QUAN-31"
 	var killer_lower: String = killer_label.to_lower()
 	var by_player: bool = (
@@ -1065,6 +1271,7 @@ func _on_died(attacker_name: String, killer_weapon_name: String, is_headshot: bo
 		or killer_lower.contains("quan-31")
 		or killer_lower.contains("player")
 		or killer_label == "Phao coi 82mm"
+		or killer_label == "Pháo cối 82mm"
 	)
 	var weap_label: String = killer_weapon_name if killer_weapon_name != "" else "AKM 7.62mm"
 
@@ -1088,7 +1295,7 @@ func _alert_nearby_allies(threat_pos: Vector3, radius: float) -> void:
 				n.call("alert_to", threat_pos)
 
 
-# --- EventBus Suppressive Fire Reactions ---
+# --- EventBus Hearing & Suppressive Fire Reactions ---
 
 func _connect_event_bus() -> void:
 	if _signals_connected:
@@ -1107,7 +1314,7 @@ func _disconnect_event_bus() -> void:
 	if not _signals_connected:
 		return
 	var eb: Node = _eb()
-	if eb != null:
+	if eb != null and is_instance_valid(eb):
 		if eb.has_signal("weapon_fired") and eb.is_connected("weapon_fired", _on_global_weapon_fired):
 			eb.disconnect("weapon_fired", _on_global_weapon_fired)
 		if eb.has_signal("explosion_occurred") and eb.is_connected("explosion_occurred", _on_global_explosion):
@@ -1129,8 +1336,8 @@ func _on_global_weapon_fired(fired_weapon_id: String, muzzle_pos: Vector3, direc
 	if dist_sq > 130.0 * 130.0:
 		return
 
-	# Gunfire sound alerts nearby patrolling enemies
-	if dist_sq < 42.0 * 42.0 and _ai_state == AIState.PATROL:
+	# Fair gunfire hearing within 55m: enemy turns smoothly toward gunshot origin in ALERT (still requires physical LOS to shoot!)
+	if dist_sq <= HEARING_GUNFIRE_RANGE * HEARING_GUNFIRE_RANGE and _ai_state == AIState.PATROL:
 		alert_to(muzzle_pos)
 
 	# Suppressive fire near-miss check along bullet ray
@@ -1158,7 +1365,7 @@ func _on_global_explosion(world_pos: Vector3, radius: float, _intensity: float, 
 		alert_to(world_pos)
 
 
-# --- Component, Hitbox & GLB Rig Builder ---
+# --- Component, Hitbox & Skeletal Rig Builder ---
 
 func _ensure_components_and_rig() -> void:
 	# 1. DamageableComponent
@@ -1202,7 +1409,7 @@ func _ensure_components_and_rig() -> void:
 		_head_hitbox.monitorable = true
 		_head_hitbox.set_meta("hit_zone", GameConstants.HitZone.HEAD)
 		_head_hitbox.set_meta("surface_material", GameConstants.SurfaceMaterial.FLESH)
-		_head_hitbox.position = Vector3(0.0, 1.57, 0.0)
+		_head_hitbox.position = Vector3(0.0, 1.56, 0.0)
 
 		_head_col_shape = CollisionShape3D.new()
 		_head_col_shape.name = "HeadShape"
@@ -1214,177 +1421,22 @@ func _ensure_components_and_rig() -> void:
 	else:
 		_head_col_shape = _head_hitbox.get_node_or_null("HeadShape") as CollisionShape3D
 
-	# 4. Visual Pivot + Articulated Enemy GLB + Weapon GLB
-	_visual_pivot = get_node_or_null("VisualPivot") as Node3D
-	if _visual_pivot == null:
-		_visual_pivot = Node3D.new()
-		_visual_pivot.name = "VisualPivot"
-		add_child(_visual_pivot)
+	# 4. Skeletal CharacterRigAnimator (enemy_kr_body.glb + mounted weapon GLB)
+	rig_animator = get_node_or_null("CharacterRigAnimator") as CharacterRigAnimatorClass
+	if rig_animator == null:
+		rig_animator = CharacterRigAnimatorClass.new()
+		rig_animator.name = "CharacterRigAnimator"
+		add_child(rig_animator)
 
-	if not is_instance_valid(_model_instance):
-		var body_scene: PackedScene = _load_cached_scene(model_path)
-		if body_scene != null:
-			_model_instance = body_scene.instantiate() as Node3D
-		if _model_instance == null:
-			_model_instance = _create_fallback_soldier_mesh()
-		_model_instance.name = "EnemyBodyGLB"
-		_visual_pivot.add_child(_model_instance)
-		_bind_articulated_nodes()
-
-	_mount_weapon_glb()
-
-
-func _bind_articulated_nodes() -> void:
-	_rest_pos.clear()
-	_rest_rot.clear()
-	if not is_instance_valid(_model_instance):
-		return
-
-	_node_head = _model_instance.find_child("Head", true, false) as Node3D
-	_node_torso = _model_instance.find_child("Torso", true, false) as Node3D
-	_node_arm_l = _model_instance.find_child("ArmL", true, false) as Node3D
-	_node_arm_r = _model_instance.find_child("ArmR", true, false) as Node3D
-	_node_leg_l = _model_instance.find_child("LegL", true, false) as Node3D
-	_node_leg_r = _model_instance.find_child("LegR", true, false) as Node3D
-	_node_weapon_mount = _model_instance.find_child("WeaponMount", true, false) as Node3D
-
-	var named_nodes: Dictionary = {
-		"Head": _node_head,
-		"Torso": _node_torso,
-		"ArmL": _node_arm_l,
-		"ArmR": _node_arm_r,
-		"LegL": _node_leg_l,
-		"LegR": _node_leg_r,
-		"WeaponMount": _node_weapon_mount,
-	}
-	for k in named_nodes.keys():
-		var n: Node3D = named_nodes[k] as Node3D
-		if is_instance_valid(n):
-			_rest_pos[k] = n.position
-			_rest_rot[k] = n.rotation
-
-	# Mobile shadow budget: Torso + Legs cast crisp silhouette; Head + Arms skip shadow pass
-	_apply_soldier_shadow_budget()
-
-
-func _apply_soldier_shadow_budget() -> void:
-	if is_instance_valid(_node_torso):
-		_set_shadow_casting_recursive(_node_torso, GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
-	if is_instance_valid(_node_leg_l):
-		_set_shadow_casting_recursive(_node_leg_l, GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
-	if is_instance_valid(_node_leg_r):
-		_set_shadow_casting_recursive(_node_leg_r, GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
-	if is_instance_valid(_node_head):
-		_set_shadow_casting_recursive(_node_head, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
-	if is_instance_valid(_node_arm_l):
-		_set_shadow_casting_recursive(_node_arm_l, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
-	if is_instance_valid(_node_arm_r):
-		_set_shadow_casting_recursive(_node_arm_r, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
-
-
-func _set_shadow_casting_recursive(node: Node, mode: GeometryInstance3D.ShadowCastingSetting) -> void:
-	if node is GeometryInstance3D:
-		(node as GeometryInstance3D).cast_shadow = mode
-	for child in node.get_children():
-		_set_shadow_casting_recursive(child, mode)
-
-
-func _mount_weapon_glb() -> void:
-	if is_instance_valid(_weapon_instance):
-		_weapon_instance.queue_free()
-		_weapon_instance = null
-	if is_instance_valid(_muzzle_node):
-		_muzzle_node.queue_free()
-		_muzzle_node = null
-
-	var parent_mount: Node3D = _node_weapon_mount if is_instance_valid(_node_weapon_mount) else _visual_pivot
-	if not is_instance_valid(parent_mount):
-		return
-
-	var w_glb_path: String = _resolve_weapon_model_path(weapon_id)
-	var w_scene: PackedScene = _load_cached_scene(w_glb_path)
-	if w_scene != null:
-		_weapon_instance = w_scene.instantiate() as Node3D
-	if _weapon_instance == null:
-		_weapon_instance = Node3D.new()
-		var mi: MeshInstance3D = MeshInstance3D.new()
-		var bm: BoxMesh = BoxMesh.new()
-		bm.size = Vector3(0.05, 0.08, 0.56)
-		mi.mesh = bm
-		_weapon_instance.add_child(mi)
-
-	_weapon_instance.name = "MountedWeapon_" + weapon_id
-	_weapon_instance.rotation = Vector3.ZERO
-	if weapon_id == GameConstants.WEAPON_B41:
-		# Rest RPG tube cleanly above right shoulder pointing straight -Z
-		_weapon_instance.scale = Vector3(0.95, 0.95, 0.95)
-		_weapon_instance.position = Vector3(0.04, 0.14, 0.04)
-	elif weapon_id == GameConstants.WEAPON_RPD:
-		_weapon_instance.scale = Vector3(0.90, 0.90, 0.90)
-		_weapon_instance.position = Vector3(-0.015, -0.016, 0.065)
-	else:
-		# Seat AKM snugly into right shoulder pocket with ArmR on grip & ArmL on handguard
-		_weapon_instance.scale = Vector3(0.90, 0.90, 0.90)
-		_weapon_instance.position = Vector3(-0.015, -0.014, 0.065)
-	parent_mount.add_child(_weapon_instance)
-	_set_shadow_casting_recursive(_weapon_instance, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
-
-	_muzzle_node = Node3D.new()
-	_muzzle_node.name = "MuzzlePoint"
-	if weapon_id == GameConstants.WEAPON_RPD:
-		_muzzle_node.position = Vector3(-0.015, 0.010, -0.56)
-	elif weapon_id == GameConstants.WEAPON_B41:
-		_muzzle_node.position = Vector3(0.04, 0.16, -0.78)
-	else:
-		_muzzle_node.position = Vector3(-0.015, 0.008, -0.46)
-	parent_mount.add_child(_muzzle_node)
-
-	_apply_initial_ready_pose()
-
-
-func _compute_mount_shoulder_arc(pitch_rad: float) -> Vector3:
-	var wp: Vector3 = _rest_pos.get("WeaponMount", Vector3(0.12, 1.18, -0.30)) as Vector3
-	var arp: Vector3 = _rest_pos.get("ArmR", Vector3(0.186, 1.32, 0.0)) as Vector3
-	var dy0: float = wp.y - arp.y
-	var dz0: float = wp.z - arp.z
-	var c_p: float = cos(pitch_rad)
-	var s_p: float = sin(pitch_rad)
-	return Vector3(
-		0.0,
-		dy0 * (c_p - 1.0) - dz0 * s_p,
-		dy0 * s_p + dz0 * (c_p - 1.0)
-	)
-
-
-func _apply_initial_ready_pose() -> void:
-	# Clean tactical low-ready forward -Z stance even before first physics tick
-	var ready_pitch: float = deg_to_rad(-11.0)
-	_aim_raise_blend = ready_pitch
-	var arc: Vector3 = _compute_mount_shoulder_arc(ready_pitch)
-	if is_instance_valid(_node_arm_l) and _rest_pos.has("ArmL") and _rest_rot.has("ArmL"):
-		_node_arm_l.position = _rest_pos["ArmL"] as Vector3
-		_node_arm_l.rotation = (_rest_rot["ArmL"] as Vector3) + Vector3(ready_pitch, 0.0, 0.0)
-	if is_instance_valid(_node_arm_r) and _rest_pos.has("ArmR") and _rest_rot.has("ArmR"):
-		_node_arm_r.position = _rest_pos["ArmR"] as Vector3
-		_node_arm_r.rotation = (_rest_rot["ArmR"] as Vector3) + Vector3(ready_pitch, 0.0, 0.0)
-	if is_instance_valid(_node_weapon_mount) and _rest_pos.has("WeaponMount") and _rest_rot.has("WeaponMount"):
-		_node_weapon_mount.position = (_rest_pos["WeaponMount"] as Vector3) + arc
-		_node_weapon_mount.rotation = (_rest_rot["WeaponMount"] as Vector3) + Vector3(ready_pitch, 0.0, 0.0)
-
-
-func _create_fallback_soldier_mesh() -> Node3D:
-	var r: Node3D = Node3D.new()
-	var mi: MeshInstance3D = MeshInstance3D.new()
-	var cm: CapsuleMesh = CapsuleMesh.new()
-	cm.radius = 0.28
-	cm.height = 1.65
-	var mat: StandardMaterial3D = StandardMaterial3D.new()
-	mat.albedo_color = Color(0.12, 0.12, 0.13)
-	mi.mesh = cm
-	mi.material_override = mat
-	mi.position = Vector3(0.0, 0.85, 0.0)
-	r.add_child(mi)
-	return r
+	var desired_model: String = model_path if model_path != "" else DEFAULT_MODEL_PATH
+	var weapon_glb: String = _resolve_weapon_model_path(weapon_id)
+	if _loaded_model_path != desired_model or not rig_animator.has_skeleton():
+		_loaded_model_path = desired_model
+		_loaded_weapon_id = weapon_id
+		rig_animator.setup(desired_model, weapon_glb)
+	elif _loaded_weapon_id != weapon_id:
+		_loaded_weapon_id = weapon_id
+		rig_animator.mount_weapon(weapon_glb)
 
 
 # --- Archetype Loading & Helpers ---
@@ -1402,20 +1454,24 @@ func _apply_archetype_stats(arch_id: String) -> void:
 		else:
 			data = _fallback_archetypes["kr_rifleman"] as Dictionary
 
-	display_name = str(data.get("display_name", "Linh bo binh Pol Pot"))
+	display_name = str(data.get("display_name", "Lính bộ binh Pol Pot"))
 	weapon_id = str(data.get("weapon", "akm"))
 	weapon_display_name = str(data.get("weapon_display_name", weapon_id.to_upper()))
 	max_hp = maxf(float(data.get("max_hp", 85.0)), 1.0)
 	move_speed = maxf(float(data.get("speed", 4.2)), 0.0)
-	fire_rate = maxf(float(data.get("fire_rate", 0.26)), 0.08)
+	fire_rate = maxf(float(data.get("fire_rate", 0.22)), 0.08)
 	burst_len = maxi(int(data.get("burst_len", 3)), 1)
-	burst_pause = maxf(float(data.get("burst_pause", 1.15)), 0.25)
-	weapon_damage = maxf(float(data.get("damage", 9.0)), 1.0)
-	accuracy = clampf(float(data.get("accuracy", 0.70)), 0.1, 0.99)
-	sight_range = maxf(float(data.get("sight_range", 62.0)), 10.0)
+	burst_pause = maxf(float(data.get("burst_pause", 1.25)), 0.25)
+	mag_size = maxi(int(data.get("mag_size", 100 if weapon_id == GameConstants.WEAPON_RPD else 30)), 1)
+	weapon_damage = maxf(float(data.get("damage", 12.0)), 1.0)
+	accuracy = clampf(float(data.get("accuracy", 0.72)), 0.1, 0.99)
+	sight_range = maxf(float(data.get("sight_range", 66.0)), 10.0)
+	vision_cone_deg = clampf(float(data.get("vision_cone_deg", 110.0)), 40.0, 160.0)
+	aim_acquire_sec = clampf(float(data.get("aim_acquire_sec", 0.35)), 0.10, 1.20)
+	detection_rate = clampf(float(data.get("detection_rate", 1.95)), 0.5, 5.0)
 	preferred_range = maxf(float(data.get("preferred_range", 24.0)), 8.0)
 	flank_bias = clampf(float(data.get("flank_bias", 0.45)), 0.0, 1.0)
-	suppression_power = clampf(float(data.get("suppression_power", 0.10)), 0.02, 0.50)
+	suppression_power = clampf(float(data.get("suppression_power", 0.11)), 0.02, 0.50)
 	is_static = bool(data.get("is_static", false))
 	fires_rockets = bool(data.get("fires_rockets", false))
 	calls_mortar = bool(data.get("calls_mortar", false))
@@ -1436,14 +1492,12 @@ func _resolve_weapon_model_path(w_id: String) -> String:
 			return "res://assets/models/weapons/rpd_lmg.glb"
 		GameConstants.WEAPON_B41:
 			return "res://assets/models/weapons/b41_rpg7.glb"
+		GameConstants.WEAPON_M79:
+			return "res://assets/models/weapons/m79_launcher.glb"
+		GameConstants.WEAPON_K54:
+			return "res://assets/models/weapons/k54_pistol.glb"
 		_:
 			return "res://assets/models/weapons/akm_rifle.glb"
-
-
-func _load_cached_scene(res_path: String) -> PackedScene:
-	if res_path == "" or not ResourceLoader.exists(res_path):
-		return null
-	return load(res_path) as PackedScene
 
 
 func _face_direction(dir_flat: Vector3, delta: float, turn_speed: float) -> void:
@@ -1456,8 +1510,8 @@ func _face_direction(dir_flat: Vector3, delta: float, turn_speed: float) -> void
 
 
 func _get_muzzle_world_pos() -> Vector3:
-	if is_instance_valid(_muzzle_node):
-		return _muzzle_node.global_position
+	if is_instance_valid(rig_animator):
+		return rig_animator.get_muzzle_world_pos()
 	var fwd: Vector3 = -global_transform.basis.z.normalized()
 	return global_position + Vector3(0.0, 1.32 - 0.34 * _crouch_blend, 0.0) + fwd * 0.55
 
@@ -1467,8 +1521,12 @@ func _get_target_aim_point(target: Node3D) -> Vector3:
 		return target.global_position + Vector3(0.0, 1.25, 0.0)
 	if target.is_in_group("player"):
 		var st_val: Variant = target.get("stance")
-		if st_val != null and int(st_val) == GameConstants.Stance.CROUCHING:
-			return target.global_position + Vector3(0.0, 0.85, 0.0)
+		if st_val != null:
+			var st_i: int = int(st_val)
+			if st_i == GameConstants.Stance.PRONE:
+				return target.global_position + Vector3(0.0, 0.38, 0.0)
+			if st_i == GameConstants.Stance.CROUCHING:
+				return target.global_position + Vector3(0.0, 0.85, 0.0)
 		return target.global_position + Vector3(0.0, 1.25, 0.0)
 	return target.global_position + Vector3(0.0, 1.15, 0.0)
 
@@ -1507,8 +1565,7 @@ func _has_los_to_node(target: Node3D, target_pos: Vector3) -> bool:
 	var world: World3D = get_world_3d()
 	if world == null or world.direct_space_state == null:
 		return false
-	var eye_y: float = lerpf(1.52, 1.06, _crouch_blend)
-	var eye_origin: Vector3 = global_position + Vector3(0.0, eye_y, 0.0)
+	var eye_origin: Vector3 = get_eye_world_pos()
 	if eye_origin.distance_squared_to(target_pos) < 0.04:
 		return true
 
@@ -1551,6 +1608,8 @@ func _is_smoke_collider(col_obj: Object) -> bool:
 func _resolve_ballistics() -> ProjectileBallistics:
 	if is_instance_valid(_ballistics):
 		return _ballistics
+	if not is_inside_tree():
+		return null
 	var tree: SceneTree = get_tree()
 	if tree == null:
 		return null
@@ -1669,51 +1728,51 @@ static func _init_fallback_archetypes() -> void:
 		return
 	_fallback_archetypes = {
 		"kr_rifleman": {
-			"display_name": "Linh bo binh Pol Pot",
+			"display_name": "Lính bộ binh Pol Pot",
 			"weapon": "akm", "weapon_display_name": "AKM 7.62mm",
-			"max_hp": 85.0, "speed": 4.2, "fire_rate": 0.26, "burst_len": 3, "burst_pause": 1.15,
-			"damage": 9.0, "accuracy": 0.70, "sight_range": 62.0, "preferred_range": 24.0,
-			"flank_bias": 0.45, "suppression_power": 0.09, "is_static": false,
+			"max_hp": 85.0, "speed": 4.2, "fire_rate": 0.22, "burst_len": 3, "burst_pause": 1.25, "mag_size": 30,
+			"damage": 12.0, "accuracy": 0.72, "sight_range": 66.0, "vision_cone_deg": 110.0, "aim_acquire_sec": 0.35, "detection_rate": 1.95,
+			"preferred_range": 24.0, "flank_bias": 0.45, "suppression_power": 0.11, "is_static": false,
 			"fires_rockets": false, "calls_mortar": false, "model_path": DEFAULT_MODEL_PATH,
 		},
 		"kr_rpd": {
-			"display_name": "Xa thu trung lien RPD",
+			"display_name": "Xạ thủ trung liên RPD",
 			"weapon": "rpd", "weapon_display_name": "RPD 7.62mm",
-			"max_hp": 115.0, "speed": 3.4, "fire_rate": 0.14, "burst_len": 7, "burst_pause": 1.65,
-			"damage": 8.0, "accuracy": 0.62, "sight_range": 72.0, "preferred_range": 36.0,
-			"flank_bias": 0.15, "suppression_power": 0.18, "is_static": false,
+			"max_hp": 115.0, "speed": 3.4, "fire_rate": 0.14, "burst_len": 5, "burst_pause": 1.75, "mag_size": 100,
+			"damage": 11.0, "accuracy": 0.64, "sight_range": 68.0, "vision_cone_deg": 110.0, "aim_acquire_sec": 0.35, "detection_rate": 1.85,
+			"preferred_range": 36.0, "flank_bias": 0.15, "suppression_power": 0.20, "is_static": false,
 			"fires_rockets": false, "calls_mortar": false, "model_path": DEFAULT_MODEL_PATH,
 		},
 		"kr_b40": {
-			"display_name": "Xa thu B40 chong tang",
-			"weapon": "b41", "weapon_display_name": "B40 chong tang",
-			"max_hp": 105.0, "speed": 3.6, "fire_rate": 4.8, "burst_len": 1, "burst_pause": 3.4,
-			"damage": 75.0, "accuracy": 0.78, "sight_range": 75.0, "preferred_range": 38.0,
-			"flank_bias": 0.25, "suppression_power": 0.22, "is_static": false,
+			"display_name": "Xạ thủ B40 chống tăng",
+			"weapon": "b41", "weapon_display_name": "B40 chống tăng",
+			"max_hp": 105.0, "speed": 3.6, "fire_rate": 4.8, "burst_len": 1, "burst_pause": 3.6, "mag_size": 1,
+			"damage": 80.0, "accuracy": 0.78, "sight_range": 70.0, "vision_cone_deg": 110.0, "aim_acquire_sec": 0.45, "detection_rate": 1.80,
+			"preferred_range": 38.0, "flank_bias": 0.25, "suppression_power": 0.22, "is_static": false,
 			"fires_rockets": true, "calls_mortar": false, "model_path": DEFAULT_MODEL_PATH,
 		},
 		"kr_officer": {
-			"display_name": "Chi huy chot Khmer Do",
+			"display_name": "Chỉ huy chốt Khmer Đỏ",
 			"weapon": "akm", "weapon_display_name": "AKM 7.62mm",
-			"max_hp": 130.0, "speed": 4.6, "fire_rate": 0.20, "burst_len": 4, "burst_pause": 0.90,
-			"damage": 11.0, "accuracy": 0.78, "sight_range": 70.0, "preferred_range": 22.0,
-			"flank_bias": 0.65, "suppression_power": 0.11, "is_static": false,
+			"max_hp": 130.0, "speed": 4.6, "fire_rate": 0.19, "burst_len": 4, "burst_pause": 1.05, "mag_size": 30,
+			"damage": 13.5, "accuracy": 0.79, "sight_range": 68.0, "vision_cone_deg": 110.0, "aim_acquire_sec": 0.30, "detection_rate": 2.20,
+			"preferred_range": 22.0, "flank_bias": 0.65, "suppression_power": 0.13, "is_static": false,
 			"fires_rockets": false, "calls_mortar": false, "model_path": DEFAULT_MODEL_PATH,
 		},
 		"kr_dshk_gunner": {
-			"display_name": "Xa thu dai lien DShK 12.7mm",
+			"display_name": "Xạ thủ đại liên DShK 12.7mm",
 			"weapon": "rpd", "weapon_display_name": "DShK 12.7mm",
-			"max_hp": 140.0, "speed": 0.0, "fire_rate": 0.15, "burst_len": 9, "burst_pause": 1.85,
-			"damage": 12.0, "accuracy": 0.68, "sight_range": 95.0, "preferred_range": 48.0,
-			"flank_bias": 0.0, "suppression_power": 0.28, "is_static": true,
+			"max_hp": 140.0, "speed": 0.0, "fire_rate": 0.16, "burst_len": 7, "burst_pause": 1.95, "mag_size": 100,
+			"damage": 15.0, "accuracy": 0.68, "sight_range": 82.0, "vision_cone_deg": 100.0, "aim_acquire_sec": 0.35, "detection_rate": 2.10,
+			"preferred_range": 48.0, "flank_bias": 0.0, "suppression_power": 0.30, "is_static": true,
 			"fires_rockets": false, "calls_mortar": false, "model_path": DEFAULT_MODEL_PATH,
 		},
 		"kr_mortar_crew": {
-			"display_name": "Khau doi coi 82mm dich",
+			"display_name": "Khẩu đội cối 82mm địch",
 			"weapon": "akm", "weapon_display_name": "AKM 7.62mm",
-			"max_hp": 95.0, "speed": 2.2, "fire_rate": 0.32, "burst_len": 2, "burst_pause": 1.35,
-			"damage": 8.5, "accuracy": 0.60, "sight_range": 55.0, "preferred_range": 34.0,
-			"flank_bias": 0.10, "suppression_power": 0.08, "is_static": false,
+			"max_hp": 95.0, "speed": 2.2, "fire_rate": 0.30, "burst_len": 2, "burst_pause": 1.45, "mag_size": 30,
+			"damage": 10.5, "accuracy": 0.62, "sight_range": 56.0, "vision_cone_deg": 110.0, "aim_acquire_sec": 0.45, "detection_rate": 1.65,
+			"preferred_range": 34.0, "flank_bias": 0.10, "suppression_power": 0.09, "is_static": false,
 			"fires_rockets": false, "calls_mortar": true, "mortar_interval": 13.5, "model_path": DEFAULT_MODEL_PATH,
 		},
 	}

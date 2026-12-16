@@ -179,11 +179,11 @@ func _run() -> void:
 			hud2.visible = true
 		await _wait_frames(3)
 
-	# --- 2. CHAPTER 01 (Monsoon Night, Flares, Rain Streaks, Trenches) ---
+	# --- 2. CHAPTER 01 (Monsoon Night, Zero Flares, Rain Streaks, Trenches) ---
 	var b1: Node = main_node.call("start_chapter_direct", "ch01_xa_mat_1977")
 	await _wait_frames(14)
 	var env1: EnvironmentLighting = b1.call("get_environment_lighting") as EnvironmentLighting
-	_assert(env1 != null and env1.get_active_flare_count() >= 1, "[ch01] Night illumination flares active")
+	_assert(env1 != null and env1.get_active_flare_count() == 0, "[ch01] Zero parachute illumination flares active (V3.0 moonlit night)")
 	if not is_headless:
 		var dc1: int = int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 		var pr1: int = int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))

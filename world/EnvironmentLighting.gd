@@ -3,35 +3,16 @@ extends Node3D
 
 # Photorealistic AAA ACES Filmic Environment Lighting & Poly Haven HDRI Sky Controller
 # Manages WorldEnvironment, PanoramaSkyMaterial (with ProceduralSkyMaterial fallback),
-# SSAO/ACES post-FX, mobile-safe Orthogonal DirectionalLight3D rig, horizon-matched
-# exponential height fog, and descending parachute illumination flares.
+# SSAO/ACES post-FX, mobile-safe Orthogonal DirectionalLight3D rig, and horizon-matched
+# exponential height fog across all campaign chapters and the Thao Truong sandbox.
+# Zero parachute illumination flares across all chapters.
 
-const VOLUMETRIC_SMOKE_SHADER: Shader = preload("res://assets/shaders/volumetric_smoke.gdshader")
-const MAX_ACTIVE_FLARES: int = 3
-const CH01_FLARE_RELAUNCH_INTERVAL: float = 24.0
-
+const HDRI_CH00_THAO_TRUONG: String = "res://assets/hdri/ch05_clear_morning.hdr"
 const HDRI_CH01_NIGHT_MONSOON: String = "res://assets/hdri/ch01_night_monsoon.hdr"
 const HDRI_CH02_JUNGLE_DAWN: String = "res://assets/hdri/ch02_jungle_dawn.hdr"
 const HDRI_CH03_OVERCAST_MORNING: String = "res://assets/hdri/ch03_overcast_morning.hdr"
 const HDRI_CH04_CRIMSON_DUSK: String = "res://assets/hdri/ch04_crimson_dusk.hdr"
 const HDRI_CH05_CLEAR_MORNING: String = "res://assets/hdri/ch05_clear_morning.hdr"
-
-
-class IlluminationFlare extends RefCounted:
-	var root: Node3D
-	var light: OmniLight3D
-	var halo_mesh: MeshInstance3D
-	var halo_mat: ShaderMaterial
-	var core_mesh: MeshInstance3D
-	var age: float = 0.0
-	var duration: float = 28.0
-	var base_energy: float = 10.5
-	var descent_speed: float = 0.85
-	var sway_phase: float = 0.0
-	var sway_freq: float = 0.9
-	var drift_vel: Vector2 = Vector2.ZERO
-	var anchor_xz: Vector2 = Vector2.ZERO
-
 
 var _world_env: WorldEnvironment = null
 var _env: Environment = null
@@ -40,22 +21,11 @@ var _panorama_sky_mat: PanoramaSkyMaterial = null
 var _fallback_sky_mat: ProceduralSkyMaterial = null
 var _sun_light: DirectionalLight3D = null
 var _fill_light: DirectionalLight3D = null
-var _flare_container: Node3D = null
-
-var _flare_core_mesh: SphereMesh = null
-var _flare_halo_mesh: SphereMesh = null
-var _flare_chute_mesh: SphereMesh = null
-var _flare_cord_mesh: CylinderMesh = null
-var _flare_core_mat: StandardMaterial3D = null
-var _flare_chute_mat: StandardMaterial3D = null
 
 var _hdri_cache: Dictionary = {}
 var _active_hdri_path: String = ""
-var _active_flares: Array[IlluminationFlare] = []
 var _current_chapter_id: String = ""
 var _sky_reflection_color: Color = Color(0.55, 0.62, 0.68)
-var _night_flare_timer: float = 0.0
-var _night_flare_cycle_index: int = 0
 var _rig_initialized: bool = false
 
 
@@ -66,7 +36,6 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
-	clear_flares()
 	if _panorama_sky_mat != null:
 		_panorama_sky_mat.panorama = null
 	_hdri_cache.clear()
@@ -96,6 +65,7 @@ func _ensure_rig() -> void:
 
 	_env = Environment.new()
 	_env.background_mode = Environment.BG_SKY
+	_env.background_energy_multiplier = 1.0
 	_env.sky = _sky
 	_env.sky_rotation = Vector3.ZERO
 
@@ -104,13 +74,13 @@ func _ensure_rig() -> void:
 	_env.tonemap_exposure = 0.96
 	_env.tonemap_white = 6.5
 
-	# Subtle Crisp HDR Glow (tracers, muzzle flashes, flares & blasts — zero neon washout)
+	# Subtle Crisp HDR Glow (tracers, muzzle flashes, sparks & blasts — zero neon washout)
 	_env.glow_enabled = true
-	_env.glow_intensity = 0.38
-	_env.glow_strength = 0.80
-	_env.glow_bloom = 0.14
-	_env.glow_hdr_threshold = 1.22
-	_env.glow_hdr_scale = 1.5
+	_env.glow_intensity = 0.36
+	_env.glow_strength = 0.78
+	_env.glow_bloom = 0.12
+	_env.glow_hdr_threshold = 1.25
+	_env.glow_hdr_scale = 1.45
 	_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 
 	# Mobile-safe Contact & Crevice Ambient Occlusion (enabled on Forward+ / Compatibility; 0 warnings on Forward Mobile)
@@ -171,46 +141,6 @@ func _ensure_rig() -> void:
 	_fill_light.rotation_degrees = Vector3(-52.0, -135.0, 0.0)
 	add_child(_fill_light)
 
-	# Container & shared geometry/materials for descending parachute illumination flares
-	_flare_container = Node3D.new()
-	_flare_container.name = "IlluminationFlares"
-	add_child(_flare_container)
-	_init_flare_assets()
-
-
-func _init_flare_assets() -> void:
-	_flare_core_mesh = SphereMesh.new()
-	_flare_core_mesh.radius = 0.24
-	_flare_core_mesh.height = 0.48
-	_flare_core_mesh.radial_segments = 10
-	_flare_core_mesh.rings = 6
-
-	_flare_halo_mesh = SphereMesh.new()
-	_flare_halo_mesh.radius = 1.75
-	_flare_halo_mesh.height = 3.50
-	_flare_halo_mesh.radial_segments = 14
-	_flare_halo_mesh.rings = 8
-
-	_flare_chute_mesh = SphereMesh.new()
-	_flare_chute_mesh.radius = 0.85
-	_flare_chute_mesh.height = 0.55
-	_flare_chute_mesh.radial_segments = 10
-	_flare_chute_mesh.rings = 5
-
-	_flare_cord_mesh = CylinderMesh.new()
-	_flare_cord_mesh.top_radius = 0.015
-	_flare_cord_mesh.bottom_radius = 0.015
-	_flare_cord_mesh.height = 1.35
-	_flare_cord_mesh.radial_segments = 5
-
-	_flare_core_mat = StandardMaterial3D.new()
-	_flare_core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_flare_core_mat.albedo_color = Color(5.6, 3.3, 1.0, 1.0)
-
-	_flare_chute_mat = StandardMaterial3D.new()
-	_flare_chute_mat.albedo_color = Color(0.24, 0.25, 0.19)
-	_flare_chute_mat.roughness = 0.92
-
 
 func _load_hdri_cached(hdr_path: String) -> Texture2D:
 	if hdr_path.is_empty():
@@ -265,15 +195,16 @@ func _is_ssao_supported() -> bool:
 
 
 func _apply_shared_post_fx() -> void:
+	_env.background_energy_multiplier = 1.0
 	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	_env.tonemap_white = 6.5
 
 	_env.glow_enabled = true
-	_env.glow_intensity = 0.38
-	_env.glow_strength = 0.80
-	_env.glow_bloom = 0.14
-	_env.glow_hdr_threshold = 1.22
-	_env.glow_hdr_scale = 1.5
+	_env.glow_intensity = 0.36
+	_env.glow_strength = 0.78
+	_env.glow_bloom = 0.12
+	_env.glow_hdr_threshold = 1.25
+	_env.glow_hdr_scale = 1.45
 	_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 
 	_env.ssao_radius = 1.0
@@ -294,57 +225,95 @@ func _apply_shared_post_fx() -> void:
 
 func apply_chapter_preset(chapter_id: String) -> void:
 	_ensure_rig()
-	clear_flares()
 	_current_chapter_id = chapter_id
-	_night_flare_timer = 0.0
-	_night_flare_cycle_index = 0
 	_apply_shared_post_fx()
 
 	match chapter_id:
-		"ch01_xa_mat_1977":
-			# Ch01 Xa Mat 1977 — Monsoon Night: Moonlit indigo clouds, silver-blue moonlight & orange flares
+		"ch00_thao_truong":
+			# Ch00 Thao Truong — Crisp Bright Tropical Daylight for Weapon PBR & Animation Inspection
 			_apply_chapter_sky(
-				HDRI_CH01_NIGHT_MONSOON,
-				0.28,
-				-68.0,
-				Color(0.025, 0.042, 0.105),
-				Color(0.085, 0.125, 0.215),
-				Color(0.020, 0.028, 0.040),
-				Color(0.060, 0.088, 0.140)
+				HDRI_CH00_THAO_TRUONG,
+				0.98,
+				24.0,
+				Color(0.14, 0.40, 0.78),
+				Color(0.76, 0.84, 0.90),
+				Color(0.22, 0.18, 0.13),
+				Color(0.64, 0.60, 0.50)
 			)
 
-			_sun_light.light_color = Color(0.62, 0.76, 1.0)
-			_sun_light.light_energy = 0.68
-			_sun_light.rotation_degrees = Vector3(-38.0, -32.0, 0.0)
-			_sun_light.shadow_opacity = 0.78
+			_sun_light.light_color = Color(1.0, 0.96, 0.88)
+			_sun_light.light_energy = 2.15
+			_sun_light.rotation_degrees = Vector3(-44.0, 38.0, 0.0)
+			_sun_light.shadow_opacity = 0.82
 
-			_fill_light.light_color = Color(0.30, 0.42, 0.66)
-			_fill_light.light_energy = 0.42
-			_fill_light.rotation_degrees = Vector3(-54.0, 148.0, 0.0)
+			_fill_light.light_color = Color(0.58, 0.76, 0.96)
+			_fill_light.light_energy = 0.32
+			_fill_light.rotation_degrees = Vector3(-52.0, -142.0, 0.0)
 
-			_env.tonemap_exposure = 1.08
-			_env.ambient_light_color = Color(0.18, 0.26, 0.42)
-			_env.ambient_light_sky_contribution = 0.58
-			_env.ambient_light_energy = 0.92
+			_env.background_energy_multiplier = 1.0
+			_env.tonemap_exposure = 0.96
+			_env.ambient_light_color = Color(0.46, 0.52, 0.58)
+			_env.ambient_light_sky_contribution = 0.86
+			_env.ambient_light_energy = 0.58
 
 			_env.fog_enabled = true
-			_env.fog_light_color = Color(0.10, 0.15, 0.25)
-			_env.fog_light_energy = 0.88
-			_env.fog_density = 0.0105
-			_env.fog_aerial_perspective = 0.48
-			_env.fog_sun_scatter = 0.20
-			_env.fog_sky_affect = 0.64
-			_env.fog_height = 5.2
-			_env.fog_height_density = 0.048
+			_env.fog_light_color = Color(0.76, 0.80, 0.82)
+			_env.fog_light_energy = 0.92
+			_env.fog_density = 0.0028
+			_env.fog_aerial_perspective = 0.28
+			_env.fog_sun_scatter = 0.30
+			_env.fog_sky_affect = 0.16
+			_env.fog_height = 3.5
+			_env.fog_height_density = 0.008
 
-			_env.adjustment_brightness = 1.02
-			_env.adjustment_contrast = 1.07
+			_env.adjustment_brightness = 1.0
+			_env.adjustment_contrast = 1.05
+			_env.adjustment_saturation = 1.04
+			_sky_reflection_color = Color(0.62, 0.76, 0.90)
+
+		"ch01_xa_mat_1977":
+			# Ch01 Xa Mat 1977 — Moonlit Monsoon Night: Crisp Silver-Blue Moonlight, Zero Flares, Clean 65m Silhouettes
+			_apply_chapter_sky(
+				HDRI_CH01_NIGHT_MONSOON,
+				0.92,
+				-68.0,
+				Color(0.040, 0.068, 0.145),
+				Color(0.120, 0.175, 0.280),
+				Color(0.028, 0.038, 0.055),
+				Color(0.085, 0.125, 0.195)
+			)
+
+			# Cool silver-blue directional moonlight (#9bb4d8)
+			_sun_light.light_color = Color(0.608, 0.706, 0.847)
+			_sun_light.light_energy = 0.95
+			_sun_light.rotation_degrees = Vector3(-40.0, -34.0, 0.0)
+			_sun_light.shadow_opacity = 0.74
+
+			_fill_light.light_color = Color(0.36, 0.48, 0.70)
+			_fill_light.light_energy = 0.34
+			_fill_light.rotation_degrees = Vector3(-56.0, 146.0, 0.0)
+
+			_env.background_energy_multiplier = 0.58
+			_env.tonemap_exposure = 1.10
+			_env.ambient_light_color = Color(0.24, 0.34, 0.52)
+			_env.ambient_light_sky_contribution = 0.65
+			_env.ambient_light_energy = 0.42
+
+			# Pushed-back monsoon mist so jungle and enemy silhouettes read cleanly out to 65m
+			_env.fog_enabled = true
+			_env.fog_light_color = Color(0.14, 0.20, 0.31)
+			_env.fog_light_energy = 0.92
+			_env.fog_density = 0.0068
+			_env.fog_aerial_perspective = 0.42
+			_env.fog_sun_scatter = 0.28
+			_env.fog_sky_affect = 0.44
+			_env.fog_height = 4.2
+			_env.fog_height_density = 0.024
+
+			_env.adjustment_brightness = 1.03
+			_env.adjustment_contrast = 1.06
 			_env.adjustment_saturation = 0.96
-			_sky_reflection_color = Color(0.16, 0.24, 0.38)
-
-			# Launch 2 slow-descending orange Battlefield illumination flares lighting wet rain-slick red dirt
-			spawn_illumination_flare(Vector3(-12.0, 23.0, -22.0), 30.0)
-			spawn_illumination_flare(Vector3(16.0, 28.0, -48.0), 34.0)
+			_sky_reflection_color = Color(0.22, 0.32, 0.48)
 
 		"ch02_lo_go_1977":
 			# Ch02 Lo Go 1977 — Golden Jungle Dawn: Real sunrise HDRI, warm low sun shafts & golden mist
@@ -515,146 +484,13 @@ func apply_chapter_preset(chapter_id: String) -> void:
 			apply_chapter_preset("ch02_lo_go_1977")
 
 
-func spawn_illumination_flare(world_pos: Vector3, duration: float = 28.0) -> void:
-	_ensure_rig()
-	if not is_instance_valid(_flare_container):
-		return
-
-	# Respect strict mobile light budget by retiring oldest flare if cap reached
-	while _active_flares.size() >= MAX_ACTIVE_FLARES:
-		var oldest: IlluminationFlare = _active_flares[0]
-		_active_flares.remove_at(0)
-		if is_instance_valid(oldest.root):
-			oldest.root.queue_free()
-
-	var flare_root: Node3D = Node3D.new()
-	flare_root.name = "Flare_%d" % _active_flares.size()
-	flare_root.position = world_pos
-	_flare_container.add_child(flare_root)
-
-	# Bright incandescent magnesium flare core
-	var core_mi: MeshInstance3D = MeshInstance3D.new()
-	core_mi.mesh = _flare_core_mesh
-	core_mi.material_override = _flare_core_mat
-	core_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	flare_root.add_child(core_mi)
-
-	# Soft Fresnel volumetric amber-orange flare halo (zero hard edges under ACES)
-	var halo_mat: ShaderMaterial = ShaderMaterial.new()
-	halo_mat.shader = VOLUMETRIC_SMOKE_SHADER
-	halo_mat.set_shader_parameter("smoke_color", Color(1.0, 0.58, 0.22, 1.0))
-	halo_mat.set_shader_parameter("emission_color", Color(1.0, 0.46, 0.12, 1.0))
-	halo_mat.set_shader_parameter("emission_strength", 3.1)
-	halo_mat.set_shader_parameter("opacity", 0.52)
-	halo_mat.set_shader_parameter("billow_speed", 1.1)
-	halo_mat.set_shader_parameter("edge_softness", 2.2)
-	halo_mat.set_shader_parameter("displace_amount", 0.14)
-	halo_mat.set_shader_parameter("phase_offset", randf() * 20.0)
-
-	var halo_mi: MeshInstance3D = MeshInstance3D.new()
-	halo_mi.mesh = _flare_halo_mesh
-	halo_mi.material_override = halo_mat
-	halo_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	flare_root.add_child(halo_mi)
-
-	# Parachute canopy & suspension cord above flare
-	var cord_mi: MeshInstance3D = MeshInstance3D.new()
-	cord_mi.mesh = _flare_cord_mesh
-	cord_mi.material_override = _flare_chute_mat
-	cord_mi.position = Vector3(0.0, 0.85, 0.0)
-	cord_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	flare_root.add_child(cord_mi)
-
-	var chute_mi: MeshInstance3D = MeshInstance3D.new()
-	chute_mi.mesh = _flare_chute_mesh
-	chute_mi.material_override = _flare_chute_mat
-	chute_mi.position = Vector3(0.0, 1.65, 0.0)
-	chute_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	flare_root.add_child(chute_mi)
-
-	# Dramatic warm orange OmniLight3D illuminating wet rain-slick red dirt (no shadows on mobile)
-	var omni: OmniLight3D = OmniLight3D.new()
-	omni.light_color = Color(1.0, 0.56, 0.20)
-	omni.light_energy = 10.5
-	omni.omni_range = 76.0
-	omni.omni_attenuation = 1.05
-	omni.shadow_enabled = false
-	flare_root.add_child(omni)
-
-	var inst: IlluminationFlare = IlluminationFlare.new()
-	inst.root = flare_root
-	inst.light = omni
-	inst.halo_mesh = halo_mi
-	inst.halo_mat = halo_mat
-	inst.core_mesh = core_mi
-	inst.age = 0.0
-	inst.duration = maxf(duration, 4.0)
-	inst.base_energy = 10.5
-	inst.descent_speed = randf_range(0.68, 0.95)
-	inst.sway_phase = randf() * TAU
-	inst.sway_freq = randf_range(0.75, 1.15)
-	inst.drift_vel = Vector2(randf_range(-0.45, 0.45), randf_range(-0.35, 0.35))
-	inst.anchor_xz = Vector2(world_pos.x, world_pos.z)
-	_active_flares.append(inst)
+# Legacy no-op compatibility stubs — parachute illumination flares are permanently disabled.
+func spawn_illumination_flare(_world_pos: Vector3, _duration: float = 28.0) -> void:
+	pass
 
 
 func clear_flares() -> void:
-	for inst in _active_flares:
-		if is_instance_valid(inst.root):
-			inst.root.queue_free()
-	_active_flares.clear()
-
-
-func _process(delta: float) -> void:
-	if _active_flares.size() > 0:
-		var idx: int = _active_flares.size() - 1
-		while idx >= 0:
-			var f: IlluminationFlare = _active_flares[idx]
-			f.age += delta
-			if f.age >= f.duration or not is_instance_valid(f.root):
-				if is_instance_valid(f.root):
-					f.root.queue_free()
-				_active_flares.remove_at(idx)
-				idx -= 1
-				continue
-
-			# Smooth parachute descent, pendulum swing, and horizontal monsoon wind drift
-			var pos: Vector3 = f.root.position
-			pos.y = maxf(pos.y - f.descent_speed * delta, 2.5)
-			f.anchor_xz += f.drift_vel * delta
-			var sway: float = sin(f.age * f.sway_freq + f.sway_phase)
-			pos.x = f.anchor_xz.x + sway * 1.15
-			pos.z = f.anchor_xz.y + cos(f.age * f.sway_freq * 0.72 + f.sway_phase) * 0.85
-			f.root.position = pos
-			f.root.rotation.z = sway * 0.14
-
-			# Ignition ramp-in (0.45s) + organic flare sputter flicker + smooth burn-out fade (last 3.2s)
-			var fade_in: float = clampf(f.age / 0.45, 0.0, 1.0)
-			var remaining: float = f.duration - f.age
-			var fade_out: float = clampf(remaining / 3.2, 0.0, 1.0)
-			var flicker: float = 0.86 + 0.10 * sin(f.age * 17.3 + f.sway_phase) + 0.06 * sin(f.age * 31.7)
-			var envelope: float = fade_in * fade_out * flicker
-
-			if is_instance_valid(f.light):
-				f.light.light_energy = f.base_energy * envelope
-			if f.halo_mat != null:
-				f.halo_mat.set_shader_parameter("opacity", 0.52 * fade_in * fade_out)
-				f.halo_mat.set_shader_parameter("emission_strength", 3.1 * envelope)
-			if is_instance_valid(f.core_mesh):
-				var core_s: float = maxf(0.15, envelope)
-				f.core_mesh.scale = Vector3(core_s, core_s, core_s)
-
-			idx -= 1
-
-	# Keep Monsoon Night (Ch01) dramatically illuminated by periodically launching fresh flares
-	if _current_chapter_id == "ch01_xa_mat_1977":
-		_night_flare_timer += delta
-		if _night_flare_timer >= CH01_FLARE_RELAUNCH_INTERVAL and _active_flares.size() < 2:
-			_night_flare_timer = 0.0
-			_night_flare_cycle_index += 1
-			var side: float = -1.0 if (_night_flare_cycle_index % 2 == 0) else 1.0
-			var spawn_pos: Vector3 = Vector3(side * randf_range(10.0, 18.0), randf_range(23.0, 29.0), randf_range(-52.0, -18.0))
-			spawn_illumination_flare(spawn_pos, 30.0)
+	pass
 
 
 func get_world_environment() -> WorldEnvironment:
@@ -681,7 +517,7 @@ func get_sky_reflection_color() -> Color:
 
 
 func get_active_flare_count() -> int:
-	return _active_flares.size()
+	return 0
 
 
 func get_active_hdri_path() -> String:

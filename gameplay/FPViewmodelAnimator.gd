@@ -1,0 +1,952 @@
+class_name FPViewmodelAnimator
+extends Node3D
+
+# Skeletal First-Person Arms + Articulated Weapon Sub-Part Procedural Animator
+# Drives fp_arms.glb (53-bone Skeleton3D + 6 AnimationPlayer clips) in lockstep with
+# per-weapon moving mechanics (BoltCarrier, Magazine, SelectorSwitch, Trigger, DrumMag,
+# TopCover, Bipod, PG7_Warhead, HingedBarrel, Shell40mm, Slide) at 60 FPS mobile budget.
+
+const FP_ARMS_PATH: String = "res://assets/models/weapons/fp_arms.glb"
+const F1_GRENADE_PATH: String = "res://assets/models/weapons/f1_grenade.glb"
+const SMOKE_GRENADE_PATH: String = "res://assets/models/weapons/smoke_grenade.glb"
+
+const CLIP_IDLE: String = "idle_hold"
+const CLIP_FIRE: String = "fire_recoil"
+const CLIP_RELOAD: String = "reload_rifle"
+const CLIP_GRENADE: String = "grenade_throw"
+const CLIP_BANDAGE: String = "bandage_wrap"
+const CLIP_SPRINT: String = "sprint_low"
+
+const GRENADE_ANIM_DURATION: float = 0.56
+const GRENADE_RELEASE_TIME: float = 0.34
+
+const TRACKED_PART_NAMES: Array[String] = [
+	"BoltCarrier",
+	"Magazine",
+	"SelectorSwitch",
+	"Trigger",
+	"DrumMag",
+	"TopCover",
+	"Bipod",
+	"PG7_Warhead",
+	"HingedBarrel",
+	"Shell40mm",
+	"Slide",
+]
+
+var _arms_root: Node3D = null
+var _skeleton: Skeleton3D = null
+var _anim_player: AnimationPlayer = null
+var _clip_map: Dictionary = {} # base_name -> StringName
+var _clip_lengths: Dictionary = {} # base_name -> float
+
+var _left_hand_anchor: Node3D = null
+var _held_frag_node: Node3D = null
+var _held_smoke_node: Node3D = null
+var _held_bandage_node: Node3D = null
+
+var _current_weapon_id: String = GameConstants.WEAPON_AKM
+var _weapon_root: Node3D = null
+var _parts: Dictionary = {} # part_name -> Node3D
+var _rest_pos: Dictionary = {} # part_name -> Vector3
+var _rest_rot: Dictionary = {} # part_name -> Vector3
+var _weapon_rest_db: Dictionary = {} # weapon_instance_id -> { "pos": Dictionary, "rot": Dictionary }
+
+# Procedural locomotion & stance springs
+var _sway_time: float = 0.0
+var _bob_time: float = 0.0
+var _sprint_blend: float = 0.0
+var _stance_roll: float = 0.0
+var _stance_y: float = 0.0
+var _stance_z: float = 0.0
+var _lean_smooth: float = 0.0
+var _bipod_deploy: float = 0.0
+
+# Firing, bolt/slide blowback & selector springs
+var _recoil_z: float = 0.0
+var _recoil_pitch: float = 0.0
+var _recoil_yaw: float = 0.0
+var _recoil_roll: float = 0.0
+var _bolt_cycle: float = 0.0
+var _trigger_pull: float = 0.0
+var _selector_angle: float = 0.0
+var _selector_target_angle: float = 0.0
+var _selector_bump: float = 0.0
+var _fire_anim_timer: float = 0.0
+
+# State tracking for reload, grenade throw & self-bandage
+var _was_reloading: bool = false
+var _reload_duration: float = 2.0
+var _mag_is_empty: bool = false
+
+var _grenade_anim_elapsed: float = -1.0
+var _grenade_anim_type: int = GameConstants.GrenadeType.FRAG
+
+var _bandaging_active: bool = false
+var _bandage_progress: float = 0.0
+var _bandage_blend: float = 0.0
+
+var _active_clip_key: String = ""
+var _initialized: bool = false
+
+
+func _ready() -> void:
+	setup_arms()
+
+
+func _exit_tree() -> void:
+	_parts.clear()
+	_rest_pos.clear()
+	_rest_rot.clear()
+	_weapon_rest_db.clear()
+	_clip_map.clear()
+	_clip_lengths.clear()
+	_weapon_root = null
+	_arms_root = null
+	_skeleton = null
+	_anim_player = null
+	_left_hand_anchor = null
+	_held_frag_node = null
+	_held_smoke_node = null
+	_held_bandage_node = null
+
+
+func setup_arms() -> void:
+	if _initialized:
+		return
+	_initialized = true
+
+	if ResourceLoader.exists(FP_ARMS_PATH):
+		var arms_ps: PackedScene = load(FP_ARMS_PATH) as PackedScene
+		if arms_ps != null:
+			_arms_root = arms_ps.instantiate() as Node3D
+			if _arms_root != null:
+				_arms_root.name = "FPArms"
+				add_child(_arms_root)
+				_disable_shadows_recursive(_arms_root)
+				_skeleton = _find_node_of_type(_arms_root, "Skeleton3D") as Skeleton3D
+				_anim_player = _find_node_of_type(_arms_root, "AnimationPlayer") as AnimationPlayer
+				_cache_animation_clips()
+
+	_build_hand_props()
+	_play_clip(CLIP_IDLE, 0.0, 1.0, true)
+
+
+func bind_weapon(weapon_id: String, weapon_root: Node3D, mag_empty: bool = false, fire_mode: int = GameConstants.FireMode.AUTO) -> void:
+	setup_arms()
+	reset_all_parts_to_rest()
+	if is_instance_valid(_weapon_root):
+		_weapon_root.position = Vector3.ZERO
+		_weapon_root.rotation = Vector3.ZERO
+
+	_current_weapon_id = weapon_id
+	_weapon_root = weapon_root
+	_parts.clear()
+	_rest_pos.clear()
+	_rest_rot.clear()
+	_was_reloading = false
+	_bolt_cycle = 0.0
+	_trigger_pull = 0.0
+	_fire_anim_timer = 0.0
+	_mag_is_empty = mag_empty
+	_selector_target_angle = deg_to_rad(-14.0) if fire_mode == GameConstants.FireMode.SEMI else 0.0
+	_selector_angle = _selector_target_angle
+
+	if not is_instance_valid(_weapon_root):
+		return
+
+	var inst_id: int = _weapon_root.get_instance_id()
+	var has_saved_rest: bool = _weapon_rest_db.has(inst_id)
+	var saved_pos_map: Dictionary = {}
+	var saved_rot_map: Dictionary = {}
+	if has_saved_rest:
+		var db_entry: Dictionary = _weapon_rest_db[inst_id] as Dictionary
+		saved_pos_map = db_entry.get("pos", {}) as Dictionary
+		saved_rot_map = db_entry.get("rot", {}) as Dictionary
+
+	_collect_weapon_parts(_weapon_root)
+
+	for part_name_v in _parts.keys():
+		var part_name: String = str(part_name_v)
+		var part_node: Node3D = _parts[part_name] as Node3D
+		if not is_instance_valid(part_node):
+			continue
+		if has_saved_rest and saved_pos_map.has(part_name):
+			_rest_pos[part_name] = saved_pos_map[part_name] as Vector3
+			_rest_rot[part_name] = saved_rot_map[part_name] as Vector3
+		else:
+			_rest_pos[part_name] = part_node.position
+			_rest_rot[part_name] = part_node.rotation
+			saved_pos_map[part_name] = part_node.position
+			saved_rot_map[part_name] = part_node.rotation
+
+	if not has_saved_rest:
+		_weapon_rest_db[inst_id] = {
+			"pos": saved_pos_map,
+			"rot": saved_rot_map,
+		}
+
+	reset_all_parts_to_rest()
+	_apply_static_ammo_and_selector_pose()
+
+
+func set_arms_offset(offset: Vector3) -> void:
+	if is_instance_valid(_arms_root):
+		_arms_root.position = offset
+
+
+func get_arms_root() -> Node3D:
+	return _arms_root
+
+
+func get_skeleton() -> Skeleton3D:
+	return _skeleton
+
+
+func get_animation_player() -> AnimationPlayer:
+	return _anim_player
+
+
+func get_cached_part(part_name: String) -> Node3D:
+	if _parts.has(part_name):
+		var n: Node3D = _parts[part_name] as Node3D
+		if is_instance_valid(n):
+			return n
+	return null
+
+
+func notify_shot_fired(
+	weapon_id: String,
+	mag_remaining: int,
+	kick_z: float,
+	pitch_deg: float,
+	roll_deg: float
+) -> void:
+	_current_weapon_id = weapon_id
+	_mag_is_empty = (mag_remaining <= 0)
+	_bolt_cycle = 1.0
+	_trigger_pull = 1.0
+	_fire_anim_timer = 0.22
+
+	var pitch_mult: float = 1.25 if weapon_id == GameConstants.WEAPON_M79 else 1.0
+	_recoil_z = clampf(_recoil_z + kick_z, 0.0, 0.14)
+	_recoil_pitch = clampf(_recoil_pitch + deg_to_rad(pitch_deg * 0.72 * pitch_mult), 0.0, deg_to_rad(14.5))
+	_recoil_yaw = clampf(_recoil_yaw + deg_to_rad(-pitch_deg * 0.14 if weapon_id == GameConstants.WEAPON_AKM else randf_range(-0.35, 0.35)), deg_to_rad(-4.5), deg_to_rad(4.5))
+	_recoil_roll = clampf(_recoil_roll + deg_to_rad(roll_deg * 0.85), deg_to_rad(-6.5), deg_to_rad(6.5))
+
+	# Immediate visual state for B41 warhead launch and K54 slide lock
+	if weapon_id == GameConstants.WEAPON_B41:
+		var warhead: Node3D = get_cached_part("PG7_Warhead")
+		if warhead != null:
+			warhead.visible = (mag_remaining > 0)
+
+	if not _bandaging_active and _grenade_anim_elapsed < 0.0:
+		_play_clip(CLIP_FIRE, 0.03, 1.35, true)
+
+
+func set_ammo_empty_state(weapon_id: String, is_empty: bool) -> void:
+	if weapon_id == _current_weapon_id:
+		_mag_is_empty = is_empty
+		if weapon_id == GameConstants.WEAPON_B41:
+			var warhead: Node3D = get_cached_part("PG7_Warhead")
+			if warhead != null:
+				warhead.visible = not is_empty
+
+
+func play_fire_mode_switch(fire_mode: int) -> void:
+	_selector_target_angle = deg_to_rad(-14.0) if fire_mode == GameConstants.FireMode.SEMI else 0.0
+	_selector_bump = 1.0
+
+
+func play_grenade_throw(grenade_type: int) -> void:
+	_grenade_anim_type = grenade_type
+	_grenade_anim_elapsed = 0.0
+	var clip_len: float = float(_clip_lengths.get(CLIP_GRENADE, 0.875))
+	var spd: float = clampf(clip_len / maxf(GRENADE_ANIM_DURATION, 0.25), 1.0, 2.2)
+	_play_clip(CLIP_GRENADE, 0.06, spd, true)
+
+
+func set_bandaging(active: bool, progress: float = 0.0) -> void:
+	var started: bool = active and not _bandaging_active
+	_bandaging_active = active
+	_bandage_progress = clampf(progress, 0.0, 1.0)
+	if started:
+		_play_clip(CLIP_BANDAGE, 0.08, 1.0, true)
+
+
+func is_grenade_anim_active() -> bool:
+	return _grenade_anim_elapsed >= 0.0
+
+
+func reset_all_parts_to_rest() -> void:
+	for part_name_v in _parts.keys():
+		var part_name: String = str(part_name_v)
+		var part_node: Node3D = _parts[part_name] as Node3D
+		if not is_instance_valid(part_node):
+			continue
+		if _rest_pos.has(part_name):
+			part_node.position = _rest_pos[part_name] as Vector3
+		if _rest_rot.has(part_name):
+			part_node.rotation = _rest_rot[part_name] as Vector3
+		part_node.visible = true
+
+
+func update_animation(delta: float, state: Dictionary) -> Dictionary:
+	setup_arms()
+
+	var w_id: String = str(state.get("weapon_id", _current_weapon_id))
+	var ads_weight: float = clampf(float(state.get("ads_weight", 0.0)), 0.0, 1.0)
+	var move_speed_ratio: float = clampf(float(state.get("move_speed_ratio", 0.0)), 0.0, 1.4)
+	var is_sprinting: bool = bool(state.get("is_sprinting", false))
+	var is_sliding: bool = bool(state.get("is_sliding", false))
+	var is_grounded: bool = bool(state.get("is_grounded", true))
+	var stance: int = int(state.get("stance", GameConstants.Stance.STANDING))
+	var is_mounted: bool = bool(state.get("is_mounted", false))
+	var lean_ratio: float = clampf(float(state.get("lean_ratio", 0.0)), -1.0, 1.0)
+	var is_reloading: bool = bool(state.get("is_reloading", false))
+	var reload_progress: float = clampf(float(state.get("reload_progress", 0.0)), 0.0, 1.0)
+	var reload_duration: float = maxf(float(state.get("reload_duration", 2.0)), 0.3)
+	var is_bandaging: bool = bool(state.get("is_bandaging", _bandaging_active))
+	var bandage_prog: float = clampf(float(state.get("bandage_progress", _bandage_progress)), 0.0, 1.0)
+	var mag_ammo: int = int(state.get("mag_ammo", 0 if _mag_is_empty else 1))
+	var fire_mode: int = int(state.get("fire_mode", GameConstants.FireMode.AUTO))
+	var look_sway: Vector2 = state.get("look_sway", Vector2.ZERO) as Vector2
+	var equip_dip: float = clampf(float(state.get("equip_dip", 0.0)), 0.0, 1.0)
+	var actions_blocked: bool = bool(state.get("actions_blocked", false))
+
+	_current_weapon_id = w_id
+	_mag_is_empty = (mag_ammo <= 0)
+	_reload_duration = reload_duration
+	_selector_target_angle = deg_to_rad(-14.0) if fire_mode == GameConstants.FireMode.SEMI else 0.0
+
+	if is_bandaging != _bandaging_active:
+		set_bandaging(is_bandaging, bandage_prog)
+	else:
+		_bandage_progress = bandage_prog
+
+	var is_prone: bool = (stance == GameConstants.Stance.PRONE)
+	var is_crouching: bool = (stance == GameConstants.Stance.CROUCHING)
+
+	# Decay springs
+	var recoil_decay: float = 14.5 if w_id != GameConstants.WEAPON_B41 else 9.5
+	_recoil_z = lerpf(_recoil_z, 0.0, minf(delta * recoil_decay, 1.0))
+	_recoil_pitch = lerpf(_recoil_pitch, 0.0, minf(delta * 13.0, 1.0))
+	_recoil_yaw = lerpf(_recoil_yaw, 0.0, minf(delta * 12.0, 1.0))
+	_recoil_roll = lerpf(_recoil_roll, 0.0, minf(delta * 13.0, 1.0))
+	_bolt_cycle = move_toward(_bolt_cycle, 0.0, delta * 18.0)
+	_trigger_pull = move_toward(_trigger_pull, 0.0, delta * 16.0)
+	_selector_bump = move_toward(_selector_bump, 0.0, delta * 9.0)
+	_selector_angle = lerpf(_selector_angle, _selector_target_angle, minf(delta * 24.0, 1.0))
+
+	if _fire_anim_timer > 0.0:
+		_fire_anim_timer = maxf(_fire_anim_timer - delta, 0.0)
+
+	# Smooth stance, sprint, lean, bipod & bandage blends
+	var want_sprint_low: bool = is_sprinting and not is_sliding and not is_reloading and not _bandaging_active and _grenade_anim_elapsed < 0.0
+	_sprint_blend = lerpf(_sprint_blend, 1.0 if want_sprint_low else 0.0, minf(delta * 9.5, 1.0))
+	_lean_smooth = lerpf(_lean_smooth, lean_ratio, minf(delta * 11.0, 1.0))
+	_bandage_blend = lerpf(_bandage_blend, 1.0 if _bandaging_active else 0.0, minf(delta * 9.0, 1.0))
+
+	var target_stance_roll: float = 0.0
+	var target_stance_y: float = 0.0
+	var target_stance_z: float = 0.0
+	if is_sliding:
+		target_stance_roll = deg_to_rad(-12.0)
+		target_stance_y = -0.028
+	elif is_prone:
+		target_stance_roll = deg_to_rad(-6.0)
+		target_stance_y = -0.022
+		target_stance_z = 0.016
+	elif is_crouching:
+		target_stance_roll = deg_to_rad(-3.0)
+		target_stance_y = -0.012
+	_stance_roll = lerpf(_stance_roll, target_stance_roll, minf(delta * 10.0, 1.0))
+	_stance_y = lerpf(_stance_y, target_stance_y, minf(delta * 10.0, 1.0))
+	_stance_z = lerpf(_stance_z, target_stance_z, minf(delta * 10.0, 1.0))
+
+	var want_bipod: bool = (w_id == GameConstants.WEAPON_RPD) and (is_prone or is_mounted) and not is_reloading and not is_sprinting
+	_bipod_deploy = move_toward(_bipod_deploy, 1.0 if want_bipod else 0.0, delta * 4.2)
+
+	# Advance grenade throw timeline
+	var grenade_dip: float = 0.0
+	if _grenade_anim_elapsed >= 0.0:
+		_grenade_anim_elapsed += delta
+		if _grenade_anim_elapsed >= GRENADE_ANIM_DURATION:
+			_grenade_anim_elapsed = -1.0
+		else:
+			var g_t: float = clampf(_grenade_anim_elapsed / GRENADE_ANIM_DURATION, 0.0, 1.0)
+			grenade_dip = sin(g_t * PI)
+
+	# Update skeletal fp_arms AnimationPlayer state machine
+	_update_skeletal_clips(is_reloading, reload_duration, want_sprint_low)
+	_update_hand_prop_visibility()
+
+	# Breathing & natural figure-8 tactical walk bob
+	_sway_time += delta * 1.45
+	if is_grounded and move_speed_ratio > 0.05:
+		var bob_rate: float = 11.2 if is_sprinting else (5.6 if is_prone else 7.8)
+		_bob_time += delta * bob_rate * clampf(move_speed_ratio, 0.35, 1.25)
+
+	var damp: float = lerpf(1.0, 0.08, ads_weight)
+	if is_mounted:
+		damp *= 0.42
+	elif is_prone:
+		damp *= 0.48
+	elif is_crouching:
+		damp *= 0.78
+
+	var breath_x: float = sin(_sway_time) * 0.0018 * damp
+	var breath_y: float = cos(_sway_time * 2.0) * 0.0014 * damp
+
+	var bob_amp: float = move_speed_ratio * (0.015 if is_sprinting else 0.0082) * damp
+	if not is_grounded or is_sliding:
+		bob_amp *= 0.25
+	var bob_x: float = cos(_bob_time) * bob_amp
+	var bob_y: float = sin(_bob_time * 2.0) * bob_amp * 0.65
+
+	# Apply weapon sub-part mechanics (reload OR active firing/idle)
+	var reload_pose: Dictionary = {"pos": Vector3.ZERO, "rot": Vector3.ZERO}
+	if is_reloading:
+		reload_pose = _animate_weapon_reload(w_id, reload_progress)
+	else:
+		if _was_reloading:
+			reset_all_parts_to_rest()
+		_animate_weapon_idle_and_fire(w_id)
+	_was_reloading = is_reloading
+
+	# Lower ONLY the weapon GLB cleanly during bandage or grenade throw so fp_arms stay in full view!
+	if is_instance_valid(_weapon_root):
+		var drop_weight: float = maxf(_bandage_blend, grenade_dip * 0.55)
+		if drop_weight > 0.005:
+			_weapon_root.position = Vector3(
+				grenade_dip * 0.08,
+				-_bandage_blend * 0.36 - grenade_dip * 0.14,
+				_bandage_blend * 0.12
+			)
+			_weapon_root.rotation = Vector3(
+				deg_to_rad(-36.0) * _bandage_blend + deg_to_rad(-18.0) * grenade_dip,
+				deg_to_rad(14.0) * grenade_dip,
+				deg_to_rad(-16.0) * _bandage_blend
+			)
+			_weapon_root.visible = (_bandage_blend < 0.88)
+		else:
+			_weapon_root.position = Vector3.ZERO
+			_weapon_root.rotation = Vector3.ZERO
+			_weapon_root.visible = true
+
+	# Combine overall WeaponPivot procedural offsets
+	var reload_pos: Vector3 = reload_pose.get("pos", Vector3.ZERO) as Vector3
+	var reload_rot: Vector3 = reload_pose.get("rot", Vector3.ZERO) as Vector3
+
+	var sprint_pos: Vector3 = Vector3(-0.036, -0.056, 0.022) * _sprint_blend * (1.0 - ads_weight)
+	var sprint_rot: Vector3 = Vector3(deg_to_rad(-14.0), deg_to_rad(24.0), deg_to_rad(10.0)) * _sprint_blend * (1.0 - ads_weight)
+
+	var lean_scale: float = lerpf(1.0, 0.55, ads_weight)
+	var lean_roll: float = _lean_smooth * deg_to_rad(-10.0) * lean_scale
+	var lean_x: float = _lean_smooth * 0.022 * (1.0 - ads_weight * 0.65)
+
+	var ads_kick_damp: float = lerpf(1.0, 0.62, ads_weight)
+	var selector_jolt: float = sin(_selector_bump * PI) * 0.008
+
+	var pos_offset: Vector3 = Vector3(
+		breath_x + bob_x + look_sway.x * damp + lean_x + sprint_pos.x + reload_pos.x,
+		breath_y - bob_y + look_sway.y * damp + _stance_y * (1.0 - ads_weight) + sprint_pos.y + reload_pos.y - equip_dip * 0.15 - selector_jolt,
+		_recoil_z + _stance_z * (1.0 - ads_weight) + sprint_pos.z + reload_pos.z
+	)
+	if actions_blocked and not _bandaging_active:
+		pos_offset.y -= 0.22
+
+	var rot_offset: Vector3 = Vector3(
+		_recoil_pitch * ads_kick_damp + sprint_rot.x + reload_rot.x - equip_dip * deg_to_rad(22.0),
+		_recoil_yaw * ads_kick_damp + sprint_rot.y + look_sway.x * 1.25 * damp + reload_rot.y,
+		_recoil_roll * ads_kick_damp + _stance_roll * (1.0 - ads_weight * 0.75) + lean_roll + sprint_rot.z + reload_rot.z + selector_jolt * 4.0
+	)
+
+	return {
+		"pos_offset": pos_offset,
+		"rot_offset": rot_offset,
+	}
+
+
+# ==============================================================================
+# SKELETAL ANIMATION & HAND PROP HELPERS
+# ==============================================================================
+
+func _update_skeletal_clips(is_reloading: bool, reload_duration: float, want_sprint_low: bool) -> void:
+	if not is_instance_valid(_anim_player):
+		return
+
+	if _bandaging_active:
+		if _active_clip_key != CLIP_BANDAGE or not _anim_player.is_playing():
+			_play_clip(CLIP_BANDAGE, 0.08, 1.0, false)
+		return
+
+	if _grenade_anim_elapsed >= 0.0:
+		if _active_clip_key != CLIP_GRENADE:
+			var g_len: float = float(_clip_lengths.get(CLIP_GRENADE, 0.875))
+			_play_clip(CLIP_GRENADE, 0.06, clampf(g_len / GRENADE_ANIM_DURATION, 1.0, 2.2), true)
+		return
+
+	if is_reloading:
+		if not _was_reloading or _active_clip_key != CLIP_RELOAD:
+			var r_len: float = float(_clip_lengths.get(CLIP_RELOAD, 1.542))
+			var r_spd: float = clampf(r_len / maxf(reload_duration, 0.4), 0.35, 2.2)
+			_play_clip(CLIP_RELOAD, 0.08, r_spd, true)
+		return
+
+	if _fire_anim_timer > 0.0:
+		return
+
+	if want_sprint_low:
+		if _active_clip_key != CLIP_SPRINT or not _anim_player.is_playing():
+			_play_clip(CLIP_SPRINT, 0.12, 1.15, false)
+	else:
+		if _active_clip_key != CLIP_IDLE or not _anim_player.is_playing():
+			_play_clip(CLIP_IDLE, 0.12, 1.0, false)
+
+
+func _update_hand_prop_visibility() -> void:
+	var show_grenade: bool = (_grenade_anim_elapsed >= 0.03 and _grenade_anim_elapsed < GRENADE_RELEASE_TIME)
+	if is_instance_valid(_held_frag_node):
+		_held_frag_node.visible = show_grenade and (_grenade_anim_type == GameConstants.GrenadeType.FRAG)
+	if is_instance_valid(_held_smoke_node):
+		_held_smoke_node.visible = show_grenade and (_grenade_anim_type == GameConstants.GrenadeType.SMOKE)
+	if is_instance_valid(_held_bandage_node):
+		_held_bandage_node.visible = _bandaging_active
+		if _bandaging_active:
+			_held_bandage_node.rotation.y = _bandage_progress * TAU * 2.0
+
+
+func _play_clip(clip_key: String, blend_sec: float, speed: float, restart_if_same: bool) -> void:
+	if not is_instance_valid(_anim_player):
+		return
+	if not _clip_map.has(clip_key):
+		return
+	var anim_name: StringName = _clip_map[clip_key] as StringName
+	if not restart_if_same and _active_clip_key == clip_key and _anim_player.is_playing():
+		return
+	_active_clip_key = clip_key
+	if restart_if_same and _anim_player.current_animation == String(anim_name):
+		_anim_player.stop()
+	_anim_player.play(anim_name, blend_sec, speed)
+
+
+func _cache_animation_clips() -> void:
+	_clip_map.clear()
+	_clip_lengths.clear()
+	if not is_instance_valid(_anim_player):
+		return
+	var anim_list: PackedStringArray = _anim_player.get_animation_list()
+	var wanted: Array[String] = [CLIP_IDLE, CLIP_FIRE, CLIP_RELOAD, CLIP_GRENADE, CLIP_BANDAGE, CLIP_SPRINT]
+	for key in wanted:
+		var matched: StringName = &""
+		if _anim_player.has_animation(StringName(key)):
+			matched = StringName(key)
+		else:
+			for raw_name in anim_list:
+				if raw_name == key or raw_name.ends_with("/" + key):
+					matched = StringName(raw_name)
+					break
+		if matched != &"":
+			_clip_map[key] = matched
+			var anim_res: Animation = _anim_player.get_animation(matched)
+			if anim_res != null:
+				_clip_lengths[key] = maxf(anim_res.length, 0.1)
+
+
+func _build_hand_props() -> void:
+	if is_instance_valid(_skeleton) and _skeleton.find_bone("hand_l") >= 0:
+		var ba: BoneAttachment3D = BoneAttachment3D.new()
+		ba.name = "LeftHandPropAnchor"
+		ba.bone_name = "hand_l"
+		_skeleton.add_child(ba)
+		_left_hand_anchor = ba
+	else:
+		var fallback_anchor: Node3D = Node3D.new()
+		fallback_anchor.name = "LeftHandPropAnchorFallback"
+		fallback_anchor.position = Vector3(-0.08, -0.04, -0.22)
+		add_child(fallback_anchor)
+		_left_hand_anchor = fallback_anchor
+
+	# Held F1 Frag Grenade
+	_held_frag_node = _instantiate_prop_scene(F1_GRENADE_PATH, Color(0.24, 0.34, 0.18), "HeldF1Grenade")
+	_held_frag_node.position = Vector3(0.0, 0.045, 0.02)
+	_held_frag_node.visible = false
+	_left_hand_anchor.add_child(_held_frag_node)
+
+	# Held Smoke Canister
+	_held_smoke_node = _instantiate_prop_scene(SMOKE_GRENADE_PATH, Color(0.62, 0.56, 0.24), "HeldSmokeGrenade")
+	_held_smoke_node.position = Vector3(0.0, 0.045, 0.02)
+	_held_smoke_node.visible = false
+	_left_hand_anchor.add_child(_held_smoke_node)
+
+	# Clean White Field Bandage Roll
+	var bandage_root: Node3D = Node3D.new()
+	bandage_root.name = "HeldFieldBandage"
+	var roll_mi: MeshInstance3D = MeshInstance3D.new()
+	var roll_mesh: CylinderMesh = CylinderMesh.new()
+	roll_mesh.top_radius = 0.026
+	roll_mesh.bottom_radius = 0.026
+	roll_mesh.height = 0.078
+	roll_mesh.radial_segments = 10
+	var roll_mat: StandardMaterial3D = StandardMaterial3D.new()
+	roll_mat.albedo_color = Color(0.92, 0.90, 0.84)
+	roll_mat.roughness = 0.88
+	roll_mi.mesh = roll_mesh
+	roll_mi.material_override = roll_mat
+	roll_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	bandage_root.add_child(roll_mi)
+
+	var strap_mi: MeshInstance3D = MeshInstance3D.new()
+	var strap_mesh: BoxMesh = BoxMesh.new()
+	strap_mesh.size = Vector3(0.058, 0.014, 0.058)
+	var strap_mat: StandardMaterial3D = StandardMaterial3D.new()
+	strap_mat.albedo_color = Color(0.68, 0.18, 0.14)
+	strap_mat.roughness = 0.80
+	strap_mi.mesh = strap_mesh
+	strap_mi.material_override = strap_mat
+	strap_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	bandage_root.add_child(strap_mi)
+
+	bandage_root.position = Vector3(0.01, 0.04, 0.015)
+	bandage_root.rotation_degrees = Vector3(0.0, 0.0, 75.0)
+	bandage_root.visible = false
+	_left_hand_anchor.add_child(bandage_root)
+	_held_bandage_node = bandage_root
+
+
+func _instantiate_prop_scene(res_path: String, fallback_col: Color, node_name: String) -> Node3D:
+	if ResourceLoader.exists(res_path):
+		var ps: PackedScene = load(res_path) as PackedScene
+		if ps != null:
+			var inst: Node3D = ps.instantiate() as Node3D
+			if inst != null:
+				inst.name = node_name
+				_disable_shadows_recursive(inst)
+				return inst
+	var root_n: Node3D = Node3D.new()
+	root_n.name = node_name
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	var sm: SphereMesh = SphereMesh.new()
+	sm.radius = 0.036
+	sm.height = 0.072
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	mat.albedo_color = fallback_col
+	mi.mesh = sm
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root_n.add_child(mi)
+	return root_n
+
+
+# ==============================================================================
+# PER-WEAPON MECHANICAL SUB-PART ANIMATIONS
+# ==============================================================================
+
+func _apply_static_ammo_and_selector_pose() -> void:
+	var sel: Node3D = get_cached_part("SelectorSwitch")
+	if sel != null and _rest_rot.has("SelectorSwitch"):
+		var rr: Vector3 = _rest_rot["SelectorSwitch"] as Vector3
+		sel.rotation = rr + Vector3(_selector_angle, 0.0, 0.0)
+
+	if _current_weapon_id == GameConstants.WEAPON_B41:
+		var warhead: Node3D = get_cached_part("PG7_Warhead")
+		if warhead != null:
+			warhead.visible = not _mag_is_empty
+	elif _current_weapon_id == GameConstants.WEAPON_K54:
+		var slide: Node3D = get_cached_part("Slide")
+		if slide != null and _rest_pos.has("Slide"):
+			var rp: Vector3 = _rest_pos["Slide"] as Vector3
+			slide.position = rp + Vector3(0.0, 0.0, 0.038 if _mag_is_empty else 0.0)
+
+
+func _animate_weapon_idle_and_fire(w_id: String) -> void:
+	match w_id:
+		GameConstants.WEAPON_AKM:
+			var bolt: Node3D = get_cached_part("BoltCarrier")
+			if bolt != null and _rest_pos.has("BoltCarrier"):
+				var rp: Vector3 = _rest_pos["BoltCarrier"] as Vector3
+				bolt.position = rp + Vector3(0.0, 0.0, 0.075 * _bolt_cycle)
+			var trig: Node3D = get_cached_part("Trigger")
+			if trig != null and _rest_rot.has("Trigger"):
+				var rr: Vector3 = _rest_rot["Trigger"] as Vector3
+				trig.rotation = rr + Vector3(deg_to_rad(-22.0) * _trigger_pull, 0.0, 0.0)
+			var sel: Node3D = get_cached_part("SelectorSwitch")
+			if sel != null and _rest_rot.has("SelectorSwitch"):
+				var srr: Vector3 = _rest_rot["SelectorSwitch"] as Vector3
+				sel.rotation = srr + Vector3(_selector_angle, 0.0, 0.0)
+
+		GameConstants.WEAPON_RPD:
+			var bolt_r: Node3D = get_cached_part("BoltCarrier")
+			if bolt_r != null and _rest_pos.has("BoltCarrier"):
+				var rp_r: Vector3 = _rest_pos["BoltCarrier"] as Vector3
+				bolt_r.position = rp_r + Vector3(0.0, 0.0, 0.085 * _bolt_cycle)
+			var trig_r: Node3D = get_cached_part("Trigger")
+			if trig_r != null and _rest_rot.has("Trigger"):
+				var rr_r: Vector3 = _rest_rot["Trigger"] as Vector3
+				trig_r.rotation = rr_r + Vector3(deg_to_rad(-20.0) * _trigger_pull, 0.0, 0.0)
+			var bipod: Node3D = get_cached_part("Bipod")
+			if bipod != null and _rest_rot.has("Bipod") and _rest_pos.has("Bipod"):
+				var bp_rot: Vector3 = _rest_rot["Bipod"] as Vector3
+				var bp_pos: Vector3 = _rest_pos["Bipod"] as Vector3
+				bipod.rotation = bp_rot + Vector3(deg_to_rad(90.0) * _bipod_deploy, 0.0, 0.0)
+				bipod.position = bp_pos + Vector3(0.0, -0.10, 0.42) * _bipod_deploy
+
+		GameConstants.WEAPON_B41:
+			var warhead: Node3D = get_cached_part("PG7_Warhead")
+			if warhead != null:
+				warhead.visible = not _mag_is_empty
+				if _rest_pos.has("PG7_Warhead"):
+					warhead.position = _rest_pos["PG7_Warhead"] as Vector3
+				if _rest_rot.has("PG7_Warhead"):
+					warhead.rotation = _rest_rot["PG7_Warhead"] as Vector3
+
+		GameConstants.WEAPON_M79:
+			var barrel: Node3D = get_cached_part("HingedBarrel")
+			if barrel != null and _rest_rot.has("HingedBarrel"):
+				barrel.rotation = _rest_rot["HingedBarrel"] as Vector3
+			var shell: Node3D = get_cached_part("Shell40mm")
+			if shell != null and _rest_pos.has("Shell40mm"):
+				shell.position = _rest_pos["Shell40mm"] as Vector3
+				shell.visible = true
+
+		GameConstants.WEAPON_K54:
+			var slide: Node3D = get_cached_part("Slide")
+			if slide != null and _rest_pos.has("Slide"):
+				var sl_rp: Vector3 = _rest_pos["Slide"] as Vector3
+				var slide_back: float = 1.0 if _mag_is_empty else _bolt_cycle
+				slide.position = sl_rp + Vector3(0.0, 0.0, 0.038 * slide_back)
+
+
+func _animate_weapon_reload(w_id: String, p: float) -> Dictionary:
+	var pos: Vector3 = Vector3.ZERO
+	var rot: Vector3 = Vector3.ZERO
+
+	match w_id:
+		GameConstants.WEAPON_AKM:
+			# Phase 1 (0.00-0.18): Tilt rifle left; Phase 2 (0.18-0.45): Rock & drop Magazine;
+			# Phase 3 (0.45-0.72): Rock-in fresh Magazine; Phase 4 (0.75-0.92): Rack BoltCarrier; Phase 5: Return
+			var cant_w: float = _phase_trapezoid(p, 0.0, 0.16, 0.86, 1.0)
+			pos = Vector3(-0.025 * cant_w, -0.048 * cant_w, 0.025 * cant_w)
+			rot = Vector3(deg_to_rad(-8.0) * cant_w, deg_to_rad(14.0) * cant_w, deg_to_rad(28.0) * cant_w)
+
+			var mag: Node3D = get_cached_part("Magazine")
+			if mag != null and _rest_pos.has("Magazine") and _rest_rot.has("Magazine"):
+				var mrp: Vector3 = _rest_pos["Magazine"] as Vector3
+				var mrr: Vector3 = _rest_rot["Magazine"] as Vector3
+				if p >= 0.18 and p < 0.45:
+					var t_out: float = _smooth01((p - 0.18) / 0.27)
+					mag.visible = (p < 0.43)
+					mag.rotation = mrr + Vector3(deg_to_rad(24.0) * minf(t_out * 1.8, 1.0), 0.0, 0.0)
+					mag.position = mrp + Vector3(0.0, -0.24 * t_out * t_out, -0.04 * t_out)
+				elif p >= 0.45 and p < 0.74:
+					var t_in: float = _smooth01((p - 0.45) / 0.27)
+					mag.visible = (p > 0.47)
+					var inv: float = 1.0 - t_in
+					mag.rotation = mrr + Vector3(deg_to_rad(22.0) * inv, 0.0, 0.0)
+					mag.position = mrp + Vector3(0.0, -0.24 * inv, -0.03 * inv)
+				else:
+					mag.visible = true
+					mag.position = mrp
+					mag.rotation = mrr
+
+			# Seating bump at mag lock
+			if p >= 0.69 and p <= 0.76:
+				pos.y += sin(((p - 0.69) / 0.07) * PI) * 0.016
+
+			var bolt: Node3D = get_cached_part("BoltCarrier")
+			if bolt != null and _rest_pos.has("BoltCarrier"):
+				var brp: Vector3 = _rest_pos["BoltCarrier"] as Vector3
+				var rack_w: float = 0.0
+				if p >= 0.75 and p <= 0.92:
+					rack_w = sin(((p - 0.75) / 0.17) * PI)
+					pos.z += rack_w * 0.018
+					rot.z -= rack_w * deg_to_rad(8.0)
+				bolt.position = brp + Vector3(0.0, 0.0, 0.075 * rack_w)
+
+		GameConstants.WEAPON_RPD:
+			# Phase 1 (0.0-0.20): Open TopCover upward 72 deg; Phase 2 (0.20-0.48): Drop DrumMag;
+			# Phase 3 (0.48-0.74): Seat DrumMag; Phase 4 (0.76-0.90): Slam TopCover shut; Phase 5: Rack BoltCarrier
+			var cant_r: float = _phase_trapezoid(p, 0.0, 0.14, 0.88, 1.0)
+			pos = Vector3(-0.02 * cant_r, -0.055 * cant_r, 0.028 * cant_r)
+			rot = Vector3(deg_to_rad(-10.0) * cant_r, deg_to_rad(12.0) * cant_r, deg_to_rad(16.0) * cant_r)
+
+			var cover: Node3D = get_cached_part("TopCover")
+			if cover != null and _rest_rot.has("TopCover"):
+				var crr: Vector3 = _rest_rot["TopCover"] as Vector3
+				var open_w: float = _phase_trapezoid(p, 0.02, 0.20, 0.76, 0.89)
+				# Rear-extending TopCover rotates around -X to swing upward +72 deg cleanly
+				cover.rotation = crr + Vector3(deg_to_rad(-72.0) * open_w, 0.0, 0.0)
+
+			var drum: Node3D = get_cached_part("DrumMag")
+			if drum != null and _rest_pos.has("DrumMag"):
+				var drp: Vector3 = _rest_pos["DrumMag"] as Vector3
+				if p >= 0.20 and p < 0.48:
+					var td_out: float = _smooth01((p - 0.20) / 0.28)
+					drum.visible = (p < 0.46)
+					drum.position = drp + Vector3(-0.04 * td_out, -0.26 * td_out, 0.02 * td_out)
+				elif p >= 0.48 and p < 0.75:
+					var td_in: float = _smooth01((p - 0.48) / 0.26)
+					drum.visible = (p > 0.50)
+					var dinv: float = 1.0 - td_in
+					drum.position = drp + Vector3(-0.03 * dinv, -0.26 * dinv, 0.02 * dinv)
+				else:
+					drum.visible = true
+					drum.position = drp
+
+			if p >= 0.86 and p <= 0.92:
+				pos.y -= sin(((p - 0.86) / 0.06) * PI) * 0.020
+
+			var bolt_r: Node3D = get_cached_part("BoltCarrier")
+			if bolt_r != null and _rest_pos.has("BoltCarrier"):
+				var brp_r: Vector3 = _rest_pos["BoltCarrier"] as Vector3
+				var rack_r: float = 0.0
+				if p >= 0.90 and p <= 0.98:
+					rack_r = sin(((p - 0.90) / 0.08) * PI)
+					pos.z += rack_r * 0.022
+				bolt_r.position = brp_r + Vector3(0.0, 0.0, 0.085 * rack_r)
+
+		GameConstants.WEAPON_B41:
+			# Phase 1 (0.0-0.25): Tilt launcher downward; Phase 2 (0.30-0.78): Slide PG7_Warhead into bore;
+			# Phase 3 (0.78-1.0): Shoulder lock
+			var tilt_w: float = _phase_trapezoid(p, 0.0, 0.24, 0.78, 1.0)
+			pos = Vector3(-0.04 * tilt_w, -0.095 * tilt_w, 0.04 * tilt_w)
+			rot = Vector3(deg_to_rad(-24.0) * tilt_w, deg_to_rad(18.0) * tilt_w, deg_to_rad(12.0) * tilt_w)
+
+			var warhead: Node3D = get_cached_part("PG7_Warhead")
+			if warhead != null and _rest_pos.has("PG7_Warhead") and _rest_rot.has("PG7_Warhead"):
+				var wrp: Vector3 = _rest_pos["PG7_Warhead"] as Vector3
+				var wrr: Vector3 = _rest_rot["PG7_Warhead"] as Vector3
+				if p < 0.29:
+					warhead.visible = false
+				elif p <= 0.78:
+					warhead.visible = true
+					var tw: float = _smooth01((p - 0.29) / 0.49)
+					warhead.position = wrp + Vector3(0.0, 0.0, -0.46 * (1.0 - tw))
+					warhead.rotation = wrr + Vector3(0.0, 0.0, deg_to_rad(28.0) * (1.0 - tw))
+				else:
+					warhead.visible = true
+					warhead.position = wrp
+					warhead.rotation = wrr
+
+			if p >= 0.74 and p <= 0.82:
+				pos.z += sin(((p - 0.74) / 0.08) * PI) * 0.025
+
+		GameConstants.WEAPON_M79:
+			# Phase 1 (0.0-0.25): Break-open HingedBarrel downward 42 deg;
+			# Phase 2 (0.25-0.45): Eject Shell40mm backward; Phase 3 (0.48-0.75): Insert fresh Shell40mm;
+			# Phase 4 (0.78-1.0): Snap HingedBarrel shut
+			var cant_m: float = _phase_trapezoid(p, 0.0, 0.18, 0.80, 1.0)
+			pos = Vector3(-0.02 * cant_m, -0.042 * cant_m, 0.02 * cant_m)
+			rot = Vector3(deg_to_rad(-6.0) * cant_m, deg_to_rad(10.0) * cant_m, deg_to_rad(14.0) * cant_m)
+
+			var barrel: Node3D = get_cached_part("HingedBarrel")
+			if barrel != null and _rest_rot.has("HingedBarrel"):
+				var brr: Vector3 = _rest_rot["HingedBarrel"] as Vector3
+				var break_w: float = _phase_trapezoid(p, 0.02, 0.24, 0.78, 0.94)
+				# Forward-extending HingedBarrel rotates around -X to break downward 42 deg cleanly
+				barrel.rotation = brr + Vector3(deg_to_rad(-42.0) * break_w, 0.0, 0.0)
+
+			var shell: Node3D = get_cached_part("Shell40mm")
+			if shell != null and _rest_pos.has("Shell40mm"):
+				var srp: Vector3 = _rest_pos["Shell40mm"] as Vector3
+				if p >= 0.25 and p < 0.46:
+					var ts_out: float = _smooth01((p - 0.25) / 0.21)
+					shell.visible = (p < 0.44)
+					shell.position = srp + Vector3(0.0, -0.03 * ts_out, 0.19 * ts_out)
+				elif p >= 0.48 and p < 0.76:
+					var ts_in: float = _smooth01((p - 0.48) / 0.27)
+					shell.visible = (p > 0.50)
+					var sinv: float = 1.0 - ts_in
+					shell.position = srp + Vector3(0.0, 0.015 * sinv, 0.18 * sinv)
+				else:
+					shell.visible = true
+					shell.position = srp
+
+			# Crisp barrel-snap shut pulse
+			if p >= 0.90 and p <= 0.98:
+				rot.x += sin(((p - 0.90) / 0.08) * PI) * deg_to_rad(6.5)
+
+		GameConstants.WEAPON_K54:
+			# Phase 1 (0.0-0.38): Drop Magazine out of grip; Phase 2 (0.42-0.75): Slam fresh Magazine up;
+			# Phase 3 (0.78-0.95): Release locked Slide forward
+			var cant_k: float = _phase_trapezoid(p, 0.0, 0.16, 0.84, 1.0)
+			pos = Vector3(-0.02 * cant_k, -0.036 * cant_k, 0.02 * cant_k)
+			rot = Vector3(deg_to_rad(12.0) * cant_k, deg_to_rad(14.0) * cant_k, deg_to_rad(24.0) * cant_k)
+
+			var kmag: Node3D = get_cached_part("Magazine")
+			if kmag != null and _rest_pos.has("Magazine"):
+				var kmrp: Vector3 = _rest_pos["Magazine"] as Vector3
+				if p < 0.38:
+					var tk_out: float = _smooth01(p / 0.36)
+					kmag.visible = (p < 0.36)
+					kmag.position = kmrp + Vector3(0.0, -0.17 * tk_out, 0.045 * tk_out)
+				elif p >= 0.42 and p < 0.76:
+					var tk_in: float = _smooth01((p - 0.42) / 0.33)
+					kmag.visible = (p > 0.44)
+					var kinv: float = 1.0 - tk_in
+					kmag.position = kmrp + Vector3(0.0, -0.17 * kinv, 0.045 * kinv)
+				else:
+					kmag.visible = true
+					kmag.position = kmrp
+
+			var kslide: Node3D = get_cached_part("Slide")
+			if kslide != null and _rest_pos.has("Slide"):
+				var ksrp: Vector3 = _rest_pos["Slide"] as Vector3
+				var slide_w: float = 1.0 if p < 0.78 else (1.0 - _smooth01((p - 0.78) / 0.14))
+				kslide.position = ksrp + Vector3(0.0, 0.0, 0.038 * slide_w)
+				if p >= 0.88 and p <= 0.96:
+					pos.z -= sin(((p - 0.88) / 0.08) * PI) * 0.012
+
+		_:
+			var curve: float = pow(sin(p * PI), 0.85)
+			pos = Vector3(0.0, -0.10 * curve, 0.03 * curve)
+			rot = Vector3(deg_to_rad(-18.0) * curve, deg_to_rad(12.0) * curve, deg_to_rad(22.0) * curve)
+
+	return {
+		"pos": pos,
+		"rot": rot,
+	}
+
+
+# ==============================================================================
+# UTILITY HELPERS
+# ==============================================================================
+
+func _collect_weapon_parts(node: Node) -> void:
+	if node is Node3D and TRACKED_PART_NAMES.has(node.name):
+		_parts[node.name] = node as Node3D
+	for child in node.get_children():
+		_collect_weapon_parts(child)
+
+
+func _find_node_of_type(node: Node, type_name: String) -> Node:
+	if node.get_class() == type_name:
+		return node
+	for child in node.get_children():
+		var found: Node = _find_node_of_type(child, type_name)
+		if found != null:
+			return found
+	return null
+
+
+func _disable_shadows_recursive(node: Node) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for child in node.get_children():
+		_disable_shadows_recursive(child)
+
+
+func _smooth01(t: float) -> float:
+	var c: float = clampf(t, 0.0, 1.0)
+	return c * c * (3.0 - 2.0 * c)
+
+
+func _phase_trapezoid(p: float, in_start: float, in_end: float, out_start: float, out_end: float) -> float:
+	if p <= in_start or p >= out_end:
+		return 0.0
+	if p < in_end:
+		return _smooth01((p - in_start) / maxf(in_end - in_start, 0.001))
+	if p <= out_start:
+		return 1.0
+	return 1.0 - _smooth01((p - out_start) / maxf(out_end - out_start, 0.001))

@@ -1,0 +1,240 @@
+{
+	"chapter_id": "ch00_thao_truong",
+	"chapter_number": 0,
+	"date_label": "THAO TRƯỜNG 1977",
+	"location_label": "THAO TRƯỜNG HUẤN LUYỆN TỔNG HỢP - TÂY NINH",
+	"title": "THAO TRƯỜNG THỰC ĐỊA",
+	"subtitle": "Kiểm thử súng, đạn đạo, va chạm địa vật, ngụy trang và AI Tiểu đội 3",
+	"briefing_paragraphs": [
+		"Trước giờ xuất kích ra tuyến biên giới Tây Nam năm 1977, Tiểu đội 3 'Bão Lửa' tổ chức buổi diễn tập thực địa tổng hợp tại thao trường rừng khộp Tây Ninh nhằm hiệu chỉnh vũ khí, kiểm tra đường đạn xuyên phá vật cản và phối hợp tác chiến tổ 4 người.",
+		"Khu vực thao trường bố trí đầy đủ địa vật thực tế gồm tuyến bao cát, tường gạch, thùng nhiên liệu dễ nổ, ổ đại liên DShK 12.7mm, lô cốt gỗ đất cùng các vạt rừng dầu khộp, tre gai hai bên sườn phục vụ huấn luyện ẩn nấp ngụy trang.",
+		"Đồng chí QUAN-31 có thể thử nghiệm chế độ bắn, nghiêng người bắn qua góc khuất, bò trườn, tự băng bó, đánh dấu mục tiêu cho Tiểu đội 3 và tiêu diệt cụm lô cốt phía bắc trước khu vực sông diễn tập."
+	],
+	"default_loadout": {
+		"primary": "akm",
+		"secondary": "b41"
+	},
+	"terrain": {
+		"size": [180.0, 220.0],
+		"height_amp": 2.4,
+		"has_river": true,
+		"river_z": -58.0,
+		"river_width": 14.0,
+		"road_width": 14.0,
+		"biome": "dipterocarp_jungle"
+	},
+	"player_spawn": [0.0, 0.0, 48.0],
+	"squad_spawns": [
+		[-4.0, 0.0, 44.0],
+		[4.0, 0.0, 44.0],
+		[-1.5, 0.0, 46.5]
+	],
+	"destructibles": [
+		{
+			"id": "sb_ch00_01",
+			"type": "sandbag_wall",
+			"pos": [-3.8, 0.0, 33.0],
+			"rot_y": 8.0
+		},
+		{
+			"id": "sb_ch00_02",
+			"type": "sandbag_wall",
+			"pos": [3.8, 0.0, 33.0],
+			"rot_y": -8.0
+		},
+		{
+			"id": "barrel_ch00_01",
+			"type": "fuel_barrel",
+			"pos": [0.8, 0.0, 26.0],
+			"rot_y": 0.0
+		},
+		{
+			"id": "wall_ch00_01",
+			"type": "brick_wall",
+			"pos": [-4.8, 0.0, 22.0],
+			"rot_y": 6.0
+		},
+		{
+			"id": "wall_ch00_02",
+			"type": "brick_wall",
+			"pos": [6.0, 0.0, 21.5],
+			"rot_y": -6.0
+		},
+		{
+			"id": "barrel_ch00_02",
+			"type": "fuel_barrel",
+			"pos": [-2.2, 0.0, 20.5],
+			"rot_y": 25.0
+		},
+		{
+			"id": "sb_ch00_03",
+			"type": "sandbag_wall",
+			"pos": [0.0, 0.0, 12.0],
+			"rot_y": 0.0
+		},
+		{
+			"id": "barrel_ch00_03",
+			"type": "fuel_barrel",
+			"pos": [4.2, 0.0, 4.0],
+			"rot_y": 18.0
+		},
+		{
+			"id": "wall_ch00_03",
+			"type": "brick_wall",
+			"pos": [-5.5, 0.0, -8.0],
+			"rot_y": 14.0
+		},
+		{
+			"id": "dshk_ch00_01",
+			"type": "dshk_nest",
+			"pos": [6.8, 0.0, -15.0],
+			"rot_y": -165.0
+		},
+		{
+			"id": "sb_ch00_04",
+			"type": "sandbag_wall",
+			"pos": [-4.5, 0.0, -24.0],
+			"rot_y": 12.0
+		},
+		{
+			"id": "barrel_ch00_04",
+			"type": "fuel_barrel",
+			"pos": [3.4, 0.0, -30.2],
+			"rot_y": 30.0
+		},
+		{
+			"id": "bunker_ch00_01",
+			"type": "bunker_log",
+			"pos": [0.0, 0.0, -32.0],
+			"rot_y": 180.0
+		}
+	],
+	"static_props": [
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [-15.0, 0.0, 28.0],
+			"rot_y": 80.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [15.5, 0.0, 12.0],
+			"rot_y": -82.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [-16.0, 0.0, -24.0],
+			"rot_y": 92.0,
+			"collider": [5.8, 4.6, 4.4]
+		},
+		{
+			"model": "res://assets/models/env/pagoda_gate.glb",
+			"pos": [0.0, 0.0, -44.0],
+			"rot_y": 0.0,
+			"collider": [6.2, 6.0, 1.35]
+		}
+	],
+	"foliage": {
+		"seed": 19770001,
+		"dipterocarp_count": 58,
+		"palm_count": 20,
+		"bamboo_count": 52,
+		"clearing_radius_x": 12.0
+	},
+	"ammo_crates": [
+		[-2.8, 0.0, 45.0],
+		[3.2, 0.0, 22.0],
+		[-3.0, 0.0, -10.0]
+	],
+	"vehicles": [],
+	"objectives": [
+		{
+			"id": "obj_ch00_01",
+			"type": "clear_wave",
+			"title": "QUÉT SẠCH TOÁN TUẦN TRA THAO TRƯỜNG",
+			"subtitle": "Kiểm tra đạn đạo, ngụy trang và phối hợp Tiểu đội 3 tiêu diệt toán tuần tra phía trước",
+			"target_pos": [0.0, 0.0, 0.0],
+			"setpiece_id": "thao_truong_patrol_contact",
+			"radio_on_start": {
+				"callsign": "HUNG-30",
+				"text": "Toàn Tiểu đội 3 triển khai thao trường thực địa! Kiểm tra chế độ bắn, lợi dụng bao cát và bụi rậm quét sạch toán tuần tra phía trước!"
+			},
+			"radio_on_complete": {
+				"callsign": "NAM-32",
+				"text": "Đã dọn sạch toán tuần tra! Tuyến bắc xuất hiện lô cốt gỗ đất cùng ổ đại liên DShK, sẵn sàng kiểm thử B41 và cối 82mm!"
+			},
+			"enemies": [
+				{
+					"id": "ch00_o1_e1",
+					"archetype": "kr_rifleman",
+					"pos": [-4.2, 0.0, 7.5]
+				},
+				{
+					"id": "ch00_o1_e2",
+					"archetype": "kr_rifleman",
+					"pos": [4.5, 0.0, 6.0]
+				},
+				{
+					"id": "ch00_o1_e3",
+					"archetype": "kr_rpd",
+					"pos": [0.5, 0.0, 1.5]
+				},
+				{
+					"id": "ch00_o1_e4",
+					"archetype": "kr_rifleman",
+					"pos": [-3.8, 0.0, -4.5]
+				},
+				{
+					"id": "ch00_o1_e5",
+					"archetype": "kr_officer",
+					"pos": [3.2, 0.0, -9.0]
+				}
+			]
+		},
+		{
+			"id": "obj_ch00_02",
+			"type": "destroy_prop",
+			"title": "PHÁ HỦY LÔ CỐT GỖ ĐẤT THAO TRƯỜNG",
+			"subtitle": "Dùng B41, thùng nhiên liệu hoặc chỉ thị cối 82mm đánh sập lô cốt phòng ngự tuyến bắc",
+			"target_pos": [0.0, 0.0, -32.0],
+			"target_prop_id": "bunker_ch00_01",
+			"setpiece_id": "thao_truong_bunker_breach",
+			"radio_on_start": {
+				"callsign": "DUNG-33",
+				"text": "Lô cốt gỗ đất án ngữ tuyến bắc có ổ DShK yểm trợ! Đánh dấu mục tiêu cho Tiểu đội 3 hoặc dùng B41 phá sập lô cốt ngay QUAN-31!"
+			},
+			"radio_on_complete": {
+				"callsign": "HUNG-30",
+				"text": "Xuất sắc! Lô cốt mục tiêu đã sập hoàn toàn. Tiểu đội 3 hoàn thành diễn tập thực địa và sẵn sàng ra trận!"
+			},
+			"enemies": [
+				{
+					"id": "ch00_o2_e1",
+					"archetype": "kr_dshk_gunner",
+					"pos": [6.8, 0.0, -16.5]
+				},
+				{
+					"id": "ch00_o2_e2",
+					"archetype": "kr_rifleman",
+					"pos": [-4.8, 0.0, -26.5]
+				},
+				{
+					"id": "ch00_o2_e3",
+					"archetype": "kr_rpd",
+					"pos": [4.5, 0.0, -30.5]
+				},
+				{
+					"id": "ch00_o2_e4",
+					"archetype": "kr_b40",
+					"pos": [-6.2, 0.0, -35.0]
+				},
+				{
+					"id": "ch00_o2_e5",
+					"archetype": "kr_officer",
+					"pos": [1.2, 0.0, -37.0]
+				}
+			]
+		}
+	]
+}

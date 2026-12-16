@@ -4,11 +4,14 @@ extends Node
 # Zero-allocation pooled 3D/2D voices + synchronized adaptive stealth/combat music crossfade
 # + Battlefield 6 suppression ducking for 60 FPS Mobile Vulkan/Metal.
 
-const POOL_3D_SIZE: int = 20
+const POOL_3D_SIZE: int = 24
 const POOL_2D_SIZE: int = 8
 const DEFAULT_UNIT_SIZE_3D: float = 14.0
 const DEFAULT_MAX_DISTANCE_3D: float = 140.0
 const SILENT_DB: float = -80.0
+
+const SURFACE_ROCK_ID: int = 7
+const SURFACE_FOLIAGE_ID: int = 8
 
 const AUDIO_ASSET_MAP: Dictionary = {
 	"amb_jungle_border": "res://assets/audio/amb_jungle_border.wav",
@@ -24,6 +27,8 @@ const AUDIO_ASSET_MAP: Dictionary = {
 	"sfx_explosion_frag": "res://assets/audio/sfx_explosion_frag.wav",
 	"sfx_mortar_whistle": "res://assets/audio/sfx_mortar_whistle.wav",
 	"sfx_reload": "res://assets/audio/sfx_reload.wav",
+	"sfx_reload_m79": "res://assets/audio/sfx_reload_m79.wav",
+	"sfx_reload_b41": "res://assets/audio/sfx_reload_b41.wav",
 	"sfx_hitmarker": "res://assets/audio/sfx_hitmarker.wav",
 	"sfx_hitmarker_kill": "res://assets/audio/sfx_hitmarker_kill.wav",
 	"sfx_hitmarker_headshot": "res://assets/audio/sfx_hitmarker_headshot.wav",
@@ -32,6 +37,18 @@ const AUDIO_ASSET_MAP: Dictionary = {
 	"sfx_radio_beep": "res://assets/audio/sfx_radio_beep.wav",
 	"sfx_ui_click": "res://assets/audio/sfx_ui_click.wav",
 	"sfx_revive_done": "res://assets/audio/sfx_revive_done.wav",
+	"sfx_impact_wood": "res://assets/audio/sfx_impact_wood.wav",
+	"sfx_impact_rock": "res://assets/audio/sfx_impact_rock.wav",
+	"sfx_impact_dirt": "res://assets/audio/sfx_impact_dirt.wav",
+	"sfx_impact_metal": "res://assets/audio/sfx_impact_metal.wav",
+	"sfx_impact_foliage": "res://assets/audio/sfx_impact_foliage.wav",
+	"sfx_impact_water": "res://assets/audio/sfx_impact_water.wav",
+	"sfx_foliage_rustle": "res://assets/audio/sfx_foliage_rustle.wav",
+	"sfx_shell_casing": "res://assets/audio/sfx_shell_casing.wav",
+	"sfx_fire_selector": "res://assets/audio/sfx_fire_selector.wav",
+	"sfx_bandage": "res://assets/audio/sfx_bandage.wav",
+	"sfx_grenade_pin": "res://assets/audio/sfx_grenade_pin.wav",
+	"sfx_ping": "res://assets/audio/sfx_ping.wav",
 }
 
 var _streams: Dictionary = {} # key: String -> AudioStream
@@ -66,6 +83,10 @@ var _last_hitmarker_msec: int = -1000
 var _last_hitmarker_tier: int = 0
 var _last_impact_msec: int = -1000
 var _last_radio_msec: int = -1000
+var _last_rustle_msec: int = -1000
+var _last_casing_msec: int = -1000
+var _last_bandage_msec: int = -1000
+var _last_ping_msec: int = -1000
 
 var _signals_connected: bool = false
 var _is_shutting_down: bool = false
@@ -127,7 +148,7 @@ func _shutdown_all_audio() -> void:
 	if is_instance_valid(_mus_combat_player) and _mus_combat_player.finished.is_connected(_on_mus_combat_finished):
 		_mus_combat_player.finished.disconnect(_on_mus_combat_finished)
 
-	# 2. Stop, unpause, and release AudioStream references on all 3 music/ambience + 20 3D + 8 2D players
+	# 2. Stop, unpause, and release AudioStream references on all 3 music/ambience + 24 3D + 8 2D players
 	var loop_players: Array[AudioStreamPlayer] = [_amb_player, _mus_stealth_player, _mus_combat_player]
 	for lp in loop_players:
 		if is_instance_valid(lp):
@@ -351,38 +372,38 @@ func play_weapon_shot(weapon_id: String, world_pos: Vector3, is_player: bool = t
 
 	if norm_id.contains("rpd") or norm_id.contains("lmg"):
 		stream_key = "sfx_rpd_shot"
-		gain_db = -1.0
+		gain_db = -0.6
 		unit_sz = 18.0
 	elif norm_id.contains("dshk") or norm_id.contains("50cal") or norm_id.contains("apc") or norm_id.contains("m113"):
 		stream_key = "sfx_rpd_shot"
-		base_pitch = 0.80
-		gain_db = 0.5
+		base_pitch = 0.78
+		gain_db = 0.8
 		unit_sz = 24.0
 		max_dist = 170.0
 	elif norm_id.contains("b41") or norm_id.contains("rpg"):
 		stream_key = "sfx_b41_launch"
-		gain_db = 0.0
+		gain_db = 0.4
 		unit_sz = 22.0
 		max_dist = 160.0
 	elif norm_id.contains("m79") or norm_id.contains("grenade"):
 		stream_key = "sfx_m79_shot"
-		gain_db = -1.2
+		gain_db = -0.8
 		unit_sz = 16.0
 	elif norm_id.contains("k54") or norm_id.contains("pistol"):
 		stream_key = "sfx_k54_shot"
-		gain_db = -2.5
+		gain_db = -2.0
 		unit_sz = 11.0
 	elif norm_id.contains("tank") or norm_id.contains("cannon") or norm_id.contains("t54") or norm_id.contains("100mm"):
 		stream_key = "sfx_tank_cannon"
-		gain_db = 1.8
+		gain_db = 2.0
 		unit_sz = 34.0
 		max_dist = 200.0
 	else:
 		stream_key = "sfx_akm_shot"
-		gain_db = -1.5
+		gain_db = -1.0
 		unit_sz = 15.0
 
-	var pitch: float = base_pitch * randf_range(0.94, 1.06)
+	var pitch: float = base_pitch * randf_range(0.95, 1.05)
 	if is_player:
 		_play_2d_sfx(stream_key, gain_db, pitch, false)
 	else:
@@ -391,16 +412,18 @@ func play_weapon_shot(weapon_id: String, world_pos: Vector3, is_player: bool = t
 
 func play_reload(weapon_id: String) -> void:
 	var norm_id: String = weapon_id.strip_edges().to_lower()
+	if norm_id.contains("m79") or norm_id.contains("grenade_launcher"):
+		_play_2d_sfx("sfx_reload_m79", -2.2, randf_range(0.97, 1.03), false)
+		return
+	if norm_id.contains("b41") or norm_id.contains("rpg"):
+		_play_2d_sfx("sfx_reload_b41", -2.0, randf_range(0.97, 1.03), false)
+		return
 	var base_pitch: float = 1.0
-	if norm_id.contains("k54"):
-		base_pitch = 1.14
-	elif norm_id.contains("rpd"):
-		base_pitch = 0.90
-	elif norm_id.contains("b41"):
-		base_pitch = 0.84
-	elif norm_id.contains("m79"):
-		base_pitch = 0.96
-	_play_2d_sfx("sfx_reload", -3.0, base_pitch * randf_range(0.97, 1.03), false)
+	if norm_id.contains("k54") or norm_id.contains("pistol"):
+		base_pitch = 1.15
+	elif norm_id.contains("rpd") or norm_id.contains("lmg"):
+		base_pitch = 0.89
+	_play_2d_sfx("sfx_reload", -2.8, base_pitch * randf_range(0.97, 1.03), false)
 
 
 func play_explosion(world_pos: Vector3, intensity: float = 1.0) -> void:
@@ -419,41 +442,73 @@ func play_impact(world_pos: Vector3, surface_material: int) -> void:
 		return
 	_last_impact_msec = now_msec
 
-	var stream_key: String = "sfx_footstep"
-	var gain_db: float = -7.0
-	var pitch: float = randf_range(0.92, 1.12)
+	var stream_key: String = "sfx_impact_dirt"
+	var gain_db: float = -4.8
+	var pitch: float = randf_range(0.92, 1.10)
+	var unit_sz: float = 10.5
+	var max_dist: float = 72.0
 
 	match surface_material:
 		GameConstants.SurfaceMaterial.METAL:
-			stream_key = "sfx_hitmarker"
-			gain_db = -9.5
-			pitch = randf_range(1.22, 1.46)
+			stream_key = "sfx_impact_metal"
+			gain_db = -3.4
+			pitch = randf_range(0.92, 1.14)
+			unit_sz = 13.0
+			max_dist = 90.0
 		GameConstants.SurfaceMaterial.WOOD:
-			stream_key = "sfx_footstep"
-			gain_db = -6.0
-			pitch = randf_range(1.25, 1.45)
-		GameConstants.SurfaceMaterial.BRICK:
-			stream_key = "sfx_footstep"
-			gain_db = -5.5
-			pitch = randf_range(1.42, 1.68)
-		GameConstants.SurfaceMaterial.SANDBAG:
-			stream_key = "sfx_footstep"
-			gain_db = -6.5
-			pitch = randf_range(0.70, 0.86)
-		GameConstants.SurfaceMaterial.FLESH:
-			stream_key = "sfx_footstep"
-			gain_db = -8.5
-			pitch = randf_range(0.60, 0.74)
-		GameConstants.SurfaceMaterial.WATER:
-			stream_key = "sfx_footstep"
-			gain_db = -7.5
-			pitch = randf_range(0.84, 1.00)
-		_:
-			stream_key = "sfx_footstep"
-			gain_db = -7.0
+			stream_key = "sfx_impact_wood"
+			gain_db = -4.0
 			pitch = randf_range(0.92, 1.12)
+			unit_sz = 11.0
+			max_dist = 76.0
+		GameConstants.SurfaceMaterial.BRICK:
+			stream_key = "sfx_impact_rock"
+			gain_db = -3.8
+			pitch = randf_range(0.76, 0.90)
+			unit_sz = 11.5
+			max_dist = 78.0
+		SURFACE_ROCK_ID:
+			stream_key = "sfx_impact_rock"
+			gain_db = -3.4
+			pitch = randf_range(0.93, 1.13)
+			unit_sz = 12.5
+			max_dist = 88.0
+		GameConstants.SurfaceMaterial.SANDBAG:
+			stream_key = "sfx_impact_dirt"
+			gain_db = -5.2
+			pitch = randf_range(0.72, 0.86)
+			unit_sz = 9.5
+			max_dist = 65.0
+		GameConstants.SurfaceMaterial.FLESH:
+			stream_key = "sfx_impact_dirt"
+			gain_db = -7.8
+			pitch = randf_range(0.60, 0.72)
+			unit_sz = 8.0
+			max_dist = 46.0
+		GameConstants.SurfaceMaterial.WATER:
+			stream_key = "sfx_impact_water"
+			gain_db = -4.2
+			pitch = randf_range(0.90, 1.12)
+			unit_sz = 10.5
+			max_dist = 68.0
+		SURFACE_FOLIAGE_ID:
+			stream_key = "sfx_impact_foliage"
+			gain_db = -5.5
+			pitch = randf_range(0.90, 1.15)
+			unit_sz = 9.0
+			max_dist = 56.0
+		GameConstants.SurfaceMaterial.DIRT:
+			stream_key = "sfx_impact_dirt"
+			gain_db = -4.6
+			pitch = randf_range(0.90, 1.12)
+			unit_sz = 10.0
+			max_dist = 70.0
+		_:
+			stream_key = "sfx_impact_dirt"
+			gain_db = -4.8
+			pitch = randf_range(0.92, 1.10)
 
-	_play_3d_sfx(stream_key, world_pos, gain_db, pitch, 9.0, 65.0)
+	_play_3d_sfx(stream_key, world_pos, gain_db, pitch, unit_sz, max_dist)
 
 
 func play_hitmarker(is_kill: bool, is_headshot: bool) -> void:
@@ -501,16 +556,69 @@ func play_footstep(world_pos: Vector3, surface_material: int, is_sprinting: bool
 			base_pitch = 1.24
 		GameConstants.SurfaceMaterial.BRICK:
 			base_pitch = 1.18
+		SURFACE_ROCK_ID:
+			base_pitch = 1.22
 		GameConstants.SurfaceMaterial.WATER:
 			base_pitch = 0.80
 		GameConstants.SurfaceMaterial.SANDBAG:
 			base_pitch = 0.88
+		SURFACE_FOLIAGE_ID:
+			base_pitch = 0.92
 		_:
 			base_pitch = 1.0
 
 	var gain_db: float = -7.5 if is_sprinting else -10.5
 	var pitch: float = (base_pitch + (0.07 if is_sprinting else 0.0)) * randf_range(0.93, 1.07)
 	_play_3d_sfx("sfx_footstep", world_pos, gain_db, pitch, 7.5, 38.0)
+	if surface_material == SURFACE_FOLIAGE_ID:
+		play_foliage_rustle(world_pos, false)
+
+
+func play_foliage_rustle(world_pos: Vector3, is_prone: bool = false) -> void:
+	var now_msec: int = Time.get_ticks_msec()
+	if now_msec - _last_rustle_msec < 180:
+		return
+	_last_rustle_msec = now_msec
+	var gain_db: float = -11.5 if is_prone else -7.8
+	var pitch: float = randf_range(0.80, 0.94) if is_prone else randf_range(0.94, 1.12)
+	var unit_sz: float = 5.5 if is_prone else 7.5
+	var max_dist: float = 24.0 if is_prone else 34.0
+	_play_3d_sfx("sfx_foliage_rustle", world_pos, gain_db, pitch, unit_sz, max_dist)
+
+
+func play_shell_casing(world_pos: Vector3) -> void:
+	var now_msec: int = Time.get_ticks_msec()
+	if now_msec - _last_casing_msec < 45:
+		return
+	_last_casing_msec = now_msec
+	_play_3d_sfx("sfx_shell_casing", world_pos, -9.2, randf_range(0.90, 1.15), 5.0, 22.0)
+
+
+func play_fire_selector() -> void:
+	_play_2d_sfx("sfx_fire_selector", -3.0, randf_range(0.96, 1.04), false)
+
+
+func play_bandage(completed: bool = false) -> void:
+	if completed:
+		_play_2d_sfx("sfx_revive_done", -2.6, 1.05, false)
+		return
+	var now_msec: int = Time.get_ticks_msec()
+	if now_msec - _last_bandage_msec < 220:
+		return
+	_last_bandage_msec = now_msec
+	_play_2d_sfx("sfx_bandage", -3.2, randf_range(0.95, 1.05), false)
+
+
+func play_grenade_pin() -> void:
+	_play_2d_sfx("sfx_grenade_pin", -2.4, randf_range(0.97, 1.04), false)
+
+
+func play_ping() -> void:
+	var now_msec: int = Time.get_ticks_msec()
+	if now_msec - _last_ping_msec < 80:
+		return
+	_last_ping_msec = now_msec
+	_play_2d_sfx("sfx_ping", -2.8, randf_range(0.98, 1.03), false)
 
 
 func play_mortar_whistle(world_pos: Vector3) -> void:
@@ -539,8 +647,11 @@ func start_chapter_ambience(chapter_id: String) -> void:
 	_ambience_active = true
 	_music_active = true
 
-	# Subtle acoustic coloring across the 5 historical 1977-1979 theaters
+	# Subtle acoustic coloring across the training range & 5 historical 1977-1979 theaters
 	match chapter_id:
+		"ch00_thao_truong":
+			_chapter_amb_pitch = 1.04
+			_chapter_amb_gain_db = -8.5
 		"ch01_xa_mat_1977":
 			_chapter_amb_pitch = 1.00
 			_chapter_amb_gain_db = -7.0

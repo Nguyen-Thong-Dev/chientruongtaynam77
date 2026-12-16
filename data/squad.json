@@ -1,42 +1,61 @@
 {
 	"squad_id": "tieu_doi_3_bao_lua",
 	"squad_name": "Tiểu đội 3 - Bão Lửa",
+	"default_order": "autonomous",
 	"members": [
 		{
 			"id": "hung_30",
 			"callsign": "HUNG-30",
 			"full_name": "Trung sĩ Lê Văn Hùng",
 			"role": "leader",
+			"autonomous_role": "pointman",
 			"weapon_id": "akm",
 			"model_path": "res://assets/models/characters/soldier_vn_body.glb",
-			"max_hp": 150.0,
-			"formation_offset": [-2.6, 0.0, 2.2]
+			"max_hp": 155.0,
+			"mag_size": 30,
+			"engagement_range": 74.0,
+			"flank_lateral_m": -10.5,
+			"frontline_lead_m": 14.5,
+			"min_player_space_m": 7.0,
+			"formation_offset": [-5.2, 0.0, 3.8]
 		},
 		{
 			"id": "nam_32",
 			"callsign": "NAM-32",
 			"full_name": "Binh nhất Nguyễn Hoàng Nam",
 			"role": "support",
+			"autonomous_role": "overwatch_suppression",
 			"weapon_id": "rpd",
 			"model_path": "res://assets/models/characters/soldier_vn_body.glb",
-			"max_hp": 165.0,
-			"formation_offset": [2.8, 0.0, 2.4]
+			"max_hp": 170.0,
+			"mag_size": 100,
+			"engagement_range": 88.0,
+			"flank_lateral_m": 11.5,
+			"frontline_lead_m": 9.5,
+			"min_player_space_m": 7.5,
+			"formation_offset": [5.6, 0.0, 4.0]
 		},
 		{
 			"id": "dung_33",
 			"callsign": "DUNG-33",
 			"full_name": "Binh nhất Phạm Đức Dũng",
 			"role": "engineer_medic",
+			"autonomous_role": "anti_armor_medic",
 			"weapon_id": "b41",
 			"model_path": "res://assets/models/characters/soldier_vn_body.glb",
-			"max_hp": 155.0,
-			"formation_offset": [0.2, 0.0, 3.6]
+			"max_hp": 160.0,
+			"mag_size": 30,
+			"engagement_range": 78.0,
+			"flank_lateral_m": 5.5,
+			"frontline_lead_m": 11.5,
+			"min_player_space_m": 6.5,
+			"formation_offset": [1.2, 0.0, 5.4]
 		}
 	],
 	"radio_lines": {
 		"order_advance": [
 			"Rõ! Tiểu đội 3 xung phong, tiến lên chiếm lĩnh tuyến trước!",
-			"Nhận lệnh! Bám sát đội hình, áp sát mục tiêu phía trước!",
+			"Nhận lệnh! Tản rộng hai cánh, vận động từ công sự này sang công sự khác!",
 			"Tiểu đội Bão Lửa tiến công! Giữ cự ly, yểm trợ chéo cho nhau!",
 			"Rõ rồi QUAN-31! Anh em cơ động lên điểm cao ngay!"
 		],
@@ -63,6 +82,23 @@
 			"DUNG-33 đã lên đạn B41! Phá toang lô cốt kia ngay lập tức!",
 			"Nhận lệnh mở cửa đột phá! Đạn B41 bay rồi, cúi đầu xuống!",
 			"Mục tiêu đã vào kính ngắm B41! Cho chúng nếm mùi hỏa tiễn!"
+		],
+		"ping_enemy": [
+			"Nhận điểm chỉ thị địch! RPD chuyển hướng chế áp mục tiêu ngay!",
+			"Đã thấy mục tiêu QUAN-31 đánh dấu! Tản cánh mở góc bắn!",
+			"Khóa mục tiêu vừa chỉ thị! Tập trung hỏa lực dập tắt ổ súng đó!",
+			"Rõ tọa độ địch! DUNG-33 chuẩn bị B41 nếu chúng có xe bọc thép!"
+		],
+		"ping_move": [
+			"Rõ tọa độ cơ động! Tiểu đội chia hai mũi tiến lên chiếm vật che!",
+			"Nhận vị trí mới! Anh em vận động bám gốc cây và bờ đất tiến lên!",
+			"Đã rõ điểm tập kết! Một tổ ghìm hỏa lực, một tổ bật lên chiếm chốt!",
+			"Tiểu đội 3 chuyển tuyến ngay theo điểm chỉ thị của QUAN-31!"
+		],
+		"bounding_overwatch": [
+			"NAM-32 đang ghìm đầu địch! HUNG-30 bật lên chiếm gốc cây phía trước!",
+			"Tôi yểm trợ đây, anh em vận động sang cánh trái đi!",
+			"Đã vào chỗ ẩn nấp! Trung liên chuyển tuyến lên ngay đi!"
 		],
 		"enemy_spotted": [
 			"Phát hiện địch phía trước! Áo bà ba đen đang bám sau hàng cây!",

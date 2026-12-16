@@ -41,7 +41,8 @@ func reload_all() -> bool:
 	if e_data is Dictionary and e_data.has("archetypes") and e_data["archetypes"] is Dictionary:
 		enemies = e_data["archetypes"]
 
-	for ch_id in GameConstants.CHAPTER_IDS:
+	for ch_id_v in GameConstants.ALL_CHAPTER_IDS:
+		var ch_id: String = str(ch_id_v)
 		var ch_path: String = "res://data/chapters/%s.json" % ch_id
 		if FileAccess.file_exists(ch_path):
 			var c_data: Variant = _load_json(ch_path)

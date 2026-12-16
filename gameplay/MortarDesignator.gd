@@ -41,13 +41,14 @@ var _last_emitted_valid: bool = false
 var _last_emitted_pos: Vector3 = Vector3.ZERO
 var _last_synced_ready_ratio: float = -1.0
 
+var _signals_connected: bool = false
 var _cached_eb: Node = null
 var _cached_catalog: Node = null
 var _cached_audio: Node = null
 
 
 func _eb() -> Node:
-	if _cached_eb == null:
+	if not is_instance_valid(_cached_eb):
 		if not is_inside_tree():
 			return null
 		var tree: SceneTree = get_tree()
@@ -57,7 +58,7 @@ func _eb() -> Node:
 
 
 func _catalog() -> Node:
-	if _cached_catalog == null:
+	if not is_instance_valid(_cached_catalog):
 		if not is_inside_tree():
 			return null
 		var tree: SceneTree = get_tree()
@@ -67,7 +68,7 @@ func _catalog() -> Node:
 
 
 func _audio() -> Node:
-	if _cached_audio == null:
+	if not is_instance_valid(_cached_audio):
 		if not is_inside_tree():
 			return null
 		var tree: SceneTree = get_tree()
@@ -79,6 +80,8 @@ func _audio() -> Node:
 func configure(player_ref: PlayerController, ballistics_ref: ProjectileBallistics) -> void:
 	if is_instance_valid(player_ref):
 		_player = player_ref
+		if _player.has_method("set_mortar_designator"):
+			_player.set_mortar_designator(self)
 	if is_instance_valid(ballistics_ref):
 		_ballistics = ballistics_ref
 	if is_inside_tree():
@@ -93,44 +96,83 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	if is_active:
+		cancel_designator()
 	_disconnect_signals()
+	_player = null
+	_ballistics = null
+	_cached_eb = null
+	_cached_catalog = null
+	_cached_audio = null
+
+
+func _get_signal_pairs() -> Array:
+	return [
+		["touch_mortar_pressed", _on_touch_mortar_pressed],
+		["touch_fire_state", _on_touch_fire_state],
+		["touch_reload_pressed", _on_cancel_requested],
+		["touch_bandage_pressed", _on_cancel_requested],
+		["weapon_reload_started", _on_weapon_reload_started],
+		["player_bandage_changed", _on_player_bandage_changed],
+		["player_stance_changed", _on_player_stance_changed],
+		["player_downed", _on_player_downed],
+	]
 
 
 func _connect_signals() -> void:
+	if _signals_connected:
+		return
 	var eb: Node = _eb()
 	if eb == null:
 		return
-	var pairs: Array = [
-		["touch_mortar_pressed", _on_touch_mortar_pressed],
-		["touch_fire_state", _on_touch_fire_state],
-		["player_downed", _on_player_downed],
-	]
+	var pairs: Array = _get_signal_pairs()
 	for pair_item in pairs:
 		var pair: Array = pair_item as Array
 		var sig_name: String = str(pair[0])
 		var cb: Callable = pair[1] as Callable
 		if eb.has_signal(sig_name) and not eb.is_connected(sig_name, cb):
 			eb.connect(sig_name, cb)
+	_signals_connected = true
 
 
 func _disconnect_signals() -> void:
-	var eb: Node = _eb()
-	if eb == null or not is_instance_valid(eb):
+	if not _signals_connected:
 		return
-	var pairs: Array = [
-		["touch_mortar_pressed", _on_touch_mortar_pressed],
-		["touch_fire_state", _on_touch_fire_state],
-		["player_downed", _on_player_downed],
-	]
-	for pair_item in pairs:
-		var pair: Array = pair_item as Array
-		var sig_name: String = str(pair[0])
-		var cb: Callable = pair[1] as Callable
-		if eb.has_signal(sig_name) and eb.is_connected(sig_name, cb):
-			eb.disconnect(sig_name, cb)
+	var eb: Node = _eb()
+	if eb != null and is_instance_valid(eb):
+		var pairs: Array = _get_signal_pairs()
+		for pair_item in pairs:
+			var pair: Array = pair_item as Array
+			var sig_name: String = str(pair[0])
+			var cb: Callable = pair[1] as Callable
+			if eb.has_signal(sig_name) and eb.is_connected(sig_name, cb):
+				eb.disconnect(sig_name, cb)
+	_signals_connected = false
+
+
+func _input(event: InputEvent) -> void:
+	if not is_active:
+		return
+	if event is InputEventKey:
+		var ke: InputEventKey = event as InputEventKey
+		if ke.pressed and not ke.echo and ke.keycode == KEY_ESCAPE:
+			cancel_designator()
+			var vp: Viewport = get_viewport()
+			if vp != null:
+				vp.set_input_as_handled()
+			return
+	if InputMap.has_action("pause_menu") and event.is_action_pressed("pause_menu"):
+		cancel_designator()
+		var vp2: Viewport = get_viewport()
+		if vp2 != null:
+			vp2.set_input_as_handled()
 
 
 # --- Public API ---
+
+func is_designator_active() -> bool:
+	return is_active
+
 
 func toggle_designator() -> bool:
 	if is_active:
@@ -144,13 +186,22 @@ func toggle_designator() -> bool:
 		return false
 
 	var player: PlayerController = _resolve_player()
-	if is_instance_valid(player) and player.is_downed:
-		return false
+	if is_instance_valid(player):
+		var p_stance: int = player.get_stance()
+		if (
+			player.is_downed
+			or p_stance == GameConstants.Stance.BANDAGING
+			or p_stance == GameConstants.Stance.DRAGGING_ALLY
+			or p_stance == GameConstants.Stance.VAULTING
+		):
+			return false
 
 	is_active = true
 	lock_progress = 0.0
 	is_target_valid = false
 	locked_target_pos = Vector3.ZERO
+	_touch_fire_held = false
+	_touch_fire_just_pressed = false
 	_last_emitted_progress = -1.0
 	_last_emitted_valid = false
 	_last_emitted_pos = Vector3.ZERO
@@ -170,11 +221,13 @@ func cancel_designator() -> void:
 	is_active = false
 	lock_progress = 0.0
 	is_target_valid = false
+	_touch_fire_held = false
+	_touch_fire_just_pressed = false
 	_last_emitted_progress = 0.0
 	_last_emitted_valid = false
 	if was_active:
 		var eb: Node = _eb()
-		if eb != null:
+		if eb != null and is_instance_valid(eb):
 			eb.emit_signal("mortar_lock_progress", 0.0, locked_target_pos, false)
 			eb.emit_signal("mortar_designator_toggled", false)
 
@@ -198,6 +251,12 @@ func force_call_strike(target_pos: Vector3, bypass_cooldown: bool = false) -> bo
 func _physics_process(delta: float) -> void:
 	if InputMap.has_action("mortar_designator") and Input.is_action_just_pressed("mortar_designator"):
 		toggle_designator()
+
+	if is_active:
+		if InputMap.has_action("reload") and Input.is_action_just_pressed("reload"):
+			cancel_designator()
+		elif InputMap.has_action("bandage") and Input.is_action_just_pressed("bandage"):
+			cancel_designator()
 
 	if cooldown_remaining > 0.0:
 		var prev_cd: float = cooldown_remaining
@@ -227,6 +286,11 @@ func _physics_process(delta: float) -> void:
 func _update_active_designation(delta: float) -> void:
 	var player: PlayerController = _resolve_player()
 	if not is_instance_valid(player) or player.is_downed:
+		cancel_designator()
+		return
+
+	var p_stance: int = player.get_stance()
+	if p_stance == GameConstants.Stance.BANDAGING or p_stance == GameConstants.Stance.DRAGGING_ALLY:
 		cancel_designator()
 		return
 
@@ -304,6 +368,8 @@ func _execute_mortar_barrage(target_pos: Vector3, ballistics: ProjectileBallisti
 	var was_active: bool = is_active
 	is_active = false
 	lock_progress = 0.0
+	_touch_fire_held = false
+	_touch_fire_just_pressed = false
 	_last_emitted_progress = 0.0
 	_last_emitted_valid = false
 	_impact_radio_timer = SHELL_BASE_DELAY + 0.55
@@ -426,6 +492,32 @@ func _on_touch_fire_state(is_firing: bool) -> void:
 	if is_firing and not _touch_fire_held:
 		_touch_fire_just_pressed = true
 	_touch_fire_held = is_firing
+
+
+func _on_cancel_requested() -> void:
+	if is_active:
+		cancel_designator()
+
+
+func _on_weapon_reload_started(_weapon_id: String, _duration: float) -> void:
+	if is_active:
+		cancel_designator()
+
+
+func _on_player_bandage_changed(active: bool, _progress: float, _can_bandage: bool) -> void:
+	if active and is_active:
+		cancel_designator()
+
+
+func _on_player_stance_changed(new_stance: int, _is_mounted: bool) -> void:
+	if not is_active:
+		return
+	if (
+		new_stance == GameConstants.Stance.BANDAGING
+		or new_stance == GameConstants.Stance.DOWNED
+		or new_stance == GameConstants.Stance.DRAGGING_ALLY
+	):
+		cancel_designator()
 
 
 func _on_player_downed(_can_be_revived: bool) -> void:

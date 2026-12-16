@@ -10,10 +10,12 @@ const LAYER_ENEMY: int = 1 << 4
 const LAYER_VEHICLE: int = 1 << 5
 const LAYER_PROJECTILE_HITBOX: int = 1 << 6
 const LAYER_SMOKE_OCCLUDER: int = 1 << 7
+const LAYER_FOLIAGE_HIT: int = 1 << 8
 
 const MASK_PLAYER_MOVE: int = LAYER_WORLD_STATIC | LAYER_DESTRUCTIBLE | LAYER_VEHICLE
 const MASK_BULLET_HIT: int = LAYER_WORLD_STATIC | LAYER_DESTRUCTIBLE | LAYER_SQUAD_ALLY | LAYER_ENEMY | LAYER_VEHICLE | LAYER_PROJECTILE_HITBOX
 const MASK_AI_LOS: int = LAYER_WORLD_STATIC | LAYER_DESTRUCTIBLE | LAYER_VEHICLE | LAYER_SMOKE_OCCLUDER
+const MASK_FOLIAGE_CHECK: int = LAYER_FOLIAGE_HIT
 
 # Weapon IDs
 const WEAPON_AKM: String = "akm"
@@ -49,6 +51,19 @@ enum SquadOrder {
 	HOLD = 3,
 	SMOKE = 4,
 	BREACH_B41 = 5,
+	AUTONOMOUS = 6,
+	PING_TARGET = 7,
+}
+
+# Weapon Fire Modes & Grenade Types
+enum FireMode {
+	AUTO = 0,
+	SEMI = 1,
+}
+
+enum GrenadeType {
+	FRAG = 0,
+	SMOKE = 1,
 }
 
 # Destructible Material / Prop Stages
@@ -66,6 +81,8 @@ enum SurfaceMaterial {
 	METAL = 4,
 	FLESH = 5,
 	WATER = 6,
+	ROCK = 7,
+	FOLIAGE = 8,
 }
 
 # Player Stances
@@ -76,6 +93,8 @@ enum Stance {
 	VAULTING = 3,
 	DRAGGING_ALLY = 4,
 	DOWNED = 5,
+	PRONE = 6,
+	BANDAGING = 7,
 }
 
 # Squadmate & Enemy Roles
@@ -87,8 +106,19 @@ const ROLE_ENGINEER_MEDIC: String = "engineer_medic"
 const FACTION_VN: String = "vn"
 const FACTION_KR: String = "kr"
 
-# Chapter Ordered IDs (1977 -> 1979)
+# Chapter Ordered IDs (1977 -> 1979) & Tactical Sandbox
+const SANDBOX_CHAPTER_ID: String = "ch00_thao_truong"
+
 const CHAPTER_IDS: Array = [
+	"ch01_xa_mat_1977",
+	"ch02_lo_go_1977",
+	"ch03_ba_chuc_1978",
+	"ch04_ben_soi_1978",
+	"ch05_phnom_penh_1979",
+]
+
+const ALL_CHAPTER_IDS: Array = [
+	"ch00_thao_truong",
 	"ch01_xa_mat_1977",
 	"ch02_lo_go_1977",
 	"ch03_ba_chuc_1978",
@@ -106,3 +136,5 @@ const SLIDE_FOV: float = 85.0
 const DRAG_REVIVE_DURATION: float = 2.6
 const MORTAR_LOCK_DURATION: float = 1.6
 const MORTAR_COOLDOWN: float = 22.0
+const BANDAGE_DURATION: float = 2.5
+const PING_DURATION: float = 8.0

@@ -10,6 +10,9 @@ signal player_stance_changed(new_stance: int, is_mounted: bool)
 signal player_suppression_changed(suppression_level: float)
 signal player_downed(can_be_revived: bool)
 signal player_revived(by_callsign: String)
+signal player_lean_changed(lean_ratio: float)
+signal player_bandage_changed(active: bool, progress: float, can_bandage: bool)
+signal player_stealth_changed(in_foliage: bool, stealth_factor: float)
 
 signal weapon_changed(weapon_id: String, weapon_name: String, mag_ammo: int, mag_size: int, reserve_ammo: int)
 signal weapon_ammo_changed(weapon_id: String, mag_ammo: int, mag_size: int, reserve_ammo: int)
@@ -17,6 +20,8 @@ signal weapon_fired(weapon_id: String, muzzle_pos: Vector3, direction: Vector3, 
 signal weapon_reload_started(weapon_id: String, duration: float)
 signal weapon_reload_finished(weapon_id: String)
 signal weapon_ads_changed(is_ads: bool, weapon_id: String)
+signal weapon_fire_mode_changed(weapon_id: String, fire_mode: int)
+signal weapon_grenade_selected(grenade_type: int)
 signal gadget_counts_changed(frags: int, smokes: int, mortar_ready_ratio: float)
 
 # --- Combat Feedback ---
@@ -31,12 +36,14 @@ signal smoke_cloud_spawned(world_pos: Vector3, radius: float, duration: float)
 signal destructible_damaged(prop_id: String, stage: int, hp_ratio: float, world_pos: Vector3)
 signal destructible_breached(prop_id: String, prop_type: String, world_pos: Vector3)
 
-# --- Squad AI & Drag-Revive ---
+# --- Squad AI, Tactical Ping & Drag-Revive ---
 signal squad_order_issued(order: int, target_pos: Vector3, target_node: Node)
 signal squad_member_status_changed(member_id: String, callsign: String, hp: float, max_hp: float, state_name: String, world_pos: Vector3)
 signal squad_member_downed(member_id: String, callsign: String, world_pos: Vector3, bleed_ratio: float)
 signal squad_member_revived(member_id: String, callsign: String)
 signal drag_revive_prompt_changed(visible: bool, target_callsign: String, progress: float, is_dragging: bool)
+signal tactical_ping_issued(world_pos: Vector3, target_node: Node, ping_kind: String)
+signal tactical_ping_cleared()
 
 # --- Mortar / Artillery Designator ---
 signal mortar_designator_toggled(active: bool)
@@ -73,3 +80,14 @@ signal touch_smoke_pressed()
 signal touch_interact_state(is_holding: bool)
 signal touch_mortar_pressed()
 signal touch_squad_wheel_toggled(open: bool)
+signal touch_prone_pressed()
+signal touch_fire_mode_pressed()
+signal touch_grenade_throw_pressed()
+signal touch_grenade_cycle_pressed()
+signal touch_ping_pressed()
+signal touch_bandage_pressed()
+signal touch_ads_state(is_holding: bool)
+
+# --- HUD Customization ---
+signal hud_layout_changed()
+signal request_open_hud_editor()

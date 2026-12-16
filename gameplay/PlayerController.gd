@@ -1,32 +1,57 @@
 class_name PlayerController
 extends CharacterBody3D
 
-# BF6-Inspired Kinesthetic FPS Player Controller (Slide, Vault, Cover-Mount, Aim Assist, Drag-Revive)
+# Tactical Realism FPS Player Controller (Slow Pacing, Prone, Vault, Auto-Peek, Foliage Stealth, Self-Bandage, Tactical Ping & Drag-Revive)
 
-const STAND_HEIGHT: float = 1.78
-const CROUCH_HEIGHT: float = 1.15
-const CAPSULE_RADIUS: float = 0.38
+const STAND_HEIGHT: float = 1.80
+const CROUCH_HEIGHT: float = 1.18
+const PRONE_HEIGHT: float = 0.62
+const CAPSULE_RADIUS: float = 0.30
 const HEAD_Y_STAND: float = 1.62
-const HEAD_Y_CROUCH: float = 1.02
-const HEAD_Y_DOWNED: float = 0.55
+const HEAD_Y_CROUCH: float = 1.05
+const HEAD_Y_PRONE: float = 0.42
+const HEAD_Y_DOWNED: float = 0.50
 
 const GRAVITY: float = 20.0
-const JUMP_VELOCITY: float = 6.2
-const WALK_SPEED: float = 4.6
-const SPRINT_SPEED: float = 7.4
-const CROUCH_SPEED: float = 2.7
-const SLIDE_SPEED: float = 9.6
-const SLIDE_DURATION: float = 0.62
-const SLIDE_COOLDOWN: float = 0.45
-const DRAG_SPEED: float = 2.2
-const VAULT_DURATION: float = 0.36
+const JUMP_VELOCITY: float = 5.8
+const WALK_SPEED: float = 3.1
+const SPRINT_SPEED: float = 5.2
+const ADS_SPEED: float = 1.8
+const CROUCH_SPEED: float = 1.9
+const PRONE_SPEED: float = 0.95
+const DRAG_SPEED: float = 2.0
+const BANDAGE_MOVE_SPEED: float = 1.15
+const VAULT_DURATION: float = 0.45
 
 const ACCEL_GROUND: float = 16.0
 const DECEL_GROUND: float = 13.5
 const ACCEL_AIR: float = 4.5
 
-const REGEN_DELAY: float = 5.5
-const REGEN_RATE: float = 14.0
+# Lethal pacing: slow out-of-combat stabilization only caps at 45% HP; self-bandage heals back up
+const REGEN_DELAY: float = 6.5
+const REGEN_RATE: float = 5.5
+const PASSIVE_REGEN_CAP_RATIO: float = 0.45
+const BANDAGE_THRESHOLD_RATIO: float = 0.75
+
+# Auto-peek / cover lean constants
+const PEEK_FORWARD_DIST: float = 1.05
+const PEEK_SHOULDER_OFFSET: float = 0.48
+const PEEK_CORNER_DIST: float = 1.35
+const PEEK_MAX_SPEED: float = 1.2
+const PEEK_CAMERA_OFFSET_X: float = 0.24
+const PEEK_CAMERA_ROLL_DEG: float = 7.5
+const MASK_COVER_CHECK: int = GameConstants.LAYER_WORLD_STATIC | GameConstants.LAYER_DESTRUCTIBLE
+
+# Foliage stealth & rustling constants
+const FOLIAGE_CHECK_INTERVAL: float = 0.15
+const FOLIAGE_RUSTLE_COOLDOWN: float = 0.85
+const FOLIAGE_SPEED_MULT: float = 0.85
+const FOLIAGE_RUSTLE_MIN_SPEED: float = 0.4
+
+# Tactical ping & binocular constants
+const TACTICAL_PING_RANGE: float = 140.0
+const MORTAR_BINOCULAR_FOV: float = 42.0
+
 const DRAG_REVIVE_RANGE: float = 2.6
 const AIM_ASSIST_CONE_DEG: float = 4.5
 const AIM_ASSIST_MAX_DIST: float = 68.0
@@ -40,7 +65,6 @@ var suppression: float = 0.0
 var stance: int = GameConstants.Stance.STANDING
 var is_cover_mounted: bool = false
 var is_downed: bool = false
-var is_sprinting: bool = false
 var is_ads: bool = false
 
 var collision_shape: CollisionShape3D = null
@@ -50,11 +74,10 @@ var camera: Camera3D = null
 var weapon_system: WeaponSystem = null
 var damageable: DamageableComponent = null
 
-# Movement & Kinesthetic state
+# Movement & Tactical Posture state
+var _is_sprinting: bool = false
+var _prev_sprint_intent: bool = false
 var _crouch_toggled: bool = false
-var _slide_timer: float = 0.0
-var _slide_cooldown_timer: float = 0.0
-var _slide_dir: Vector3 = Vector3.FORWARD
 
 var _vault_timer: float = 0.0
 var _vault_start_pos: Vector3 = Vector3.ZERO
@@ -66,6 +89,36 @@ var _last_emitted_stamina: float = 100.0
 var _last_emitted_stance: int = GameConstants.Stance.STANDING
 var _last_emitted_mounted: bool = false
 var _footstep_dist: float = 0.0
+
+# Auto-Peek / Cover Lean state
+var _lean_ratio: float = 0.0
+var _last_emitted_lean: float = 0.0
+
+# Foliage Stealth & Rustle state
+var _in_foliage: bool = false
+var _stealth_factor: float = 1.0
+var _foliage_check_timer: float = 0.0
+var _foliage_rustle_cooldown: float = 0.0
+var _last_emitted_in_foliage: bool = false
+var _last_emitted_stealth: float = -1.0
+
+# Self-Bandage state
+var _bandage_progress: float = 0.0
+var _pre_bandage_stance: int = GameConstants.Stance.STANDING
+var _bandage_sfx_timer: float = 0.0
+var _last_emitted_bandage_active: bool = false
+var _last_emitted_bandage_progress: float = -1.0
+var _last_emitted_can_bandage: bool = false
+
+# 1-Tap Tactical Ping state
+var _has_active_ping: bool = false
+var _active_ping_timer: float = 0.0
+
+# Mortar input lock & ADS single source of truth
+var _mortar_active: bool = false
+var _mortar_fire_lockout: bool = false
+var _level_builder: Node = null
+var _mortar_designator: MortarDesignator = null
 
 # Health, Suppression & Shake
 var _time_since_damage: float = 10.0
@@ -90,9 +143,13 @@ var _touch_move: Vector2 = Vector2.ZERO
 var _touch_sprinting: bool = false
 var _touch_firing: bool = false
 var _touch_ads: bool = false
+var _touch_ads_held: bool = false
 var _touch_interact_held: bool = false
 var _pending_jump_press: bool = false
 var _pending_crouch_press: bool = false
+var _pending_prone_press: bool = false
+var _pending_bandage_press: bool = false
+var _pending_ping_press: bool = false
 
 # Deterministic test simulation hooks
 var _use_simulated_input: bool = false
@@ -106,6 +163,7 @@ var _sim_interact: bool = false
 var _prev_want_fire: bool = false
 var _prev_want_ads: bool = false
 
+var _signals_connected: bool = false
 var _cached_eb: Node = null
 var _cached_audio: Node = null
 var _cached_state: Node = null
@@ -130,7 +188,9 @@ func _get_prop_float(obj: Object, prop: String, fallback: float = 0.0) -> float:
 
 
 func _eb() -> Node:
-	if _cached_eb == null:
+	if not is_instance_valid(_cached_eb):
+		if not is_inside_tree():
+			return null
 		var tree: SceneTree = get_tree()
 		if tree != null and tree.root != null:
 			_cached_eb = tree.root.get_node_or_null("EventBus")
@@ -138,7 +198,9 @@ func _eb() -> Node:
 
 
 func _audio() -> Node:
-	if _cached_audio == null:
+	if not is_instance_valid(_cached_audio):
+		if not is_inside_tree():
+			return null
 		var tree: SceneTree = get_tree()
 		if tree != null and tree.root != null:
 			_cached_audio = tree.root.get_node_or_null("AudioManager")
@@ -146,7 +208,9 @@ func _audio() -> Node:
 
 
 func _state() -> Node:
-	if _cached_state == null:
+	if not is_instance_valid(_cached_state):
+		if not is_inside_tree():
+			return null
 		var tree: SceneTree = get_tree()
 		if tree != null and tree.root != null:
 			_cached_state = tree.root.get_node_or_null("CampaignState")
@@ -168,11 +232,41 @@ func _ready() -> void:
 
 	current_hp = max_hp
 	current_stamina = max_stamina
+	_stealth_factor = _compute_stealth_factor()
+	_last_emitted_in_foliage = _in_foliage
+	_last_emitted_stealth = _stealth_factor
+	_last_emitted_can_bandage = _can_bandage()
+
 	var eb: Node = _eb()
 	if eb != null:
 		eb.emit_signal("player_health_changed", current_hp, max_hp, Vector3.ZERO)
 		eb.emit_signal("player_stamina_changed", current_stamina, max_stamina)
 		eb.emit_signal("player_stance_changed", stance, is_cover_mounted)
+		if eb.has_signal("player_stealth_changed"):
+			eb.emit_signal("player_stealth_changed", _in_foliage, _stealth_factor)
+		if eb.has_signal("player_bandage_changed"):
+			eb.emit_signal("player_bandage_changed", false, 0.0, _last_emitted_can_bandage)
+		if eb.has_signal("player_lean_changed"):
+			eb.emit_signal("player_lean_changed", 0.0)
+
+
+func _exit_tree() -> void:
+	_disconnect_signals()
+	if is_instance_valid(weapon_system) and weapon_system.recoil_kick_applied.is_connected(_on_weapon_recoil_kick):
+		weapon_system.recoil_kick_applied.disconnect(_on_weapon_recoil_kick)
+	if is_instance_valid(damageable):
+		if damageable.damaged.is_connected(_on_damageable_damaged):
+			damageable.damaged.disconnect(_on_damageable_damaged)
+		if damageable.died.is_connected(_on_damageable_died):
+			damageable.died.disconnect(_on_damageable_died)
+	_has_active_ping = false
+	_active_ping_timer = 0.0
+	_dragging_target = null
+	_level_builder = null
+	_mortar_designator = null
+	_cached_eb = null
+	_cached_audio = null
+	_cached_state = null
 
 
 func _build_player_rig() -> void:
@@ -188,6 +282,7 @@ func _build_player_rig() -> void:
 		add_child(collision_shape)
 	elif collision_shape.shape is CapsuleShape3D:
 		capsule_shape = collision_shape.shape as CapsuleShape3D
+		capsule_shape.radius = minf(capsule_shape.radius, CAPSULE_RADIUS)
 
 	head_pivot = get_node_or_null("HeadPivot") as Node3D
 	if head_pivot == null:
@@ -230,29 +325,57 @@ func _build_player_rig() -> void:
 		damageable.died.connect(_on_damageable_died)
 
 
-func _connect_signals() -> void:
-	var eb: Node = _eb()
-	if eb == null:
-		return
-	var pairs: Array = [
+func _get_event_bus_signal_pairs() -> Array:
+	return [
 		["touch_move_vector", _on_touch_move_vector],
 		["touch_look_delta", _on_touch_look_delta],
 		["touch_fire_state", _on_touch_fire_state],
 		["touch_ads_toggled", _on_touch_ads_toggled],
+		["touch_ads_state", _on_touch_ads_state],
 		["touch_reload_pressed", _on_touch_reload_pressed],
 		["touch_crouch_pressed", _on_touch_crouch_pressed],
+		["touch_prone_pressed", _on_touch_prone_pressed],
 		["touch_jump_vault_pressed", _on_touch_jump_vault_pressed],
 		["touch_weapon_slot_pressed", _on_touch_weapon_slot_pressed],
 		["touch_frag_pressed", _on_touch_frag_pressed],
 		["touch_smoke_pressed", _on_touch_smoke_pressed],
 		["touch_interact_state", _on_touch_interact_state],
+		["touch_ping_pressed", _on_touch_ping_pressed],
+		["touch_bandage_pressed", _on_touch_bandage_pressed],
+		["mortar_designator_toggled", _on_mortar_designator_toggled],
+		["weapon_reload_started", _on_weapon_reload_started],
 	]
+
+
+func _connect_signals() -> void:
+	if _signals_connected:
+		return
+	var eb: Node = _eb()
+	if eb == null:
+		return
+	var pairs: Array = _get_event_bus_signal_pairs()
 	for pair_item in pairs:
 		var pair: Array = pair_item as Array
 		var sig_name: String = str(pair[0])
 		var cb: Callable = pair[1] as Callable
 		if eb.has_signal(sig_name) and not eb.is_connected(sig_name, cb):
 			eb.connect(sig_name, cb)
+	_signals_connected = true
+
+
+func _disconnect_signals() -> void:
+	if not _signals_connected:
+		return
+	var eb: Node = _eb()
+	if eb != null and is_instance_valid(eb):
+		var pairs: Array = _get_event_bus_signal_pairs()
+		for pair_item in pairs:
+			var pair: Array = pair_item as Array
+			var sig_name: String = str(pair[0])
+			var cb: Callable = pair[1] as Callable
+			if eb.has_signal(sig_name) and eb.is_connected(sig_name, cb):
+				eb.disconnect(sig_name, cb)
+	_signals_connected = false
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -279,23 +402,35 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	_poll_discrete_actions()
+	_update_active_ping_timer(delta)
 	_update_health_and_suppression(delta)
 
 	if is_downed:
 		_process_downed_state(delta)
+		_poll_foliage_cover(delta)
+		_update_stealth_and_rustle(delta)
+		_update_auto_peek(delta)
 		_sync_camera_and_viewmodel(delta)
 		return
 
+	if _pending_ping_press:
+		_pending_ping_press = false
+		_execute_tactical_ping()
+
 	_update_drag_and_revive(delta)
+	_update_bandaging(delta)
+	_poll_foliage_cover(delta)
 
 	if stance == GameConstants.Stance.VAULTING:
 		_process_vaulting(delta)
 	else:
 		_process_locomotion(delta)
 
+	_update_stealth_and_rustle(delta)
 	_update_cover_mount()
 	_update_stance_signals()
 	_sync_weapon_controls()
+	_update_auto_peek(delta)
 	_sync_camera_and_viewmodel(delta)
 	_frame_look_delta = Vector2.ZERO
 
@@ -314,7 +449,7 @@ func set_simulated_input(move_vec: Vector2, sprint: bool, crouch: bool, fire: bo
 	_sim_crouch = crouch
 	_sim_fire = fire
 	_sim_ads = ads
-	if is_instance_valid(weapon_system) and not is_downed:
+	if is_instance_valid(weapon_system) and not is_downed and not _mortar_active and stance != GameConstants.Stance.BANDAGING:
 		_prev_want_fire = fire
 		_prev_want_ads = ads
 		weapon_system.set_firing(fire)
@@ -336,8 +471,28 @@ func trigger_simulated_jump() -> void:
 	_pending_jump_press = true
 
 
+func trigger_simulated_prone() -> void:
+	_pending_prone_press = true
+
+
+func trigger_simulated_bandage() -> void:
+	_pending_bandage_press = true
+
+
+func trigger_simulated_ping() -> void:
+	_pending_ping_press = true
+
+
 func set_simulated_interact(holding: bool) -> void:
 	_sim_interact = holding
+
+
+func set_level_builder(lb: Node) -> void:
+	_level_builder = lb
+
+
+func set_mortar_designator(md: MortarDesignator) -> void:
+	_mortar_designator = md
 
 
 func get_camera() -> Camera3D:
@@ -354,6 +509,38 @@ func get_damageable() -> DamageableComponent:
 
 func get_stance() -> int:
 	return stance
+
+
+func is_sprinting() -> bool:
+	return _is_sprinting
+
+
+func is_prone() -> bool:
+	return stance == GameConstants.Stance.PRONE
+
+
+func is_bandaging() -> bool:
+	return stance == GameConstants.Stance.BANDAGING
+
+
+func is_in_foliage() -> bool:
+	return _in_foliage
+
+
+func get_stealth_factor() -> float:
+	return _stealth_factor
+
+
+func get_lean_ratio() -> float:
+	return _lean_ratio
+
+
+func can_self_bandage() -> bool:
+	return _can_bandage()
+
+
+func get_bandage_progress() -> float:
+	return _bandage_progress
 
 
 func add_suppression(amount: float) -> void:
@@ -376,6 +563,9 @@ func revive_player(by_callsign: String = "MINH-33") -> void:
 	is_downed = false
 	stance = GameConstants.Stance.STANDING
 	_crouch_toggled = false
+	_is_sprinting = false
+	_bandage_progress = 0.0
+	_pre_bandage_stance = GameConstants.Stance.STANDING
 	if is_instance_valid(damageable):
 		damageable.is_dead = false
 		damageable.current_hp = max_hp * 0.60
@@ -383,7 +573,7 @@ func revive_player(by_callsign: String = "MINH-33") -> void:
 	else:
 		current_hp = max_hp * 0.60
 
-	if is_instance_valid(weapon_system):
+	if is_instance_valid(weapon_system) and not _mortar_active:
 		weapon_system.set_actions_blocked(false)
 	var au: Node = _audio()
 	if au != null:
@@ -392,34 +582,73 @@ func revive_player(by_callsign: String = "MINH-33") -> void:
 	if eb != null:
 		eb.emit_signal("player_health_changed", current_hp, max_hp, Vector3.ZERO)
 		eb.emit_signal("player_revived", by_callsign)
+	_emit_bandage_state_if_changed(true)
 	_update_stance_signals()
 
 
-# --- Internal Locomotion, Slide, Vault & Cover Mount ---
+# --- Internal Locomotion, Prone, Vault, Auto-Peek & Cover Mount ---
 
 func _poll_discrete_actions() -> void:
 	if is_downed:
 		_pending_jump_press = false
 		_pending_crouch_press = false
+		_pending_prone_press = false
+		_pending_bandage_press = false
+		_pending_ping_press = false
 		return
 
 	if not _use_simulated_input:
-		if Input.is_action_just_pressed("jump"):
+		if InputMap.has_action("jump") and Input.is_action_just_pressed("jump"):
 			_pending_jump_press = true
-		if Input.is_action_just_pressed("crouch"):
+		if InputMap.has_action("crouch") and Input.is_action_just_pressed("crouch"):
 			_pending_crouch_press = true
-		if Input.is_action_just_pressed("reload") and is_instance_valid(weapon_system):
-			weapon_system.start_reload()
-		if Input.is_action_just_pressed("throw_frag") and is_instance_valid(weapon_system):
-			weapon_system.throw_frag()
-		if Input.is_action_just_pressed("throw_smoke") and is_instance_valid(weapon_system):
-			weapon_system.throw_smoke()
-		if Input.is_action_just_pressed("weapon_1") and is_instance_valid(weapon_system):
-			weapon_system.equip_slot(0)
-		if Input.is_action_just_pressed("weapon_2") and is_instance_valid(weapon_system):
-			weapon_system.equip_slot(1)
-		if Input.is_action_just_pressed("weapon_3") and is_instance_valid(weapon_system):
-			weapon_system.equip_slot(2)
+		if InputMap.has_action("prone") and Input.is_action_just_pressed("prone"):
+			_pending_prone_press = true
+		if InputMap.has_action("bandage") and Input.is_action_just_pressed("bandage"):
+			_pending_bandage_press = true
+		if InputMap.has_action("tactical_ping") and Input.is_action_just_pressed("tactical_ping"):
+			_pending_ping_press = true
+		if InputMap.has_action("reload") and Input.is_action_just_pressed("reload"):
+			_handle_reload_request()
+		if InputMap.has_action("throw_frag") and Input.is_action_just_pressed("throw_frag"):
+			if not _mortar_active and stance != GameConstants.Stance.BANDAGING and is_instance_valid(weapon_system):
+				weapon_system.throw_frag()
+		if InputMap.has_action("throw_smoke") and Input.is_action_just_pressed("throw_smoke"):
+			if not _mortar_active and stance != GameConstants.Stance.BANDAGING and is_instance_valid(weapon_system):
+				weapon_system.throw_smoke()
+		if InputMap.has_action("weapon_1") and Input.is_action_just_pressed("weapon_1"):
+			_handle_weapon_slot_request(0)
+		if InputMap.has_action("weapon_2") and Input.is_action_just_pressed("weapon_2"):
+			_handle_weapon_slot_request(1)
+		if InputMap.has_action("weapon_3") and Input.is_action_just_pressed("weapon_3"):
+			_handle_weapon_slot_request(2)
+
+
+func _handle_reload_request() -> void:
+	if is_downed or stance == GameConstants.Stance.BANDAGING:
+		return
+	var md: MortarDesignator = _resolve_mortar_designator()
+	if _mortar_active or (is_instance_valid(md) and md.is_active):
+		if is_instance_valid(md):
+			md.cancel_designator()
+		_mortar_active = false
+		return
+	if is_instance_valid(weapon_system):
+		_force_drop_ads()
+		weapon_system.start_reload()
+
+
+func _handle_weapon_slot_request(slot_index: int) -> void:
+	if is_downed or stance == GameConstants.Stance.BANDAGING:
+		return
+	var md: MortarDesignator = _resolve_mortar_designator()
+	if _mortar_active or (is_instance_valid(md) and md.is_active):
+		if is_instance_valid(md):
+			md.cancel_designator()
+		_mortar_active = false
+	if is_instance_valid(weapon_system):
+		_force_drop_ads()
+		weapon_system.equip_slot(slot_index)
 
 
 func _read_move_inputs() -> Dictionary:
@@ -433,8 +662,8 @@ func _read_move_inputs() -> Dictionary:
 	var kb_move: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_backward")
 	var combined_move: Vector2 = kb_move if kb_move.length_squared() > 0.01 else _touch_move
 	combined_move = combined_move.limit_length(1.0)
-	var sprint_req: bool = Input.is_action_pressed("sprint") or _touch_sprinting
-	var interact_req: bool = Input.is_action_pressed("interact") or _touch_interact_held
+	var sprint_req: bool = (InputMap.has_action("sprint") and Input.is_action_pressed("sprint")) or _touch_sprinting
+	var interact_req: bool = (InputMap.has_action("interact") and Input.is_action_pressed("interact")) or _touch_interact_held
 	return {
 		"move": combined_move,
 		"sprint": sprint_req,
@@ -443,9 +672,6 @@ func _read_move_inputs() -> Dictionary:
 
 
 func _process_locomotion(delta: float) -> void:
-	if _slide_cooldown_timer > 0.0:
-		_slide_cooldown_timer = maxf(_slide_cooldown_timer - delta, 0.0)
-
 	var inp: Dictionary = _read_move_inputs()
 	var move_vec: Vector2 = inp.get("move", Vector2.ZERO) as Vector2
 	var sprint_req: bool = bool(inp.get("sprint", false))
@@ -469,40 +695,77 @@ func _process_locomotion(delta: float) -> void:
 		wish_dir = wish_dir.normalized()
 
 	var is_dragging: bool = (stance == GameConstants.Stance.DRAGGING_ALLY)
-	var horiz_speed: float = Vector2(velocity.x, velocity.z).length()
+	var is_bandaging_now: bool = (stance == GameConstants.Stance.BANDAGING)
+	var forward_moving: bool = (move_vec.y < -0.15) if not _use_simulated_input else (move_vec.length() > 0.25)
+	var sprint_intent: bool = sprint_req and forward_moving
+	var sprint_just_started: bool = sprint_intent and not _prev_sprint_intent and not _sim_crouch
 
-	# Handle crouch / Tactical Slide trigger
+	# Handle Prone toggle (Z / touch_prone_pressed)
+	if _pending_prone_press:
+		_pending_prone_press = false
+		if not is_dragging and not is_bandaging_now:
+			if stance == GameConstants.Stance.PRONE:
+				if _has_headroom(STAND_HEIGHT):
+					stance = GameConstants.Stance.STANDING
+					_crouch_toggled = false
+				elif _has_headroom(CROUCH_HEIGHT):
+					stance = GameConstants.Stance.CROUCHING
+					_crouch_toggled = true
+			elif velocity.y <= 1.5:
+				stance = GameConstants.Stance.PRONE
+				_crouch_toggled = false
+				_is_sprinting = false
+				is_cover_mounted = false
+
+	# Handle Crouch toggle (NO arcade Slide: crouch while sprinting stops sprint & enters tactical CROUCHING)
 	if _pending_crouch_press:
 		_pending_crouch_press = false
-		if not is_dragging:
-			var fast_enough_for_slide: bool = (is_sprinting or (sprint_req and move_vec.length() > 0.25) or horiz_speed >= 5.5)
-			if stance != GameConstants.Stance.SLIDING and is_on_floor() and fast_enough_for_slide and _slide_cooldown_timer <= 0.0:
-				_start_tactical_slide(wish_dir, fwd_flat)
-			elif stance == GameConstants.Stance.SLIDING:
-				_slide_timer = 0.0
-				stance = GameConstants.Stance.CROUCHING
-				_crouch_toggled = true
-			elif stance == GameConstants.Stance.CROUCHING:
-				if _has_standing_headroom():
+		if not is_dragging and not is_bandaging_now:
+			if stance == GameConstants.Stance.CROUCHING:
+				if _has_headroom(STAND_HEIGHT):
 					stance = GameConstants.Stance.STANDING
 					_crouch_toggled = false
+			elif stance == GameConstants.Stance.PRONE:
+				if _has_headroom(CROUCH_HEIGHT):
+					stance = GameConstants.Stance.CROUCHING
+					_crouch_toggled = true
 			else:
+				_is_sprinting = false
 				stance = GameConstants.Stance.CROUCHING
 				_crouch_toggled = true
 
-	# Handle jump / Vault trigger
+	# Handle Jump / Vault trigger
 	if _pending_jump_press:
 		_pending_jump_press = false
-		if not is_dragging:
-			if _try_start_vault(fwd_flat):
-				return
-			if stance == GameConstants.Stance.SLIDING or stance == GameConstants.Stance.CROUCHING:
-				if _has_standing_headroom():
+		if not is_dragging and not is_bandaging_now:
+			if stance == GameConstants.Stance.PRONE:
+				if _has_headroom(STAND_HEIGHT):
 					stance = GameConstants.Stance.STANDING
 					_crouch_toggled = false
-					_slide_timer = 0.0
-			if is_on_floor():
-				velocity.y = JUMP_VELOCITY
+				elif _has_headroom(CROUCH_HEIGHT):
+					stance = GameConstants.Stance.CROUCHING
+					_crouch_toggled = true
+			else:
+				if _has_headroom(STAND_HEIGHT) and _try_start_vault(fwd_flat):
+					_prev_sprint_intent = sprint_intent
+					return
+				if stance == GameConstants.Stance.CROUCHING:
+					if _has_headroom(STAND_HEIGHT):
+						stance = GameConstants.Stance.STANDING
+						_crouch_toggled = false
+				if stance == GameConstants.Stance.STANDING and is_on_floor():
+					velocity.y = JUMP_VELOCITY
+
+	# Starting Sprint from Crouch/Prone smoothly stands up first (if headroom clear)
+	if sprint_just_started and not is_dragging and not is_bandaging_now:
+		if stance == GameConstants.Stance.CROUCHING or stance == GameConstants.Stance.PRONE:
+			if _has_headroom(STAND_HEIGHT):
+				stance = GameConstants.Stance.STANDING
+				_crouch_toggled = false
+		if stance == GameConstants.Stance.STANDING and _touch_ads and not _touch_ads_held:
+			_force_drop_ads()
+
+	_prev_sprint_intent = sprint_intent
 
 	# Gravity
 	if not is_on_floor():
@@ -510,48 +773,42 @@ func _process_locomotion(delta: float) -> void:
 	elif velocity.y < 0.0:
 		velocity.y = -0.1
 
-	# Active Tactical Slide physics
-	if stance == GameConstants.Stance.SLIDING:
-		is_sprinting = false
-		_slide_timer -= delta
-		var slide_ratio: float = clampf(_slide_timer / SLIDE_DURATION, 0.0, 1.0)
-		var cur_slide_spd: float = lerpf(CROUCH_SPEED, SLIDE_SPEED, pow(slide_ratio, 0.65))
-		velocity.x = _slide_dir.x * cur_slide_spd
-		velocity.z = _slide_dir.z * cur_slide_spd
-		if _slide_timer <= 0.0:
-			_slide_cooldown_timer = SLIDE_COOLDOWN
-			if _sim_crouch or _crouch_toggled or not _has_standing_headroom():
-				stance = GameConstants.Stance.CROUCHING
-				_crouch_toggled = true
-			else:
-				stance = GameConstants.Stance.STANDING
-		move_and_slide()
-		_update_stamina(delta, false)
-		return
-
-	# Resolve sprint state
-	var forward_moving: bool = (move_vec.y < -0.15) if not _use_simulated_input else (move_vec.length() > 0.25)
+	# Resolve tactical sprint state (strictly stamina-gated; blocked in crouch/prone/ADS/bandage/drag)
 	var can_sprint: bool = (
-		sprint_req
-		and forward_moving
+		sprint_intent
 		and not is_dragging
+		and not is_bandaging_now
 		and not is_ads
 		and stance == GameConstants.Stance.STANDING
 		and current_stamina > 4.0
 		and is_on_floor()
 	)
-	is_sprinting = can_sprint
-	_update_stamina(delta, is_sprinting)
+	_is_sprinting = can_sprint
+	if _is_sprinting and (_touch_ads or is_ads):
+		_force_drop_ads()
+	_update_stamina(delta, _is_sprinting)
 
 	var target_speed: float = WALK_SPEED
 	if is_dragging:
 		target_speed = DRAG_SPEED
+	elif is_bandaging_now:
+		var base_b_spd: float = WALK_SPEED
+		if _pre_bandage_stance == GameConstants.Stance.PRONE:
+			base_b_spd = PRONE_SPEED
+		elif _pre_bandage_stance == GameConstants.Stance.CROUCHING:
+			base_b_spd = CROUCH_SPEED
+		target_speed = minf(base_b_spd, BANDAGE_MOVE_SPEED)
+	elif stance == GameConstants.Stance.PRONE:
+		target_speed = PRONE_SPEED
 	elif stance == GameConstants.Stance.CROUCHING:
-		target_speed = CROUCH_SPEED
-	elif is_sprinting:
+		target_speed = minf(CROUCH_SPEED, ADS_SPEED) if is_ads else CROUCH_SPEED
+	elif _is_sprinting:
 		target_speed = SPRINT_SPEED
 	elif is_ads:
-		target_speed = WALK_SPEED * 0.72
+		target_speed = ADS_SPEED
+
+	if _in_foliage:
+		target_speed *= FOLIAGE_SPEED_MULT
 
 	var target_vx: float = wish_dir.x * target_speed
 	var target_vz: float = wish_dir.z * target_speed
@@ -564,32 +821,17 @@ func _process_locomotion(delta: float) -> void:
 
 	move_and_slide()
 
-	# Footstep cadence
-	if is_on_floor() and not is_dragging:
+	# Tactical footstep cadence (silenced while crawling prone)
+	if is_on_floor() and not is_dragging and stance != GameConstants.Stance.PRONE:
 		var step_horiz: float = Vector2(velocity.x, velocity.z).length()
-		if step_horiz > 1.2:
+		if step_horiz > 0.9:
 			_footstep_dist += step_horiz * delta
-			var stride: float = 2.25 if is_sprinting else 1.85
+			var stride: float = 2.05 if _is_sprinting else (1.45 if stance == GameConstants.Stance.CROUCHING else 1.70)
 			if _footstep_dist >= stride:
 				_footstep_dist = 0.0
 				var au_fs: Node = _audio()
 				if au_fs != null:
-					au_fs.call("play_footstep", global_position, GameConstants.SurfaceMaterial.DIRT, is_sprinting)
-
-
-func _start_tactical_slide(wish_dir: Vector3, fwd_flat: Vector3) -> void:
-	stance = GameConstants.Stance.SLIDING
-	_slide_timer = SLIDE_DURATION
-	is_sprinting = false
-	if wish_dir.length_squared() > 0.05:
-		_slide_dir = wish_dir.normalized()
-	else:
-		_slide_dir = fwd_flat
-	velocity.x = _slide_dir.x * SLIDE_SPEED
-	velocity.z = _slide_dir.z * SLIDE_SPEED
-	var au_sl: Node = _audio()
-	if au_sl != null:
-		au_sl.call("play_footstep", global_position, GameConstants.SurfaceMaterial.DIRT, true)
+					au_fs.call("play_footstep", global_position, GameConstants.SurfaceMaterial.DIRT, _is_sprinting)
 
 
 func _try_start_vault(fwd_flat: Vector3) -> bool:
@@ -632,14 +874,16 @@ func _try_start_vault(fwd_flat: Vector3) -> bool:
 	if obs_height < 0.45 or obs_height > 1.35:
 		return false
 
-	# Start smooth vault arc
+	# Start smooth tactical vault arc
 	stance = GameConstants.Stance.VAULTING
 	_vault_timer = VAULT_DURATION
 	_vault_start_pos = global_position
 	_vault_mid_pos = Vector3(top_pos.x, top_pos.y + 0.22, top_pos.z)
 	_vault_end_pos = top_pos + fwd_flat * 0.65 + Vector3(0.0, 0.06, 0.0)
 	velocity = Vector3.ZERO
+	_is_sprinting = false
 	_crouch_toggled = false
+	_force_drop_ads()
 	return true
 
 
@@ -660,10 +904,12 @@ func _process_vaulting(delta: float) -> void:
 func _update_cover_mount() -> void:
 	var eligible: bool = (
 		not is_downed
+		and not _mortar_active
 		and is_on_floor()
-		and stance != GameConstants.Stance.SLIDING
+		and stance != GameConstants.Stance.PRONE
 		and stance != GameConstants.Stance.VAULTING
 		and stance != GameConstants.Stance.DRAGGING_ALLY
+		and stance != GameConstants.Stance.BANDAGING
 		and (is_ads or stance == GameConstants.Stance.CROUCHING)
 	)
 	if not eligible:
@@ -707,26 +953,111 @@ func _update_cover_mount() -> void:
 	is_cover_mounted = sight_hit.is_empty()
 
 
-func _has_standing_headroom() -> bool:
+func _update_auto_peek(delta: float) -> void:
+	var target_lean: float = 0.0
+	var horiz_spd: float = Vector2(velocity.x, velocity.z).length()
+	var can_peek: bool = (
+		is_ads
+		and not is_downed
+		and not _mortar_active
+		and stance != GameConstants.Stance.PRONE
+		and stance != GameConstants.Stance.VAULTING
+		and stance != GameConstants.Stance.DRAGGING_ALLY
+		and stance != GameConstants.Stance.BANDAGING
+		and horiz_spd < PEEK_MAX_SPEED
+	)
+
+	if can_peek:
+		var world: World3D = get_world_3d()
+		if world != null and world.direct_space_state != null:
+			var space: PhysicsDirectSpaceState3D = world.direct_space_state
+			var fwd_flat: Vector3 = -global_transform.basis.z
+			fwd_flat.y = 0.0
+			var right_flat: Vector3 = global_transform.basis.x
+			right_flat.y = 0.0
+			if fwd_flat.length_squared() > 0.0001 and right_flat.length_squared() > 0.0001:
+				fwd_flat = fwd_flat.normalized()
+				right_flat = right_flat.normalized()
+				var probe_y: float = 1.00 if stance == GameConstants.Stance.CROUCHING else 1.45
+				var origin: Vector3 = global_position + Vector3(0.0, probe_y, 0.0)
+
+				# 1. Center chest/eye probe forward (1.05m)
+				var center_q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
+					origin,
+					origin + fwd_flat * PEEK_FORWARD_DIST,
+					MASK_COVER_CHECK
+				)
+				center_q.exclude = [get_rid()]
+				var center_hit: Dictionary = space.intersect_ray(center_q)
+				if not center_hit.is_empty():
+					# 2. Shoulder-offset probes (+/-0.48m laterally, 1.35m forward)
+					var right_origin: Vector3 = origin + right_flat * PEEK_SHOULDER_OFFSET
+					var left_origin: Vector3 = origin - right_flat * PEEK_SHOULDER_OFFSET
+
+					var r_side_q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(origin, right_origin, MASK_COVER_CHECK)
+					r_side_q.exclude = [get_rid()]
+					var r_side_clear: bool = space.intersect_ray(r_side_q).is_empty()
+
+					var l_side_q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(origin, left_origin, MASK_COVER_CHECK)
+					l_side_q.exclude = [get_rid()]
+					var l_side_clear: bool = space.intersect_ray(l_side_q).is_empty()
+
+					var r_fwd_q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
+						right_origin,
+						right_origin + fwd_flat * PEEK_CORNER_DIST,
+						MASK_COVER_CHECK
+					)
+					r_fwd_q.exclude = [get_rid()]
+					var right_open: bool = r_side_clear and space.intersect_ray(r_fwd_q).is_empty()
+
+					var l_fwd_q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
+						left_origin,
+						left_origin + fwd_flat * PEEK_CORNER_DIST,
+						MASK_COVER_CHECK
+					)
+					l_fwd_q.exclude = [get_rid()]
+					var left_open: bool = l_side_clear and space.intersect_ray(l_fwd_q).is_empty()
+
+					if right_open and not left_open:
+						target_lean = 1.0
+					elif left_open and not right_open:
+						target_lean = -1.0
+
+	_lean_ratio = lerpf(_lean_ratio, target_lean, minf(delta * 9.5, 1.0))
+	if absf(_lean_ratio) < 0.005 and target_lean == 0.0:
+		_lean_ratio = 0.0
+
+	if absf(_lean_ratio - _last_emitted_lean) >= 0.02 or (_lean_ratio == 0.0 and _last_emitted_lean != 0.0):
+		_last_emitted_lean = _lean_ratio
+		var eb: Node = _eb()
+		if eb != null and eb.has_signal("player_lean_changed"):
+			eb.emit_signal("player_lean_changed", _lean_ratio)
+
+
+func _has_headroom(required_height: float) -> bool:
 	var world: World3D = get_world_3d()
 	if world == null or world.direct_space_state == null:
 		return true
-	var from_p: Vector3 = global_position + Vector3(0.0, 0.9, 0.0)
-	var to_p: Vector3 = global_position + Vector3(0.0, STAND_HEIGHT + 0.06, 0.0)
-	var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(from_p, to_p, GameConstants.MASK_PLAYER_MOVE)
+	var from_p: Vector3 = global_position + Vector3(0.0, 0.35, 0.0)
+	var to_p: Vector3 = global_position + Vector3(0.0, required_height + 0.06, 0.0)
+	var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(from_p, to_p, MASK_COVER_CHECK)
 	q.exclude = [get_rid()]
 	return world.direct_space_state.intersect_ray(q).is_empty()
+
+
+func _has_standing_headroom() -> bool:
+	return _has_headroom(STAND_HEIGHT)
 
 
 func _update_stamina(delta: float, draining: bool) -> void:
 	if draining:
 		current_stamina = maxf(current_stamina - 18.0 * delta, 0.0)
-		_stamina_regen_delay = 0.8
+		_stamina_regen_delay = 0.85
 	else:
 		if _stamina_regen_delay > 0.0:
 			_stamina_regen_delay = maxf(_stamina_regen_delay - delta, 0.0)
 		else:
-			current_stamina = minf(current_stamina + 22.0 * delta, max_stamina)
+			current_stamina = minf(current_stamina + 20.0 * delta, max_stamina)
 
 	if absf(current_stamina - _last_emitted_stamina) >= 0.5 or (current_stamina == max_stamina and _last_emitted_stamina != max_stamina):
 		_last_emitted_stamina = current_stamina
@@ -744,20 +1075,385 @@ func _update_stance_signals() -> void:
 			eb.emit_signal("player_stance_changed", stance, is_cover_mounted)
 
 
+# --- Foliage Stealth & Rustling Audio ---
+
+func _resolve_level_builder() -> Node:
+	if is_instance_valid(_level_builder):
+		return _level_builder
+	if not is_inside_tree():
+		return null
+	var tree: SceneTree = get_tree()
+	if tree != null:
+		var grouped: Array[Node] = tree.get_nodes_in_group("level_builder")
+		for n in grouped:
+			if is_instance_valid(n):
+				_level_builder = n
+				return _level_builder
+	var cur: Node = get_parent()
+	var depth: int = 0
+	while cur != null and depth < 5:
+		if cur.has_method("get_level_builder"):
+			var lb_v: Variant = cur.call("get_level_builder")
+			if lb_v is Node and is_instance_valid(lb_v):
+				_level_builder = lb_v as Node
+				return _level_builder
+		var direct: Node = cur.get_node_or_null("LevelBuilder")
+		if is_instance_valid(direct):
+			_level_builder = direct
+			return _level_builder
+		var nested: Node = cur.get_node_or_null("WorldRoot/LevelBuilder")
+		if is_instance_valid(nested):
+			_level_builder = nested
+			return _level_builder
+		cur = cur.get_parent()
+		depth += 1
+	return null
+
+
+func _poll_foliage_cover(delta: float) -> void:
+	_foliage_check_timer -= delta
+	if _foliage_check_timer > 0.0:
+		return
+	_foliage_check_timer = FOLIAGE_CHECK_INTERVAL
+
+	var detected: bool = false
+	var lb: Node = _resolve_level_builder()
+	if is_instance_valid(lb) and lb.has_method("is_point_in_foliage_cover"):
+		detected = bool(lb.call("is_point_in_foliage_cover", global_position))
+
+	if not detected:
+		var world: World3D = get_world_3d()
+		if world != null and world.direct_space_state != null:
+			var pq: PhysicsPointQueryParameters3D = PhysicsPointQueryParameters3D.new()
+			pq.position = global_position + Vector3(0.0, 0.45, 0.0)
+			pq.collision_mask = GameConstants.MASK_FOLIAGE_CHECK
+			pq.collide_with_areas = true
+			pq.collide_with_bodies = true
+			pq.exclude = [get_rid()]
+			var hits: Array[Dictionary] = world.direct_space_state.intersect_point(pq, 1)
+			detected = not hits.is_empty()
+
+	_in_foliage = detected
+
+
+func _compute_stealth_factor() -> float:
+	var eff_stance: int = _pre_bandage_stance if stance == GameConstants.Stance.BANDAGING else stance
+	if eff_stance == GameConstants.Stance.PRONE or is_downed:
+		return 0.18 if _in_foliage else 0.55
+	if eff_stance == GameConstants.Stance.CROUCHING:
+		return 0.35 if _in_foliage else 0.78
+	return 0.72 if _in_foliage else 1.0
+
+
+func _update_stealth_and_rustle(delta: float) -> void:
+	_stealth_factor = _compute_stealth_factor()
+	if _in_foliage != _last_emitted_in_foliage or absf(_stealth_factor - _last_emitted_stealth) >= 0.01:
+		_last_emitted_in_foliage = _in_foliage
+		_last_emitted_stealth = _stealth_factor
+		var eb: Node = _eb()
+		if eb != null and eb.has_signal("player_stealth_changed"):
+			eb.emit_signal("player_stealth_changed", _in_foliage, _stealth_factor)
+
+	if _foliage_rustle_cooldown > 0.0:
+		_foliage_rustle_cooldown = maxf(_foliage_rustle_cooldown - delta, 0.0)
+
+	if _in_foliage and not is_downed and _foliage_rustle_cooldown <= 0.0 and velocity.length() > FOLIAGE_RUSTLE_MIN_SPEED:
+		_foliage_rustle_cooldown = FOLIAGE_RUSTLE_COOLDOWN
+		var au: Node = _audio()
+		if au != null and au.has_method("play_foliage_rustle"):
+			au.call("play_foliage_rustle", global_position, stance == GameConstants.Stance.PRONE)
+
+
+# --- Contextual Self-Bandage (2.5s Field Dressing) ---
+
+func _can_bandage() -> bool:
+	return (
+		not is_downed
+		and current_hp > 0.0
+		and current_hp < max_hp * BANDAGE_THRESHOLD_RATIO
+		and stance != GameConstants.Stance.VAULTING
+		and stance != GameConstants.Stance.DRAGGING_ALLY
+	)
+
+
+func _update_bandaging(delta: float) -> void:
+	if _pending_bandage_press:
+		_pending_bandage_press = false
+		if stance != GameConstants.Stance.BANDAGING and _can_bandage():
+			_start_self_bandage()
+
+	if stance != GameConstants.Stance.BANDAGING:
+		_emit_bandage_state_if_changed(false)
+		return
+
+	# Check clean cancellation triggers: firing or sprinting
+	var want_fire: bool = false
+	if _use_simulated_input:
+		want_fire = _sim_fire
+	else:
+		want_fire = (InputMap.has_action("fire") and Input.is_action_pressed("fire")) or _touch_firing
+
+	var inp: Dictionary = _read_move_inputs()
+	var move_vec: Vector2 = inp.get("move", Vector2.ZERO) as Vector2
+	var sprint_req: bool = bool(inp.get("sprint", false))
+	var forward_moving: bool = (move_vec.y < -0.15) if not _use_simulated_input else (move_vec.length() > 0.25)
+	var want_sprint: bool = sprint_req and forward_moving
+
+	if want_fire or want_sprint:
+		_cancel_self_bandage(true)
+		if want_sprint and (stance == GameConstants.Stance.CROUCHING or stance == GameConstants.Stance.PRONE):
+			if _has_headroom(STAND_HEIGHT):
+				stance = GameConstants.Stance.STANDING
+				_crouch_toggled = false
+		return
+
+	var dur: float = maxf(GameConstants.BANDAGE_DURATION, 0.25)
+	_bandage_progress = clampf(_bandage_progress + (delta / dur), 0.0, 1.0)
+
+	_bandage_sfx_timer -= delta
+	if _bandage_sfx_timer <= 0.0 and _bandage_progress < 0.85:
+		_bandage_sfx_timer = 1.15
+		var au_tick: Node = _audio()
+		if au_tick != null and au_tick.has_method("play_bandage"):
+			au_tick.call("play_bandage", false)
+
+	if _bandage_progress >= 1.0:
+		_complete_self_bandage()
+		return
+
+	_emit_bandage_state_if_changed(false)
+
+
+func _start_self_bandage() -> void:
+	if stance == GameConstants.Stance.PRONE or stance == GameConstants.Stance.CROUCHING or stance == GameConstants.Stance.STANDING:
+		_pre_bandage_stance = stance
+	else:
+		_pre_bandage_stance = GameConstants.Stance.STANDING
+
+	stance = GameConstants.Stance.BANDAGING
+	_bandage_progress = 0.0
+	_bandage_sfx_timer = 1.15
+	_is_sprinting = false
+	is_cover_mounted = false
+	_force_drop_ads()
+
+	var md: MortarDesignator = _resolve_mortar_designator()
+	if is_instance_valid(md) and md.is_active:
+		md.cancel_designator()
+		_mortar_active = false
+
+	var au: Node = _audio()
+	if au != null and au.has_method("play_bandage"):
+		au.call("play_bandage", false)
+
+	_emit_bandage_state_if_changed(true)
+
+
+func _cancel_self_bandage(restore_stance: bool) -> void:
+	if stance == GameConstants.Stance.BANDAGING and restore_stance:
+		stance = _pre_bandage_stance
+	_bandage_progress = 0.0
+	_emit_bandage_state_if_changed(true)
+
+
+func _complete_self_bandage() -> void:
+	var target_hp: float = minf(max_hp, maxf(current_hp + 55.0, max_hp * 0.95))
+	var heal_delta: float = maxf(target_hp - current_hp, 0.0)
+	if is_instance_valid(damageable):
+		damageable.heal(heal_delta)
+		current_hp = damageable.current_hp
+	else:
+		current_hp = target_hp
+
+	stance = _pre_bandage_stance
+	_bandage_progress = 0.0
+
+	var au: Node = _audio()
+	if au != null and au.has_method("play_bandage"):
+		au.call("play_bandage", true)
+
+	var eb: Node = _eb()
+	if eb != null:
+		eb.emit_signal("player_health_changed", current_hp, max_hp, Vector3.ZERO)
+	_emit_bandage_state_if_changed(true)
+
+
+func _emit_bandage_state_if_changed(force: bool) -> void:
+	var active: bool = (stance == GameConstants.Stance.BANDAGING)
+	var can_b: bool = true if active else _can_bandage()
+	var prog: float = _bandage_progress if active else 0.0
+
+	var changed: bool = (
+		force
+		or active != _last_emitted_bandage_active
+		or can_b != _last_emitted_can_bandage
+		or absf(prog - _last_emitted_bandage_progress) >= 0.02
+	)
+	if not changed:
+		return
+
+	_last_emitted_bandage_active = active
+	_last_emitted_can_bandage = can_b
+	_last_emitted_bandage_progress = prog
+	var eb: Node = _eb()
+	if eb != null and eb.has_signal("player_bandage_changed"):
+		eb.emit_signal("player_bandage_changed", active, prog, can_b)
+
+
+# --- 1-Tap Tactical Ping (Q / touch_ping_pressed) ---
+
+func _execute_tactical_ping() -> void:
+	if is_downed or not is_instance_valid(camera):
+		return
+	var world: World3D = get_world_3d()
+	if world == null or world.direct_space_state == null:
+		return
+
+	var cam_pos: Vector3 = camera.global_position
+	var cam_fwd: Vector3 = -camera.global_transform.basis.z.normalized()
+	var ray_end: Vector3 = cam_pos + cam_fwd * TACTICAL_PING_RANGE
+
+	var rq: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
+		cam_pos,
+		ray_end,
+		GameConstants.MASK_BULLET_HIT
+	)
+	rq.collide_with_bodies = true
+	rq.collide_with_areas = true
+	rq.exclude = [get_rid()]
+
+	var hit: Dictionary = world.direct_space_state.intersect_ray(rq)
+	var hit_pos: Vector3 = cam_pos + cam_fwd * 45.0
+	var hit_node: Node = null
+	var ping_kind: String = "move"
+
+	if not hit.is_empty():
+		hit_pos = hit.get("position", ray_end) as Vector3
+		var hit_normal: Vector3 = hit.get("normal", Vector3.UP) as Vector3
+		var col_obj: Object = hit.get("collider", null)
+		if col_obj is Node:
+			var classification: Dictionary = _classify_ping_target(col_obj as Node, hit_normal)
+			ping_kind = str(classification.get("kind", "move"))
+			var node_v: Variant = classification.get("node", null)
+			if node_v is Node and is_instance_valid(node_v):
+				hit_node = node_v as Node
+	else:
+		var lb: Node = _resolve_level_builder()
+		if is_instance_valid(lb) and lb.has_method("get_terrain_height"):
+			hit_pos.y = float(lb.call("get_terrain_height", hit_pos.x, hit_pos.z))
+
+	var au: Node = _audio()
+	if au != null and au.has_method("play_ping"):
+		au.call("play_ping")
+
+	_has_active_ping = true
+	_active_ping_timer = GameConstants.PING_DURATION
+
+	var eb: Node = _eb()
+	if eb != null and eb.has_signal("tactical_ping_issued"):
+		eb.emit_signal("tactical_ping_issued", hit_pos, hit_node, ping_kind)
+
+
+func _classify_ping_target(collider: Node, hit_normal: Vector3) -> Dictionary:
+	var cur: Node = collider
+	var depth: int = 0
+	var is_cover_match: bool = false
+	var cover_node: Node = collider
+
+	if collider is CollisionObject3D:
+		var layer_bits: int = (collider as CollisionObject3D).collision_layer
+		if (layer_bits & (GameConstants.LAYER_ENEMY | GameConstants.LAYER_VEHICLE)) != 0:
+			var resolved_hostile: Node = _resolve_semantic_ancestor(collider)
+			if not resolved_hostile.is_in_group("ally_vehicle"):
+				return {"kind": "enemy", "node": resolved_hostile}
+			return {"kind": "cover", "node": resolved_hostile}
+		if (layer_bits & GameConstants.LAYER_DESTRUCTIBLE) != 0:
+			is_cover_match = true
+
+	while cur != null and depth < 6:
+		if cur.is_in_group("enemy"):
+			return {"kind": "enemy", "node": cur}
+		if cur.is_in_group("vehicle"):
+			if not cur.is_in_group("ally_vehicle"):
+				return {"kind": "enemy", "node": cur}
+			return {"kind": "cover", "node": cur}
+		if cur.is_in_group("destructible"):
+			is_cover_match = true
+			cover_node = cur
+		var lname: String = cur.name.to_lower()
+		if (
+			lname.contains("sandbag")
+			or lname.contains("rock")
+			or lname.contains("boulder")
+			or lname.contains("tree")
+			or lname.contains("palm")
+			or lname.contains("bamboo")
+			or lname.contains("wall")
+			or lname.contains("brick")
+			or lname.contains("bunker")
+			or lname.contains("crate")
+			or lname.contains("tower")
+			or lname.contains("house")
+			or lname.contains("pillar")
+			or lname.contains("cover")
+			or lname.contains("barrel")
+			or lname.contains("log")
+		):
+			is_cover_match = true
+			cover_node = cur
+		cur = cur.get_parent()
+		depth += 1
+
+	if is_cover_match or absf(hit_normal.y) < 0.55:
+		return {"kind": "cover", "node": cover_node}
+	return {"kind": "move", "node": collider}
+
+
+func _resolve_semantic_ancestor(node: Node) -> Node:
+	var cur: Node = node
+	var depth: int = 0
+	while cur != null and depth < 6:
+		if cur.is_in_group("enemy") or cur.is_in_group("vehicle") or cur.is_in_group("destructible"):
+			return cur
+		cur = cur.get_parent()
+		depth += 1
+	return node
+
+
+func _update_active_ping_timer(delta: float) -> void:
+	if not _has_active_ping:
+		return
+	_active_ping_timer -= delta
+	if _active_ping_timer <= 0.0:
+		_has_active_ping = false
+		_active_ping_timer = 0.0
+		var eb: Node = _eb()
+		if eb != null and eb.has_signal("tactical_ping_cleared"):
+			eb.emit_signal("tactical_ping_cleared")
+
+
 # --- Health, Suppression & Downed State ---
 
 func _update_health_and_suppression(delta: float) -> void:
 	_time_since_damage += delta
-	if not is_downed and _time_since_damage >= REGEN_DELAY and current_hp < max_hp:
-		var heal_amt: float = REGEN_RATE * delta
-		if is_instance_valid(damageable):
-			damageable.heal(heal_amt)
-			current_hp = damageable.current_hp
-		else:
-			current_hp = minf(current_hp + heal_amt, max_hp)
-		var eb: Node = _eb()
-		if eb != null:
-			eb.emit_signal("player_health_changed", current_hp, max_hp, Vector3.ZERO)
+	var critical_cap: float = max_hp * PASSIVE_REGEN_CAP_RATIO
+	if (
+		not is_downed
+		and stance != GameConstants.Stance.BANDAGING
+		and _time_since_damage >= REGEN_DELAY
+		and current_hp < critical_cap
+	):
+		var heal_amt: float = minf(REGEN_RATE * delta, critical_cap - current_hp)
+		if heal_amt > 0.0:
+			if is_instance_valid(damageable):
+				damageable.heal(heal_amt)
+				current_hp = minf(damageable.current_hp, critical_cap)
+				damageable.current_hp = current_hp
+			else:
+				current_hp = minf(current_hp + heal_amt, critical_cap)
+			var eb: Node = _eb()
+			if eb != null:
+				eb.emit_signal("player_health_changed", current_hp, max_hp, Vector3.ZERO)
 
 	if _suppression_hold > 0.0:
 		_suppression_hold = maxf(_suppression_hold - delta, 0.0)
@@ -781,8 +1477,8 @@ func _emit_suppression_if_changed(force: bool) -> void:
 
 
 func _process_downed_state(delta: float) -> void:
-	is_sprinting = false
-	is_ads = false
+	_is_sprinting = false
+	_force_drop_ads()
 	is_cover_mounted = false
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
@@ -792,6 +1488,7 @@ func _process_downed_state(delta: float) -> void:
 	if is_instance_valid(weapon_system):
 		weapon_system.set_actions_blocked(true)
 	_emit_drag_prompt(false, "", 0.0, false)
+	_emit_bandage_state_if_changed(false)
 
 
 # --- BF6 Drag-and-Revive ---
@@ -834,14 +1531,16 @@ func _update_drag_and_revive(delta: float) -> void:
 	var ally_callsign: String = str(callsign_val) if callsign_val != null and str(callsign_val) != "" else nearest_downed.name
 
 	if holding_interact:
+		if stance == GameConstants.Stance.BANDAGING:
+			_cancel_self_bandage(false)
 		if _dragging_target != nearest_downed:
 			_dragging_target = nearest_downed
 			var au_dr: Node = _audio()
 			if au_dr != null:
 				au_dr.call("play_revive_sound", false)
 		stance = GameConstants.Stance.DRAGGING_ALLY
-		is_sprinting = false
-		is_ads = false
+		_is_sprinting = false
+		_force_drop_ads()
 
 		# Drag downed ally smoothly alongside/behind player into cover
 		var fwd_flat: Vector3 = -global_transform.basis.z
@@ -900,7 +1599,7 @@ func _apply_look_delta(raw_delta: Vector2, is_touch: bool) -> void:
 
 	var cs: Node = _state()
 	var sens: float = _get_prop_float(cs, "look_sensitivity", 1.0)
-	if is_ads:
+	if is_ads or _mortar_active:
 		var ads_scale: float = _get_prop_float(cs, "ads_sensitivity_scale", 0.62)
 		sens *= ads_scale
 
@@ -908,7 +1607,7 @@ func _apply_look_delta(raw_delta: Vector2, is_touch: bool) -> void:
 	var assist_pull: Vector2 = Vector2.ZERO
 	var assist_str: float = _get_prop_float(cs, "aim_assist_strength", 0.75)
 
-	if is_touch and assist_str > 0.01:
+	if is_touch and assist_str > 0.01 and not _mortar_active:
 		var assist: Dictionary = _compute_mobile_aim_assist(scaled_delta, assist_str)
 		var friction: float = float(assist.get("friction", 1.0))
 		scaled_delta *= friction
@@ -990,14 +1689,56 @@ func _find_direct_damageable(node: Node) -> DamageableComponent:
 	return null
 
 
+# --- Single Source of Truth for ADS & Mortar Input Lock ---
+
+func _resolve_mortar_designator() -> MortarDesignator:
+	if is_instance_valid(_mortar_designator):
+		return _mortar_designator
+	if not is_inside_tree():
+		return null
+	var tree: SceneTree = get_tree()
+	if tree != null:
+		for md in tree.get_nodes_in_group("mortar_designator"):
+			if md is MortarDesignator and is_instance_valid(md):
+				_mortar_designator = md as MortarDesignator
+				return _mortar_designator
+	return null
+
+
+func _force_drop_ads() -> void:
+	var had_ads: bool = _touch_ads or is_ads or _prev_want_ads
+	_touch_ads = false
+	is_ads = false
+	_prev_want_ads = false
+	var w_id: String = GameConstants.WEAPON_AKM
+	if is_instance_valid(weapon_system):
+		w_id = weapon_system.get_current_weapon_id()
+		weapon_system.set_ads(false)
+	if had_ads:
+		var eb: Node = _eb()
+		if eb != null and eb.has_signal("weapon_ads_changed"):
+			eb.emit_signal("weapon_ads_changed", false, w_id)
+
+
 func _sync_weapon_controls() -> void:
 	if not is_instance_valid(weapon_system):
 		return
 
+	var md: MortarDesignator = _resolve_mortar_designator()
+	var mortar_now: bool = _mortar_active or (is_instance_valid(md) and md.is_active)
+	if mortar_now != _mortar_active:
+		_mortar_active = mortar_now
+		if _mortar_active:
+			_force_drop_ads()
+		else:
+			_mortar_fire_lockout = true
+
 	var blocked: bool = (
 		is_downed
+		or _mortar_active
 		or stance == GameConstants.Stance.VAULTING
 		or stance == GameConstants.Stance.DRAGGING_ALLY
+		or stance == GameConstants.Stance.BANDAGING
 	)
 	weapon_system.set_actions_blocked(blocked)
 
@@ -1007,13 +1748,25 @@ func _sync_weapon_controls() -> void:
 		want_fire = _sim_fire
 		want_ads = _sim_ads
 	else:
-		want_fire = Input.is_action_pressed("fire") or _touch_firing
-		want_ads = Input.is_action_pressed("ads") or _touch_ads
+		want_fire = (InputMap.has_action("fire") and Input.is_action_pressed("fire")) or _touch_firing
+		want_ads = (InputMap.has_action("ads") and Input.is_action_pressed("ads")) or _touch_ads or _touch_ads_held
 
-	is_ads = want_ads and not blocked and not is_sprinting and stance != GameConstants.Stance.SLIDING
-	if is_ads != _prev_want_ads or blocked:
-		_prev_want_ads = is_ads
-		weapon_system.set_ads(is_ads)
+	if _mortar_fire_lockout:
+		if not want_fire:
+			_mortar_fire_lockout = false
+		else:
+			want_fire = false
+
+	var reloading_now: bool = weapon_system.is_reloading
+	if blocked or _is_sprinting or reloading_now:
+		if _touch_ads or is_ads or _prev_want_ads:
+			_force_drop_ads()
+		is_ads = false
+	else:
+		is_ads = want_ads
+		if is_ads != _prev_want_ads:
+			_prev_want_ads = is_ads
+			weapon_system.set_ads(is_ads)
 
 	var eff_fire: bool = want_fire and not blocked
 	if eff_fire != _prev_want_fire or blocked:
@@ -1024,8 +1777,8 @@ func _sync_weapon_controls() -> void:
 	var spd_ratio: float = clampf(horiz_spd / SPRINT_SPEED, 0.0, 1.3)
 	weapon_system.set_movement_telemetry(
 		spd_ratio,
-		is_sprinting,
-		stance == GameConstants.Stance.SLIDING,
+		_is_sprinting,
+		false,
 		is_on_floor(),
 		is_cover_mounted,
 		velocity,
@@ -1034,45 +1787,50 @@ func _sync_weapon_controls() -> void:
 
 
 func _sync_camera_and_viewmodel(delta: float) -> void:
-	# Smooth capsule & head height transition
+	# Smooth capsule & head height transition (1.80m -> 1.18m -> 0.62m)
+	var eff_stance: int = _pre_bandage_stance if stance == GameConstants.Stance.BANDAGING else stance
 	var target_h: float = STAND_HEIGHT
 	var target_head_y: float = HEAD_Y_STAND
 	if is_downed:
-		target_h = CROUCH_HEIGHT
+		target_h = PRONE_HEIGHT
 		target_head_y = HEAD_Y_DOWNED
-	elif stance == GameConstants.Stance.CROUCHING or stance == GameConstants.Stance.SLIDING:
+	elif eff_stance == GameConstants.Stance.PRONE:
+		target_h = PRONE_HEIGHT
+		target_head_y = HEAD_Y_PRONE
+	elif eff_stance == GameConstants.Stance.CROUCHING:
 		target_h = CROUCH_HEIGHT
 		target_head_y = HEAD_Y_CROUCH
 
 	if capsule_shape != null and is_instance_valid(collision_shape):
-		capsule_shape.height = lerpf(capsule_shape.height, target_h, minf(delta * 12.0, 1.0))
+		var min_valid_h: float = capsule_shape.radius * 2.0
+		var lerped_h: float = lerpf(capsule_shape.height, maxf(target_h, min_valid_h), minf(delta * 10.5, 1.0))
+		capsule_shape.height = maxf(lerped_h, min_valid_h)
 		collision_shape.position.y = capsule_shape.height * 0.5
 
 	if is_instance_valid(head_pivot):
-		head_pivot.position.y = lerpf(head_pivot.position.y, target_head_y, minf(delta * 12.0, 1.0))
+		head_pivot.position.y = lerpf(head_pivot.position.y, target_head_y, minf(delta * 10.5, 1.0))
+		head_pivot.position.x = lerpf(head_pivot.position.x, _lean_ratio * PEEK_CAMERA_OFFSET_X, minf(delta * 11.0, 1.0))
 
 	if not is_instance_valid(camera):
 		return
 
-	# Dynamic BF6 FOV blending (ADS vs Slide vs Sprint vs Base)
+	# Dynamic FOV blending (Binocular Mortar vs ADS vs Sprint vs Base)
 	var base_fov: float = GameConstants.BASE_FOV
-	if stance == GameConstants.Stance.SLIDING:
-		base_fov = GameConstants.SLIDE_FOV
-	elif is_sprinting:
+	if _mortar_active:
+		base_fov = MORTAR_BINOCULAR_FOV
+	elif _is_sprinting:
 		base_fov = GameConstants.SPRINT_FOV
 
 	var target_fov: float = base_fov
-	if is_instance_valid(weapon_system):
+	if not _mortar_active and is_instance_valid(weapon_system):
 		var w_ads: float = weapon_system.get_ads_weight()
 		target_fov = lerpf(base_fov, weapon_system.get_ads_fov(), w_ads)
 	camera.fov = lerpf(camera.fov, target_fov, minf(delta * 11.0, 1.0))
 
-	# Slide roll, downed roll, vault dip & camera shake trauma
-	var target_roll: float = 0.0
+	# Auto-peek lean roll, downed roll, vault dip & camera shake trauma
+	var target_roll: float = -_lean_ratio * deg_to_rad(PEEK_CAMERA_ROLL_DEG)
 	if is_downed:
 		target_roll = deg_to_rad(10.0)
-	elif stance == GameConstants.Stance.SLIDING:
-		target_roll = deg_to_rad(-8.0)
 	_camera_roll_rad = lerpf(_camera_roll_rad, target_roll, minf(delta * 10.0, 1.0))
 
 	var shake_pitch: float = 0.0
@@ -1123,6 +1881,7 @@ func _on_damageable_damaged(
 	var eb: Node = _eb()
 	if eb != null:
 		eb.emit_signal("player_health_changed", current_hp, max_hp, attacker_pos)
+	_emit_bandage_state_if_changed(false)
 
 
 func _on_damageable_died(
@@ -1136,9 +1895,16 @@ func _on_damageable_died(
 	is_downed = true
 	current_hp = 0.0
 	stance = GameConstants.Stance.DOWNED
-	is_sprinting = false
-	is_ads = false
+	_is_sprinting = false
+	_bandage_progress = 0.0
 	is_cover_mounted = false
+	_force_drop_ads()
+
+	var md: MortarDesignator = _resolve_mortar_designator()
+	if is_instance_valid(md) and md.is_active:
+		md.cancel_designator()
+		_mortar_active = false
+
 	if is_instance_valid(weapon_system):
 		weapon_system.set_actions_blocked(true)
 
@@ -1150,6 +1916,7 @@ func _on_damageable_died(
 				can_revive = true
 				break
 
+	_emit_bandage_state_if_changed(true)
 	_update_stance_signals()
 	var eb: Node = _eb()
 	if eb != null:
@@ -1170,17 +1937,49 @@ func _on_touch_fire_state(firing: bool) -> void:
 
 
 func _on_touch_ads_toggled() -> void:
+	if is_downed or _mortar_active or stance == GameConstants.Stance.BANDAGING or stance == GameConstants.Stance.VAULTING or stance == GameConstants.Stance.DRAGGING_ALLY:
+		_force_drop_ads()
+		return
+	if is_instance_valid(weapon_system) and weapon_system.is_reloading:
+		_force_drop_ads()
+		return
 	_touch_ads = not _touch_ads
+	_touch_ads_held = false
+	if _touch_ads:
+		_is_sprinting = false
+	else:
+		_force_drop_ads()
+
+
+func _on_touch_ads_state(is_holding: bool) -> void:
+	_touch_ads_held = is_holding
+	if not is_holding:
+		_force_drop_ads()
+		return
+	if is_downed or _mortar_active or stance == GameConstants.Stance.BANDAGING or stance == GameConstants.Stance.VAULTING or stance == GameConstants.Stance.DRAGGING_ALLY:
+		_touch_ads_held = false
+		_force_drop_ads()
+		return
+	if is_instance_valid(weapon_system) and weapon_system.is_reloading:
+		_touch_ads_held = false
+		_force_drop_ads()
+		return
+	_touch_ads = true
+	_is_sprinting = false
 
 
 func _on_touch_reload_pressed() -> void:
-	if not is_downed and is_instance_valid(weapon_system):
-		weapon_system.start_reload()
+	_handle_reload_request()
 
 
 func _on_touch_crouch_pressed() -> void:
 	if not is_downed:
 		_pending_crouch_press = true
+
+
+func _on_touch_prone_pressed() -> void:
+	if not is_downed:
+		_pending_prone_press = true
 
 
 func _on_touch_jump_vault_pressed() -> void:
@@ -1189,19 +1988,44 @@ func _on_touch_jump_vault_pressed() -> void:
 
 
 func _on_touch_weapon_slot_pressed(slot_index: int) -> void:
-	if not is_downed and is_instance_valid(weapon_system):
-		weapon_system.equip_slot(slot_index)
+	_handle_weapon_slot_request(slot_index)
 
 
 func _on_touch_frag_pressed() -> void:
-	if not is_downed and is_instance_valid(weapon_system):
+	if not is_downed and not _mortar_active and stance != GameConstants.Stance.BANDAGING and is_instance_valid(weapon_system):
 		weapon_system.throw_frag()
 
 
 func _on_touch_smoke_pressed() -> void:
-	if not is_downed and is_instance_valid(weapon_system):
+	if not is_downed and not _mortar_active and stance != GameConstants.Stance.BANDAGING and is_instance_valid(weapon_system):
 		weapon_system.throw_smoke()
 
 
 func _on_touch_interact_state(is_holding: bool) -> void:
 	_touch_interact_held = is_holding
+
+
+func _on_touch_ping_pressed() -> void:
+	if not is_downed:
+		_pending_ping_press = true
+
+
+func _on_touch_bandage_pressed() -> void:
+	if not is_downed:
+		_pending_bandage_press = true
+
+
+func _on_mortar_designator_toggled(active: bool) -> void:
+	_mortar_active = active
+	if active:
+		_force_drop_ads()
+		if is_instance_valid(weapon_system):
+			weapon_system.set_firing(false)
+			weapon_system.set_ads(false)
+			weapon_system.set_actions_blocked(true)
+	else:
+		_mortar_fire_lockout = true
+
+
+func _on_weapon_reload_started(_weapon_id: String, _duration: float) -> void:
+	_force_drop_ads()
