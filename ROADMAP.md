@@ -92,25 +92,27 @@
 
 ### 4.2 Đề Xuất Công Cụ Tốt Nhất Cho Chủ Dự Án (Theo Mức Ưu Tiên)
 
-#### Nhóm A — Kích Hoạt Ngay Trong Blender MCP Addon (Tác Động Lớn Nhất Cho `v2.1`)
-1. **Sketchfab (KHUYẾN NGHỊ BẬT NGAY — Miễn phí API Token):**
-   - **Tác dụng:** Cung cấp kho khổng lồ các mô hình 3D chuẩn nghệ nhân điêu khắc sẵn (súng AKM/AK-47, RPD, RPG-7/B41, M79, Tokarev TT-33/K54, xe tăng T-54/T-55 có xích mắt rời, M113, nhà gỗ Đông Dương, chùa cổ, bàn ghế/bao tải).
-   - **Quy trình của Agent:** Tìm kiếm qua `search_assets(source="sketchfab")` -> nhập thẳng vào Blender MCP -> xóa phần thừa, tách `Turret`/`Barrel` -> tối ưu lưới (`Decimate` + `Merge by Distance`) còn `3.000 - 12.000 tris` -> nén texture `512-1024px` -> xuất `.glb`.
-2. **Bật 1 trình AI 3D Generator (`Meshy` hoặc `Tripo` hoặc `Hyper3D Rodin`) trong Blender MCP:**
-   - **Tác dụng:** Tuyệt vời cho các tài sản **đặc thù lịch sử Việt Nam 1977-1979** hiếm có trên Sketchfab: chiến sĩ QĐNDVN mặc quân phục Tô-châu đội mũ cối sao vàng đeo ba lô con cóc với nếp áo quần & khuôn mặt tả thực, lính Khmer Đỏ áo bà ba đen quấn khăn rằn, Chùa Phi Lai Ba Chúc, Đài Độc Lập Phnôm Pênh, cối 82mm, ổ đại liên DShK.
-   - **Quy trình của Agent:** Tạo mesh high-poly tả thực qua `generate_3d` -> nhập vào Blender -> làm gọn lưới + nướng Normal Map từ bản High-Poly sang bản Low-Poly (giữ chi tiết siêu nét nhưng số tam giác cực nhẹ!) -> xuất `.glb`.
-3. **Poly Haven (Đang BẬT — Tiếp tục duy trì):**
-   - Nguồn 100% CC0 tốt nhất cho Sky HDRI 360 độ thật, PBR Texture đất/đá/gạch/gỗ/vải/kim loại và các vật thể scan quang trắc (thùng dầu, hòm đạn, đá tảng, cây cỏ).
+#### Nhóm A — Đã Kích Hoạt Trong Blender 5.3 MCP (Sẵn Sàng Cho `v2.1+`)
+1. **Sketchfab (`ĐÃ BẬT & XÁC MINH LIVE`):**
+   - **Tác dụng:** Kéo thẳng mô hình 3D nghệ nhân điêu khắc sẵn (AKM/AK-47, RPD, RPG-7/B41, M79, K54, T-54/T-55, M113, kiến trúc Đông Dương) qua `search_assets(source="sketchfab")` -> nhập vào Blender 5.3 -> tách `Turret`/`Barrel` -> tối ưu `3.000 - 12.000 tris` -> chạy `tools/pipeline/optimize_glb.ps1` -> xuất `.glb`.
+2. **Poly Haven (`ĐÃ BẬT & XÁC MINH LIVE`):**
+   - Nguồn 100% CC0 cho Sky HDRI 360 độ thật, PBR Texture đất/đá/gạch/gỗ/vải/kim loại và vật thể quang trắc.
+3. **Trình AI 3D Generator (`Tùy Chọn Bổ Sung` — `Meshy` / `Tripo` / `Hyper3D Rodin`):**
+   - Khuyến nghị bật thêm 1 nhà cung cấp nếu cần tạo nhanh các công trình đặc thù Việt Nam (Chùa Phi Lai Ba Chúc, Đài Độc Lập Phnôm Pênh, trang bị ba lô con cóc).
 
-#### Nhóm B — Công Cụ Miễn Phí Bổ Trợ Để Đạt Chuẩn Hoạt Ảnh & Nén Nhẹ Console-on-Mobile
-4. **Mixamo (Adobe — Miễn phí 100%):**
-   - Tự động gắn bộ xương nhân vật chuẩn (`Skeleton3D`) + xuất hàng loạt hoạt ảnh Motion Capture người thật (đứng thở, đi tuần, chạy nước rút, cúi nấp, ngắm bắn, nạp đạn, ném lựu đạn, bị trúng đạn giật lùi, ngã gục tự nhiên). Giúp xóa bỏ hoàn toàn cảm giác nhân vật xoay tay chân cứng!
-5. **MPFB2 (MakeHuman Plugin For Blender — Miễn phí 100%, cài trực tiếp vào Blender 5.x):**
-   - Tạo ngay đầu, khuôn mặt người Đông Nam Á và đôi bàn tay góc nhìn thứ nhất giải phẫu chuẩn 100% (có đốt ngón tay, gân bàn tay, cổ tay tự nhiên, UV da mặt chi tiết) ngay trong Blender để ghép với tay áo Tô-châu.
-6. **Quixel Fab / Megascans & AmbientCG (Thư viện CC0 / Starter miễn phí):**
-   - Bổ sung thảm thực vật rừng nhiệt đới (cỏ voi, dương xỉ, dây leo, thân cây dầu) và mảnh vỡ gạch vữa công sự quét 3D thật.
-7. **Pipeline Nén Siêu Nhẹ (`glTF-Transform` + `KTX2 Basis Universal` + `LOD`):**
-   - Cho phép đưa model nghệ nhân 15k-30k tam giác vào game nhưng nén gọn chỉ còn **200-650 KB/GLB** và giảm tới 75% dung lượng VRAM trên GPU Apple Metal của iPhone!
+#### Nhóm B — Bộ Công Cụ Chuyên Nghiệp Đã Cài Đặt Sẵn Trên Máy (`C:\ChienTruongTayNam77_FPS\tools\pipeline\`)
+4. **MPFB2 — MakeHuman Plugin For Blender (`ĐÃ CÀI & BẬT LIVE TRONG BLENDER 5.3`):**
+   - Extension chính chủ `bl_ext.blender_org.mpfb` (`HumanService.create_human()` đã kiểm chứng tạo cơ thể giải phẫu 19.158 đỉnh ngay trong Blender 5.3 MCP) để dựng khuôn mặt người Đông Nam Á, cơ thể chiến sĩ và đôi bàn tay FPS thật.
+5. **Mixamo Rig + Batch Root Motion + Bulletproof Retarget (`ĐÃ CÀI & BẬT LIVE TRONG BLENDER 5.3`):**
+   - Đã cài trọn bộ 3 extension chính chủ: `mixamo_rig`, `import_mixamo_root_motion`, `bulletproof_retarget` kèm script ghép clip hàng loạt [mixamo_to_godot_glb.py](tools/pipeline/mixamo_to_godot_glb.py).
+   - *Lưu ý đăng nhập:* Web tự động gắn xương & tải mocap của Adobe tại `https://www.mixamo.com` là dịch vụ web (yêu cầu tài khoản Adobe miễn phí của chủ dự án); tải các file `.fbx` vào `_staging/mixamo/` rồi chạy script để đóng gói 1 tệp `.glb` có đủ `Skeleton3D` + `AnimationPlayer`.
+6. **AmbientCG CC0 (`ĐÃ CÀI BLENDER EXTENSION + CLI TỰ ĐỘNG`):**
+   - Đã cài `ambientCG` trong Blender 5.3 Asset Browser VÀ script tìm/tải tự động 0 cần đăng nhập [fetch_ambientcg.py](tools/pipeline/fetch_ambientcg.py) (tự chuyển đổi 512/1024px PNG sạch không ICC profile).
+7. **Quixel Fab / Megascans (`ĐÃ CÀI TRÌNH NHẬP TỰ ĐỘNG`):**
+   - Epic đã gộp Quixel Bridge vào `https://www.fab.com` (đăng nhập tài khoản Epic miễn phí để tải gói Megascans `.zip`). Chỉ cần thả các tệp tải về vào `_staging/fab/` rồi chạy [import_fab_megascans.py](tools/pipeline/import_fab_megascans.py) để tự chuẩn hóa PBR & mesh cho Blender/Godot.
+8. **Pipeline Nén Siêu Nhẹ (`ĐÃ CÀI & XÁC MINH LIVE`):**
+   - Đã cài toàn cục `@gltf-transform/cli v4.5.1` (`meshoptimizer`, `draco3dgltf`, `sharp`) + Khronos `KTX-Software v4.4.2` (`C:\Tools\KTX-Software\bin\ktx.exe`, `toktx.exe`) + script tối ưu [optimize_glb.ps1](tools/pipeline/optimize_glb.ps1) (hỗ trợ các chế độ `godot_safe`, `webp`, `ktx2`, `meshopt`, `draco` và `--SimplifyRatio`).
+   - *Quy chuẩn Godot 4.7.2 iOS:* Mặc định dùng `-Mode godot_safe` (hoặc `webp` + `SimplifyRatio`) để Godot 4.7.2 nhập 0 lỗi và nén VRAM trực tiếp sang Apple Metal ASTC trong `.pck` mà không cần GDExtension Draco.
 
 ### 4.3 Quy Tắc An Toàn Bắt Buộc Với Blender MCP & Ngân Sách Kỹ Thuật Cứng
 - **Blender MCP:** Luôn gọi `get_addon_status` trước mỗi phiên; **TUYỆT ĐỐI KHÔNG** gọi `bpy.ops.wm.read_factory_settings()` (sẽ làm rớt kết nối addon); luôn dọn scene bằng cách xóa từng object `MESH`/`EMPTY`; mọi JPEG nhúng trong GLB phải loại bỏ ICC profile (baseline RGB) để Godot `libjpeg_turbo` nạp **0 lỗi**.
