@@ -3,10 +3,10 @@
   "identifier": "vn.chientruongtaynam77.sidestore",
   "subtitle": "Game Bắn Súng Góc Nhìn Thứ Nhất Chiến Dịch Tiểu Đội (1977-1979)",
   "description": "Nguồn cài đặt SideStore chính thức cho Chiến Trường Tây Nam 77-79: Tiểu Đội Xung Kích (Godot 4.7.2 Native Metal iOS, 60 FPS, 100% Offline). Trọn bộ 5 chương chiến dịch lịch sử từ Xa Mát 1977 tới Phnôm Pênh 1979 với lối chơi Kinesthetic FPS, phá hủy công sự thực tế, Vòng lệnh Tiểu đội và Kéo cứu đồng đội.",
-  "website": "https://github.com/Nguyen-Thong-Dev/ChienTruongTayNam77",
+  "website": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77",
   "tintColor": "#C85A17",
-  "iconURL": "https://raw.githubusercontent.com/Nguyen-Thong-Dev/ChienTruongTayNam77/main/assets/textures/app_icon.png",
-  "sourceURL": "https://cdn.jsdelivr.net/gh/Nguyen-Thong-Dev/ChienTruongTayNam77@main/apps.json",
+  "iconURL": "https://raw.githubusercontent.com/Nguyen-Thong-Dev/chientruongtaynam77/main/assets/textures/app_icon.png",
+  "sourceURL": "https://raw.githubusercontent.com/Nguyen-Thong-Dev/chientruongtaynam77/main/apps.json",
   "featuredApps": [
     "vn.chientruongtaynam77.fps"
   ],
@@ -19,7 +19,7 @@
       "beta": false,
       "subtitle": "Tiểu Đội Xung Kích — Chiến Dịch FPS 1977-1979",
       "localizedDescription": "Game bắn súng góc nhìn thứ nhất chiến dịch (FPS Campaign) phong cách Battlefield 6 lấy bối cảnh Bảo vệ Biên giới Tây Nam (1977-1979). Vào vai Hạ sĩ Trần Minh Quân cùng Tiểu đội 3 (Hùng-30, Nam-32, Dũng-33) chiến đấu qua 5 chương chiến dịch lịch sử: Đêm Xa Mát, Lửa Rừng Lò Gò, Bình Minh Ba Chúc, Phòng Tuyến Bến Sỏi và Thần Tốc Phnôm Pênh.",
-      "iconURL": "https://raw.githubusercontent.com/Nguyen-Thong-Dev/ChienTruongTayNam77/main/assets/textures/app_icon.png",
+      "iconURL": "https://raw.githubusercontent.com/Nguyen-Thong-Dev/chientruongtaynam77/main/assets/textures/app_icon.png",
       "tintColor": "#C85A17",
       "screenshotURLs": [],
       "appPermissions": {
@@ -29,7 +29,7 @@
       "version": "1.0.0",
       "versionDate": "2026-12-16T12:00:00Z",
       "versionDescription": "Bản phát hành v1.0.0 — Trọn bộ 5 chương chiến dịch FPS 1977-1979, vũ khí & cơ giới 3D Blender PBR, phá hủy công sự, Tiểu đội AI & Kéo cứu đồng đội.",
-      "downloadURL": "https://github.com/Nguyen-Thong-Dev/ChienTruongTayNam77/releases/download/v1.0.0/ChienTruongTayNam77-1.0.0.ipa",
+      "downloadURL": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/v1.0.0/ChienTruongTayNam77-1.0.0.ipa",
       "size": 0,
       "versions": []
     }

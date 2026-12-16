@@ -55,10 +55,13 @@ def main() -> int:
         print(f"ERROR: IPA file not found: {args.ipa}", file=sys.stderr)
         return 1
     ipa_size = os.path.getsize(args.ipa)
+    if ipa_size <= 0:
+        print(f"ERROR: IPA file is empty: {args.ipa}", file=sys.stderr)
+        return 1
     ipa_filename = os.path.basename(args.ipa)
     download_url = f"https://github.com/{repo_slug}/releases/download/{release_tag}/{ipa_filename}"
     icon_url = f"https://raw.githubusercontent.com/{repo_slug}/{branch}/{icon_rel}"
-    source_url = f"https://cdn.jsdelivr.net/gh/{repo_slug}@{branch}/apps.json"
+    source_url = f"https://raw.githubusercontent.com/{repo_slug}/{branch}/apps.json"
     iso_date = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     description = (
         args.notes.strip()
@@ -92,8 +95,15 @@ def main() -> int:
     data["sourceURL"] = source_url
     data["iconURL"] = icon_url
     data["website"] = f"https://github.com/{repo_slug}"
+    data.setdefault("news", [])
+    data.setdefault("featuredApps", [args.bundle_id])
+
     target_app["versions"] = [new_entry] + filtered[: MAX_VERSION_HISTORY - 1]
     target_app["iconURL"] = icon_url
+    target_app.setdefault("beta", False)
+    target_app.setdefault("screenshotURLs", [])
+    target_app.setdefault("appPermissions", {"entitlements": [], "privacy": {}})
+    target_app.pop("minOSVersion", None)
     target_app["version"] = app_version
     target_app["versionDate"] = iso_date
     target_app["versionDescription"] = description
