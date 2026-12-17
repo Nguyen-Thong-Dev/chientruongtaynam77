@@ -54,6 +54,7 @@ var _semi_trigger_locked: bool = false
 var _ads_requested: bool = false
 var _hold_ads_active: bool = false
 var _last_emitted_ads: bool = false
+var _prev_bipod_deployed: bool = false
 var _actions_blocked: bool = false
 var _signals_connected: bool = false
 
@@ -94,6 +95,7 @@ var _cached_eb: Node = null
 var _cached_audio: Node = null
 var _cached_catalog: Node = null
 var _cached_state: Node = null
+var _audio_argc_cache: Dictionary = {}
 
 
 func _eb() -> Node:
@@ -168,6 +170,8 @@ func _exit_tree() -> void:
 	_cached_audio = null
 	_cached_catalog = null
 	_cached_state = null
+	_audio_argc_cache.clear()
+	_prev_bipod_deployed = false
 
 
 func _connect_signals() -> void:
@@ -380,6 +384,8 @@ func configure_loadout(primary_id: String, secondary_id: String) -> void:
 	frag_count = 3
 	smoke_count = 2
 	selected_grenade_type = GameConstants.GrenadeType.FRAG
+	bipod_deployed = false
+	_prev_bipod_deployed = false
 	current_slot = -1
 	equip_slot(0)
 	var eb: Node = _eb()
@@ -395,15 +401,22 @@ func equip_slot(slot_idx: int) -> void:
 	if clamped_idx == current_slot and _weapon_models.has(weapon_slots[clamped_idx]):
 		return
 
+	var prev_slot: int = current_slot
 	# Cancel any active reload safely on slot switch
 	is_reloading = false
 	_reload_timer = 0.0
 	_fire_cooldown = 0.0
 	_semi_trigger_locked = false
 	_equip_dip = 1.0
+	bipod_deployed = false
+	_prev_bipod_deployed = false
 
 	current_slot = clamped_idx
 	var w_id: String = get_current_weapon_id()
+	if prev_slot >= 0 and prev_slot != clamped_idx:
+		var au_eq: Node = _audio()
+		if au_eq != null and au_eq.has_method("play_weapon_handling"):
+			au_eq.call("play_weapon_handling", "equip", w_id)
 	var st: Dictionary = _get_weapon_stats(w_id)
 	_ensure_weapon_model(w_id, st)
 
@@ -571,9 +584,11 @@ func set_ads(active: bool) -> void:
 	var effective: bool = _compute_effective_ads_request()
 	if effective != _last_emitted_ads:
 		_last_emitted_ads = effective
+		var cur_wid: String = get_current_weapon_id()
+		_play_ads_foley(effective, cur_wid)
 		var eb: Node = _eb()
 		if eb != null:
-			eb.emit_signal("weapon_ads_changed", effective, get_current_weapon_id())
+			eb.emit_signal("weapon_ads_changed", effective, cur_wid)
 
 
 func is_actions_blocked() -> bool:
@@ -837,7 +852,16 @@ func _physics_process(delta: float) -> void:
 			item["timer"] = t_rem
 			if t_rem <= 0.0:
 				if au != null and au.has_method("play_shell_casing"):
-					au.call("play_shell_casing", item.get("pos", global_position) as Vector3)
+					var c_pos: Vector3 = item.get("pos", global_position) as Vector3
+					var item_wid: String = str(item.get("weapon_id", get_current_weapon_id()))
+					var surf_mat: int = _detect_casing_ground_surface(c_pos)
+					var argc: int = _get_audio_method_argc(au, "play_shell_casing")
+					if argc >= 3:
+						au.call("play_shell_casing", c_pos, surf_mat, item_wid)
+					elif argc == 2:
+						au.call("play_shell_casing", c_pos, surf_mat)
+					else:
+						au.call("play_shell_casing", c_pos)
 				_pending_casing_sfx.remove_at(idx)
 			idx -= 1
 
@@ -853,6 +877,11 @@ func _physics_process(delta: float) -> void:
 		and not sprinting_now
 		and not _is_sliding
 	)
+	if bipod_deployed and not _prev_bipod_deployed:
+		var au_bp: Node = _audio()
+		if au_bp != null and au_bp.has_method("play_weapon_handling"):
+			au_bp.call("play_weapon_handling", "bipod_deploy", w_id)
+	_prev_bipod_deployed = bipod_deployed
 
 	if is_reloading:
 		_reload_timer -= delta
@@ -912,6 +941,10 @@ func _try_fire() -> void:
 	if mag <= 0:
 		if reserve > 0:
 			start_reload()
+		elif not _semi_trigger_locked:
+			var au_dry: Node = _audio()
+			if au_dry != null and au_dry.has_method("play_weapon_handling"):
+				au_dry.call("play_weapon_handling", "dry_fire", w_id)
 		_semi_trigger_locked = true
 		return
 
@@ -1153,6 +1186,7 @@ func _emit_firearm_ejection_vfx(
 		_pending_casing_sfx.append({
 			"timer": randf_range(0.24, 0.34),
 			"pos": eject_pos,
+			"weapon_id": w_id,
 		})
 
 
@@ -1163,6 +1197,10 @@ func _spawn_thrown_grenade_projectile(ballistics: ProjectileBallistics, grenade_
 	if cam != null:
 		fwd = -cam.global_transform.basis.z.normalized()
 		origin = cam.global_position + fwd * 0.55 + Vector3(0.0, -0.1, 0.0)
+
+	var au_gt: Node = _audio()
+	if au_gt != null and au_gt.has_method("play_weapon_handling"):
+		au_gt.call("play_weapon_handling", "grenade_throw", get_current_weapon_id())
 
 	if grenade_type == GameConstants.GrenadeType.SMOKE:
 		var smoke_vel: Vector3 = fwd * 14.5 + Vector3.UP * 3.2 + _player_velocity * 0.30
@@ -1245,8 +1283,11 @@ func _fire_hitscan_fallback(st: Dictionary, cam_pos: Vector3, shoot_dir: Vector3
 			var is_hs: bool = bool(res.get("headshot", false))
 			if eb != null:
 				eb.emit_signal("hit_confirmed", killed, is_hs, armor_hit, applied, hit_pos)
-			if au != null:
-				au.call("play_hitmarker", killed, is_hs)
+			if au != null and au.has_method("play_hitmarker"):
+				if _get_audio_method_argc(au, "play_hitmarker") >= 3:
+					au.call("play_hitmarker", killed, is_hs, armor_hit)
+				else:
+					au.call("play_hitmarker", killed, is_hs)
 	elif root_target != null and (root_target.is_in_group("destructible") or root_target.has_method("apply_damage")):
 		_invoke_destructible_damage(root_target, base_dmg * pen_power, dmg_type, hit_pos, cam_pos, "QUAN-31", disp_name)
 
@@ -1307,6 +1348,7 @@ func _update_viewmodel_kinesthetics(delta: float) -> void:
 	ads_weight = move_toward(ads_weight, target_ads, delta * ADS_BLEND_SPEED)
 	if want_ads != _last_emitted_ads and (ads_weight > 0.5 or ads_weight < 0.05):
 		_last_emitted_ads = want_ads
+		_play_ads_foley(want_ads, w_id)
 		var eb: Node = _eb()
 		if eb != null:
 			eb.emit_signal("weapon_ads_changed", want_ads, w_id)
@@ -1769,6 +1811,54 @@ func _arr_to_vec3(val: Variant, fallback: Vector3) -> Vector3:
 		if arr.size() >= 3:
 			return Vector3(float(arr[0]), float(arr[1]), float(arr[2]))
 	return fallback
+
+
+func _play_ads_foley(entering_ads: bool, w_id: String) -> void:
+	var au: Node = _audio()
+	if au != null and au.has_method("play_weapon_handling"):
+		au.call("play_weapon_handling", "ads_in" if entering_ads else "ads_out", w_id)
+
+
+func _detect_casing_ground_surface(fallback_pos: Vector3) -> int:
+	var p: Node = _get_player_node()
+	if p != null and p.has_method("_detect_footstep_surface"):
+		return int(p.call("_detect_footstep_surface"))
+	var world: World3D = get_world_3d()
+	if world != null and world.direct_space_state != null:
+		var origin: Vector3 = (p as Node3D).global_position + Vector3(0.0, 0.35, 0.0) if p is Node3D else fallback_pos
+		var to_p: Vector3 = origin + Vector3(0.0, -2.2, 0.0)
+		var rq: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(origin, to_p, GameConstants.MASK_PLAYER_MOVE)
+		rq.collide_with_bodies = true
+		rq.collide_with_areas = false
+		if _player_exclude_rid.is_valid():
+			rq.exclude = [_player_exclude_rid]
+		var hit: Dictionary = world.direct_space_state.intersect_ray(rq)
+		if not hit.is_empty():
+			var col_obj: Object = hit.get("collider", null)
+			if col_obj is Node:
+				var col_node: Node = col_obj as Node
+				return _detect_surface_material(col_node, _resolve_target_node(col_node))
+	return GameConstants.SurfaceMaterial.DIRT
+
+
+func _get_audio_method_argc(au: Node, method_name: String) -> int:
+	if au == null or not is_instance_valid(au):
+		return -1
+	var key: String = "%d:%s" % [au.get_instance_id(), method_name]
+	if _audio_argc_cache.has(key):
+		return int(_audio_argc_cache[key])
+	if not au.has_method(method_name):
+		_audio_argc_cache[key] = -1
+		return -1
+	var argc: int = 0
+	for m in au.get_method_list():
+		if str(m.get("name", "")) == method_name:
+			var args_v: Variant = m.get("args", [])
+			if args_v is Array:
+				argc = (args_v as Array).size()
+			break
+	_audio_argc_cache[key] = argc
+	return argc
 
 
 func _build_fallback_stats() -> void:

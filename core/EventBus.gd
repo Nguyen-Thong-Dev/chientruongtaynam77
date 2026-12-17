@@ -44,6 +44,7 @@ signal squad_member_revived(member_id: String, callsign: String)
 signal drag_revive_prompt_changed(visible: bool, target_callsign: String, progress: float, is_dragging: bool)
 signal tactical_ping_issued(world_pos: Vector3, target_node: Node, ping_kind: String)
 signal tactical_ping_cleared()
+signal squad_battle_chatter(category: String, callsign: String, world_pos: Vector3)
 
 # --- Mortar / Artillery Designator ---
 signal mortar_designator_toggled(active: bool)
@@ -100,4 +101,5 @@ signal dlc_verify_progress(pack_id: String, ratio: float)
 signal dlc_pack_installed(pack_id: String)
 signal dlc_pack_deleted(pack_id: String, freed_bytes: int)
 signal dlc_pack_error(pack_id: String, error_code: String, message_vi: String)
+signal dlc_audio_hq_toggled(enabled: bool)
 signal request_open_resource_manager(focus_pack_id: String, auto_start_download: bool)

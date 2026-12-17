@@ -374,16 +374,16 @@ func _execute_mortar_barrage(target_pos: Vector3, ballistics: ProjectileBallisti
 	_last_emitted_valid = false
 	_impact_radio_timer = SHELL_BASE_DELAY + 0.55
 
-	var au: Node = _audio()
-	if au != null:
-		au.call("play_radio_beep")
-
 	var eb: Node = _eb()
 	if eb != null:
 		if was_active:
 			eb.emit_signal("mortar_lock_progress", 0.0, target_pos, false)
 			eb.emit_signal("mortar_designator_toggled", false)
 		eb.emit_signal("mortar_strike_called", target_pos, SHELL_COUNT)
+	else:
+		var au: Node = _audio()
+		if au != null and au.has_method("play_radio_beep"):
+			au.call("play_radio_beep")
 
 	_send_radio_line(
 		"mortar_calling",

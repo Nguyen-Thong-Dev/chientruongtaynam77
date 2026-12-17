@@ -60,10 +60,12 @@ var _sld_vol_sfx: HSlider = null
 var _lbl_vol_sfx_val: Label = null
 var _sld_vol_music: HSlider = null
 var _lbl_vol_music_val: Label = null
+var _btn_hq_audio_toggle: Button = null
 
 var _cached_eb: Node = null
 var _cached_state: Node = null
 var _cached_audio: Node = null
+var _cached_dlc: Node = null
 var _signals_connected: bool = false
 
 
@@ -86,9 +88,15 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	_disconnect_event_bus()
+	_cached_eb = null
+	_cached_state = null
+	_cached_audio = null
+	_cached_dlc = null
 
 
 func _input(event: InputEvent) -> void:
+	if (event is InputEventMouseButton or event is InputEventMouseMotion) and event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
 	if not is_visible_in_tree():
 		return
 	if _is_pause_cancel_event(event):
@@ -415,6 +423,23 @@ func _build_ui() -> void:
 	_sld_vol_music = vmu_pair.get("slider") as HSlider
 	_lbl_vol_music_val = vmu_pair.get("value_lbl") as Label
 
+	# HQ Audio DLC Live Control Row
+	var hq_audio_row: HBoxContainer = HBoxContainer.new()
+	hq_audio_row.add_theme_constant_override("separation", 10)
+	right_col.add_child(hq_audio_row)
+
+	var lbl_hq_audio: Label = Label.new()
+	lbl_hq_audio.text = "Gói Âm thanh HQ (DLC)"
+	lbl_hq_audio.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl_hq_audio.add_theme_font_size_override("font_size", 13)
+	lbl_hq_audio.add_theme_color_override("font_color", COL_TEXT)
+	hq_audio_row.add_child(lbl_hq_audio)
+
+	_btn_hq_audio_toggle = _create_button("TẢI GÓI HQ", Vector2(152.0, 32.0), false)
+	_btn_hq_audio_toggle.name = "BtnHQAudioToggle"
+	_btn_hq_audio_toggle.pressed.connect(_on_hq_audio_button_pressed)
+	hq_audio_row.add_child(_btn_hq_audio_toggle)
+
 
 func _add_slider_row(
 	parent: VBoxContainer,
@@ -472,6 +497,7 @@ func _pull_values_from_state() -> void:
 	var v_master: float = 0.85
 	var v_sfx: float = 0.90
 	var v_music: float = 0.65
+	var hq_audio_en: bool = true
 
 	if cs != null:
 		if "look_sensitivity" in cs:
@@ -492,6 +518,8 @@ func _pull_values_from_state() -> void:
 			v_sfx = clampf(float(cs.get("sfx_volume")), 0.0, 1.0)
 		if "music_volume" in cs:
 			v_music = clampf(float(cs.get("music_volume")), 0.0, 1.0)
+		if "enable_hq_audio" in cs:
+			hq_audio_en = bool(cs.get("enable_hq_audio"))
 
 	if is_instance_valid(_sld_sensitivity):
 		_sld_sensitivity.value = sens
@@ -518,6 +546,7 @@ func _pull_values_from_state() -> void:
 	_style_touch_toggle_button(touch_vis)
 	_style_ads_mode_button(ads_hold)
 	_style_left_fire_button(show_lfire)
+	_style_hq_audio_button(_is_hq_audio_pack_installed(), hq_audio_en)
 	_syncing_ui = false
 
 
@@ -626,6 +655,53 @@ func get_left_fire_button() -> Button:
 	return _btn_left_fire_toggle
 
 
+func get_hq_audio_button() -> Button:
+	return _btn_hq_audio_toggle
+
+
+func refresh_hq_audio_state() -> void:
+	var hq_audio_en: bool = true
+	var cs: Node = _state()
+	if cs != null and "enable_hq_audio" in cs:
+		hq_audio_en = bool(cs.get("enable_hq_audio"))
+	_style_hq_audio_button(_is_hq_audio_pack_installed(), hq_audio_en)
+
+
+func _is_hq_audio_pack_installed() -> bool:
+	var dlc: Node = _dlc()
+	if dlc != null and dlc.has_method("is_pack_installed"):
+		return bool(dlc.call("is_pack_installed", GameConstants.DLC_PACK_AUDIO_HQ))
+	return false
+
+
+func _on_hq_audio_button_pressed() -> void:
+	if _is_hq_audio_pack_installed():
+		var next_hq: bool = true
+		var cs: Node = _state()
+		if cs != null and "enable_hq_audio" in cs:
+			next_hq = not bool(cs.get("enable_hq_audio"))
+			cs.set("enable_hq_audio", next_hq)
+			if cs.has_method("save_progress"):
+				cs.call("save_progress")
+		var eb: Node = _eb()
+		if eb != null and eb.has_signal("dlc_audio_hq_toggled"):
+			eb.emit_signal("dlc_audio_hq_toggled", next_hq)
+		var au: Node = _audio()
+		if au != null and au.has_method("reload_audio_streams"):
+			au.call("reload_audio_streams")
+		_play_ui_click()
+		_style_hq_audio_button(true, next_hq)
+	else:
+		_save_state()
+		_play_ui_click()
+		var eb: Node = _eb()
+		if eb != null and eb.has_signal("request_open_resource_manager"):
+			eb.emit_signal("request_open_resource_manager", GameConstants.DLC_PACK_AUDIO_HQ, false)
+		if not _in_battle and visible:
+			visible = false
+			closed.emit()
+
+
 func _on_master_vol_changed(val: float) -> void:
 	if is_instance_valid(_lbl_vol_master_val):
 		_lbl_vol_master_val.text = "%d%%" % int(round(val * 100.0))
@@ -726,6 +802,17 @@ func _style_left_fire_button(enabled: bool) -> void:
 	_apply_toggle_style(_btn_left_fire_toggle, enabled, COL_EMERALD)
 
 
+func _style_hq_audio_button(installed: bool, enabled: bool) -> void:
+	if not is_instance_valid(_btn_hq_audio_toggle):
+		return
+	if installed:
+		_btn_hq_audio_toggle.text = "HQ 44.1KHZ: BẬT" if enabled else "HQ 44.1KHZ: TẮT"
+		_apply_toggle_style(_btn_hq_audio_toggle, enabled, COL_EMERALD)
+	else:
+		_btn_hq_audio_toggle.text = "TẢI GÓI HQ"
+		_apply_toggle_style(_btn_hq_audio_toggle, true, COL_AMBER)
+
+
 func _connect_event_bus() -> void:
 	if _signals_connected:
 		return
@@ -734,6 +821,12 @@ func _connect_event_bus() -> void:
 		return
 	if eb.has_signal("hud_layout_changed") and not eb.is_connected("hud_layout_changed", _on_hud_layout_changed):
 		eb.connect("hud_layout_changed", _on_hud_layout_changed)
+	if eb.has_signal("dlc_pack_installed") and not eb.is_connected("dlc_pack_installed", _on_dlc_audio_state_changed):
+		eb.connect("dlc_pack_installed", _on_dlc_audio_state_changed)
+	if eb.has_signal("dlc_pack_deleted") and not eb.is_connected("dlc_pack_deleted", _on_dlc_pack_deleted):
+		eb.connect("dlc_pack_deleted", _on_dlc_pack_deleted)
+	if eb.has_signal("dlc_audio_hq_toggled") and not eb.is_connected("dlc_audio_hq_toggled", _on_dlc_audio_hq_toggled):
+		eb.connect("dlc_audio_hq_toggled", _on_dlc_audio_hq_toggled)
 	_signals_connected = true
 
 
@@ -744,10 +837,31 @@ func _disconnect_event_bus() -> void:
 	if eb != null and is_instance_valid(eb):
 		if eb.has_signal("hud_layout_changed") and eb.is_connected("hud_layout_changed", _on_hud_layout_changed):
 			eb.disconnect("hud_layout_changed", _on_hud_layout_changed)
+		if eb.has_signal("dlc_pack_installed") and eb.is_connected("dlc_pack_installed", _on_dlc_audio_state_changed):
+			eb.disconnect("dlc_pack_installed", _on_dlc_audio_state_changed)
+		if eb.has_signal("dlc_pack_deleted") and eb.is_connected("dlc_pack_deleted", _on_dlc_pack_deleted):
+			eb.disconnect("dlc_pack_deleted", _on_dlc_pack_deleted)
+		if eb.has_signal("dlc_audio_hq_toggled") and eb.is_connected("dlc_audio_hq_toggled", _on_dlc_audio_hq_toggled):
+			eb.disconnect("dlc_audio_hq_toggled", _on_dlc_audio_hq_toggled)
 	_signals_connected = false
 
 
 func _on_hud_layout_changed() -> void:
+	if visible:
+		_pull_values_from_state()
+
+
+func _on_dlc_audio_state_changed(pack_id: String) -> void:
+	if pack_id == GameConstants.DLC_PACK_AUDIO_HQ and visible:
+		_pull_values_from_state()
+
+
+func _on_dlc_pack_deleted(pack_id: String, _freed_bytes: int) -> void:
+	if pack_id == GameConstants.DLC_PACK_AUDIO_HQ and visible:
+		_pull_values_from_state()
+
+
+func _on_dlc_audio_hq_toggled(_enabled: bool) -> void:
 	if visible:
 		_pull_values_from_state()
 
@@ -858,6 +972,12 @@ func _audio() -> Node:
 	if not is_instance_valid(_cached_audio) and is_inside_tree():
 		_cached_audio = get_node_or_null("/root/AudioManager")
 	return _cached_audio
+
+
+func _dlc() -> Node:
+	if not is_instance_valid(_cached_dlc) and is_inside_tree():
+		_cached_dlc = get_node_or_null("/root/DLCManager")
+	return _cached_dlc
 
 
 func _play_ui_click() -> void:

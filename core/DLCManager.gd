@@ -44,7 +44,7 @@ const MAX_CHUNKS_PER_FRAME: int = 16 # Up to 1 MiB/frame (50+ MB/s at 60 FPS, < 
 const HASH_BLOCK_BYTES: int = 1048576 # 1 MiB SHA-256 slice
 const MAX_HASH_BLOCKS_PER_FRAME: int = 8 # Up to 8 MiB/frame to avoid iOS Watchdog stalls
 const PROGRESS_EMIT_INTERVAL_SEC: float = 0.2
-const USER_AGENT: String = "ChienTruongTayNam77-Godot/3.5.0"
+const USER_AGENT: String = "ChienTruongTayNam77-Godot/3.7.0"
 
 const PACK_ID_HD_TEXTURES: String = "pack_hd_textures"
 const PACK_ID_AUDIO_HQ: String = "pack_audio_hq"
@@ -657,10 +657,14 @@ func resolve_asset_path(base_res_path: String) -> String:
 	return base_res_path
 
 
+func is_hq_audio_active() -> bool:
+	return is_pack_mounted(PACK_ID_AUDIO_HQ) and _is_campaign_flag_enabled("enable_hq_audio", true)
+
+
 func resolve_audio_path(base_res_path: String) -> String:
 	if base_res_path.is_empty() or base_res_path.begins_with("res://assets/packs/"):
 		return base_res_path
-	if not is_pack_mounted(PACK_ID_AUDIO_HQ) or not _is_campaign_flag_enabled("enable_hq_audio", true):
+	if not is_hq_audio_active():
 		return base_res_path
 
 	if base_res_path.begins_with("res://assets/audio/"):
@@ -668,7 +672,42 @@ func resolve_audio_path(base_res_path: String) -> String:
 		var hq_path: String = "res://assets/packs/%s/%s" % [PACK_ID_AUDIO_HQ, rel_audio]
 		if _res_exists(hq_path):
 			return hq_path
+		if rel_audio.to_lower().ends_with(".wav"):
+			var hq_ogg: String = "res://assets/packs/%s/%s.ogg" % [PACK_ID_AUDIO_HQ, rel_audio.substr(0, rel_audio.length() - 4)]
+			if _res_exists(hq_ogg):
+				return hq_ogg
 	return base_res_path
+
+
+func resolve_hq_audio_path(rel_path: String) -> String:
+	if rel_path.is_empty() or not is_hq_audio_active():
+		return ""
+	var clean_rel: String = rel_path.strip_edges()
+	var pack_prefix: String = "res://assets/packs/%s/" % PACK_ID_AUDIO_HQ
+	if clean_rel.begins_with(pack_prefix):
+		clean_rel = clean_rel.trim_prefix(pack_prefix)
+	elif clean_rel.begins_with("res://assets/audio/"):
+		clean_rel = clean_rel.trim_prefix("res://assets/audio/")
+	clean_rel = clean_rel.lstrip("/")
+	if clean_rel.is_empty():
+		return ""
+	var candidate: String = "res://assets/packs/%s/%s" % [PACK_ID_AUDIO_HQ, clean_rel]
+	if _res_exists(candidate):
+		return candidate
+	var lower_rel: String = clean_rel.to_lower()
+	if lower_rel.ends_with(".wav"):
+		var ogg_candidate: String = "res://assets/packs/%s/%s.ogg" % [PACK_ID_AUDIO_HQ, clean_rel.substr(0, clean_rel.length() - 4)]
+		if _res_exists(ogg_candidate):
+			return ogg_candidate
+	elif lower_rel.ends_with(".ogg"):
+		var wav_candidate: String = "res://assets/packs/%s/%s.wav" % [PACK_ID_AUDIO_HQ, clean_rel.substr(0, clean_rel.length() - 4)]
+		if _res_exists(wav_candidate):
+			return wav_candidate
+	return ""
+
+
+func get_audio_hq_manifest_path() -> String:
+	return resolve_hq_audio_path("audio_hq_manifest.json")
 
 
 # --- Storage & Utility API ---

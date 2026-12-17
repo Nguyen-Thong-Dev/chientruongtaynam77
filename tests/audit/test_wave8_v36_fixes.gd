@@ -1011,7 +1011,7 @@ func _run() -> void:
 	# --------------------------------------------------------------------------
 	print("[8/8] Suite 8: Version & Static Cleanup...")
 	var app_ver: String = str(ProjectSettings.get_setting("application/config/version", ""))
-	_assert(app_ver == "3.6.0", "application/config/version == '3.6.0' (got '%s')" % app_ver)
+	_assert(_is_version_at_least(app_ver, 3, 6, 0), "application/config/version >= 3.6.0 (got '%s')" % app_ver)
 
 	main_node.call("return_to_menu")
 	await _wait_frames(3)
@@ -1353,6 +1353,27 @@ func _read_file_bytes(path: String) -> PackedByteArray:
 	var data: PackedByteArray = f.get_buffer(f.get_length())
 	f.close()
 	return data
+
+
+func _is_version_at_least(ver_str: String, min_major: int, min_minor: int, min_patch: int) -> bool:
+	var core_ver: String = ver_str.strip_edges().split("-", true, 1)[0].split("+", true, 1)[0]
+	var parts: PackedStringArray = core_ver.split(".")
+	if parts.size() < 2:
+		return false
+	if not parts[0].is_valid_int() or not parts[1].is_valid_int():
+		return false
+	var maj: int = int(parts[0])
+	var min_v: int = int(parts[1])
+	var pat: int = 0
+	if parts.size() >= 3:
+		if not parts[2].is_valid_int():
+			return false
+		pat = int(parts[2])
+	if maj != min_major:
+		return maj > min_major
+	if min_v != min_minor:
+		return min_v > min_minor
+	return pat >= min_patch
 
 
 func _write_file_bytes(path: String, data: PackedByteArray) -> bool:

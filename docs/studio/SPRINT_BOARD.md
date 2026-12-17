@@ -1,7 +1,7 @@
 # Sprint Board — Tay Nam 77 Game Studio
 
 > **Current Shipped Version:** `v3.6.0` (commit `e26d1a4`, SideStore sync `b674462`, Base IPA **117.86 MB**, 374/374 tests PASS, 185 combat / 233 pause Draw Calls).
-> **Active Focus:** Studio foundation complete; ready to plan **`v4.0.0`** in a fresh workspace session.
+> **Active Focus:** Executing **`v3.7.0` HQ Combat Audio Overhaul & Modular DLC (`pack_audio_hq.pck`)** covering all 16 tactical audio domains (3-layer AK-47/weapon engine, whiz, 9-material impacts, casings, explosions/whistle/debris, multi-surface footsteps, gear rattle, weapon handling/reloads, breathing/hurt, layered jungle, weather rain/thunder, distant war, PRC-25 radio VO, 3D squad battle chatter, 4-tier hitmarkers, heartbeat & tinnitus).
 
 ---
 
@@ -26,12 +26,13 @@
 ---
 
 ## In Progress
-*(Empty — `TN-STD-001` completed; ready for `v4.0.0` sprint kickoff.)*
+*(Empty — `TN-370` moved to `In QA`.)*
 
 ---
 
 ## In QA
-*(Empty — 0 open `P0`/`P1` items.)*
+- **`TN-370` (`v3.7.0`) — HQ Combat Audio Engine & Modular `pack_audio_hq.pck` DLC (`dlc-v3.7.0`):**
+  - Baseline passed: `static_audit.py --require-assets` (`0` errors), `build_dlc_packs.py --dry-run` (`290` asset-only files in `pack_audio_hq`, `17.31 MB`), Godot `--import` (`0` issues), Wave 1–9 Headless **463/463 PASS**, Wave 9 Live Vulkan **104/104 PASS** (`0` leaks). Awaiting dual independent QA sign-off (`qa-code-auditor` & `qa-gameplay-tester`).
 
 ---
 

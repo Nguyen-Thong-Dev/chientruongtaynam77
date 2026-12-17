@@ -1,19 +1,25 @@
 extends Node
 
-# Full Studio DSP Spatial Audio & Adaptive Music Engine (Autoload: AudioManager)
-# Zero-allocation pooled 3D/2D voices + synchronized adaptive stealth/combat music crossfade
-# + Battlefield 6 suppression ducking for 60 FPS Mobile Vulkan/Metal.
+# Full v3.7.0 Multi-Layer Studio DSP Spatial Audio, Adaptive Music & HQ DLC VO Engine (Autoload: AudioManager)
+# Zero-allocation pooled 3D/2D voices + 3-layer weapon acoustics + 9-material surface ballistics
+# + layered jungle/weather/distant-war soundscapes + PRC-25 Vietnamese radio VO & 3D squad chatter
+# + instant pack_audio_hq.pck hot-reload + Battlefield 6 suppression/tinnitus ducking for 60 FPS iOS Metal.
 
-const POOL_3D_SIZE: int = 24
-const POOL_2D_SIZE: int = 8
+const POOL_3D_SIZE: int = 36
+const POOL_2D_SIZE: int = 14
 const DEFAULT_UNIT_SIZE_3D: float = 14.0
 const DEFAULT_MAX_DISTANCE_3D: float = 140.0
 const SILENT_DB: float = -80.0
+const MAX_DELAYED_CUES: int = 48
+const MAX_VO_CACHE_SIZE: int = 24
+const HQ_PACK_PREFIX: String = "res://assets/packs/pack_audio_hq/"
 
 const SURFACE_ROCK_ID: int = 7
 const SURFACE_FOLIAGE_ID: int = 8
 
+# All 101 Base IPA WAV assets (35 legacy + 66 v3.7.0 multi-layer combat/environment/UI keys)
 const AUDIO_ASSET_MAP: Dictionary = {
+	# Legacy 35 Base WAV keys (exact contracts preserved)
 	"amb_jungle_border": "res://assets/audio/amb_jungle_border.wav",
 	"mus_stealth_loop": "res://assets/audio/mus_stealth_loop.wav",
 	"mus_combat_loop": "res://assets/audio/mus_combat_loop.wav",
@@ -49,29 +55,168 @@ const AUDIO_ASSET_MAP: Dictionary = {
 	"sfx_bandage": "res://assets/audio/sfx_bandage.wav",
 	"sfx_grenade_pin": "res://assets/audio/sfx_grenade_pin.wav",
 	"sfx_ping": "res://assets/audio/sfx_ping.wav",
+	# v3.7.0 Weapons: Heavy MG, Mechanical Bolt Layers & Outdoor Distance Echo Tails
+	"sfx_dshk_shot": "res://assets/audio/sfx_dshk_shot.wav",
+	"sfx_akm_mech": "res://assets/audio/sfx_akm_mech.wav",
+	"sfx_rpd_mech": "res://assets/audio/sfx_rpd_mech.wav",
+	"sfx_k54_mech": "res://assets/audio/sfx_k54_mech.wav",
+	"sfx_m79_mech": "res://assets/audio/sfx_m79_mech.wav",
+	"sfx_b41_mech": "res://assets/audio/sfx_b41_mech.wav",
+	"sfx_dshk_mech": "res://assets/audio/sfx_dshk_mech.wav",
+	"sfx_tail_rifle_jungle": "res://assets/audio/sfx_tail_rifle_jungle.wav",
+	"sfx_tail_rifle_urban": "res://assets/audio/sfx_tail_rifle_urban.wav",
+	"sfx_tail_heavy_valley": "res://assets/audio/sfx_tail_heavy_valley.wav",
+	"sfx_tail_pistol": "res://assets/audio/sfx_tail_pistol.wav",
+	"sfx_tail_launcher": "res://assets/audio/sfx_tail_launcher.wav",
+	# v3.7.0 Ballistics, Impacts, Shell Casings & Explosions/Debris
+	"sfx_bullet_whiz_crack": "res://assets/audio/sfx_bullet_whiz_crack.wav",
+	"sfx_impact_brick": "res://assets/audio/sfx_impact_brick.wav",
+	"sfx_impact_sandbag": "res://assets/audio/sfx_impact_sandbag.wav",
+	"sfx_impact_flesh": "res://assets/audio/sfx_impact_flesh.wav",
+	"sfx_shell_casing_dirt": "res://assets/audio/sfx_shell_casing_dirt.wav",
+	"sfx_shell_casing_water": "res://assets/audio/sfx_shell_casing_water.wav",
+	"sfx_explosion_artillery": "res://assets/audio/sfx_explosion_artillery.wav",
+	"sfx_debris_fall_dirt": "res://assets/audio/sfx_debris_fall_dirt.wav",
+	"sfx_debris_fall_wood_brick": "res://assets/audio/sfx_debris_fall_wood_brick.wav",
+	"sfx_shrapnel_whiz": "res://assets/audio/sfx_shrapnel_whiz.wav",
+	# v3.7.0 Multi-Surface Footsteps, Movement & Tactical Gear Foley
+	"sfx_footstep_wood": "res://assets/audio/sfx_footstep_wood.wav",
+	"sfx_footstep_stone": "res://assets/audio/sfx_footstep_stone.wav",
+	"sfx_footstep_water": "res://assets/audio/sfx_footstep_water.wav",
+	"sfx_footstep_metal": "res://assets/audio/sfx_footstep_metal.wav",
+	"sfx_footstep_foliage": "res://assets/audio/sfx_footstep_foliage.wav",
+	"sfx_land_impact": "res://assets/audio/sfx_land_impact.wav",
+	"sfx_prone_crawl": "res://assets/audio/sfx_prone_crawl.wav",
+	"sfx_gear_rattle_step": "res://assets/audio/sfx_gear_rattle_step.wav",
+	"sfx_gear_rattle_sprint": "res://assets/audio/sfx_gear_rattle_sprint.wav",
+	"sfx_gear_stance_change": "res://assets/audio/sfx_gear_stance_change.wav",
+	"sfx_gear_vault": "res://assets/audio/sfx_gear_vault.wav",
+	# v3.7.0 Weapon Handling & Distinct Reloads
+	"sfx_weapon_equip_rifle": "res://assets/audio/sfx_weapon_equip_rifle.wav",
+	"sfx_weapon_equip_heavy": "res://assets/audio/sfx_weapon_equip_heavy.wav",
+	"sfx_weapon_equip_pistol": "res://assets/audio/sfx_weapon_equip_pistol.wav",
+	"sfx_weapon_ads_in": "res://assets/audio/sfx_weapon_ads_in.wav",
+	"sfx_weapon_ads_out": "res://assets/audio/sfx_weapon_ads_out.wav",
+	"sfx_weapon_dry_fire": "res://assets/audio/sfx_weapon_dry_fire.wav",
+	"sfx_bipod_deploy": "res://assets/audio/sfx_bipod_deploy.wav",
+	"sfx_grenade_throw": "res://assets/audio/sfx_grenade_throw.wav",
+	"sfx_reload_rpd": "res://assets/audio/sfx_reload_rpd.wav",
+	"sfx_reload_k54": "res://assets/audio/sfx_reload_k54.wav",
+	# v3.7.0 Exertion, Injury & Survival Feedback
+	"sfx_breath_heavy": "res://assets/audio/sfx_breath_heavy.wav",
+	"sfx_breath_exhale": "res://assets/audio/sfx_breath_exhale.wav",
+	"sfx_player_hurt_light": "res://assets/audio/sfx_player_hurt_light.wav",
+	"sfx_player_hurt_heavy": "res://assets/audio/sfx_player_hurt_heavy.wav",
+	"sfx_player_downed_gasp": "res://assets/audio/sfx_player_downed_gasp.wav",
+	# v3.7.0 Layered Jungle, Weather & Horizon War Soundscape
+	"amb_jungle_insects": "res://assets/audio/amb_jungle_insects.wav",
+	"sfx_bird_call_01": "res://assets/audio/sfx_bird_call_01.wav",
+	"sfx_bird_call_02": "res://assets/audio/sfx_bird_call_02.wav",
+	"sfx_bamboo_creak": "res://assets/audio/sfx_bamboo_creak.wav",
+	"amb_weather_rain_heavy": "res://assets/audio/amb_weather_rain_heavy.wav",
+	"amb_weather_rain_light": "res://assets/audio/amb_weather_rain_light.wav",
+	"sfx_thunder_close": "res://assets/audio/sfx_thunder_close.wav",
+	"sfx_thunder_distant": "res://assets/audio/sfx_thunder_distant.wav",
+	"amb_distant_war": "res://assets/audio/amb_distant_war.wav",
+	"sfx_distant_artillery": "res://assets/audio/sfx_distant_artillery.wav",
+	"sfx_distant_mg_burst": "res://assets/audio/sfx_distant_mg_burst.wav",
+	"sfx_distant_rifle_skirmish": "res://assets/audio/sfx_distant_rifle_skirmish.wav",
+	# v3.7.0 PRC-25 Radio, 4-Tier Hitmarker & Health/Tinnitus Loops
+	"sfx_radio_open": "res://assets/audio/sfx_radio_open.wav",
+	"sfx_radio_close": "res://assets/audio/sfx_radio_close.wav",
+	"sfx_radio_static": "res://assets/audio/sfx_radio_static.wav",
+	"sfx_hitmarker_armor": "res://assets/audio/sfx_hitmarker_armor.wav",
+	"amb_heartbeat_loop": "res://assets/audio/amb_heartbeat_loop.wav",
+	"amb_tinnitus_loop": "res://assets/audio/amb_tinnitus_loop.wav",
 }
 
+# Stream registries & HQ DLC state
 var _streams: Dictionary = {} # key: String -> AudioStream
+var _variant_streams: Dictionary = {} # key: String -> Array[AudioStream] (primary + HQ variants)
+var _variant_cursors: Dictionary = {} # key: String -> int
+var _hq_manifest: Dictionary = {} # parsed audio_hq_manifest.json
+var _vo_stream_cache: Dictionary = {} # res_path: String -> AudioStream (bounded LRU)
+var _vo_cache_order: Array[String] = [] # oldest at index 0
+var _chatter_cursors: Dictionary = {} # "cat:callsign" -> int
+
+var _hq_audio_active: bool = false
+var _hq_stream_count: int = 0
+var _hq_variant_streams_loaded: int = 0
+var _last_pick_used_hq_variant: bool = false
+var _last_reload_frame: int = -1
+var _last_reload_hq_active: bool = false
+
+# Pooled spatial & stereo voices
 var _pool_3d: Array[AudioStreamPlayer3D] = []
 var _pool_2d: Array[AudioStreamPlayer] = []
 var _cursor_3d: int = 0
 var _cursor_2d: int = 0
 
+# Dedicated looping & managed tracks
 var _amb_player: AudioStreamPlayer = null
+var _amb_insects_player: AudioStreamPlayer = null
+var _amb_rain_player: AudioStreamPlayer = null
+var _amb_distant_war_player: AudioStreamPlayer = null
 var _mus_stealth_player: AudioStreamPlayer = null
 var _mus_combat_player: AudioStreamPlayer = null
+var _heartbeat_player: AudioStreamPlayer = null
+var _tinnitus_player: AudioStreamPlayer = null
+var _breath_player: AudioStreamPlayer = null
+var _radio_vo_player: AudioStreamPlayer = null
+var _radio_static_player: AudioStreamPlayer = null
+var _chatter_3d_player: AudioStreamPlayer3D = null
 
+# Chapter ambience & environmental scheduler profile
 var _ambience_active: bool = false
 var _music_active: bool = false
 var _current_chapter_id: String = ""
 var _chapter_amb_pitch: float = 1.0
 var _chapter_amb_gain_db: float = -8.0
+var _chapter_insects_gain_db: float = SILENT_DB
+var _chapter_rain_key: String = ""
+var _chapter_rain_gain_db: float = SILENT_DB
+var _chapter_distant_war_gain_db: float = SILENT_DB
+var _chapter_wildlife_enabled: bool = false
+var _chapter_wildlife_interval: Vector2 = Vector2(10.0, 20.0)
+var _chapter_thunder_enabled: bool = false
+var _chapter_thunder_interval: Vector2 = Vector2(16.0, 28.0)
+var _chapter_thunder_close_chance: float = 0.35
+var _chapter_distant_war_events_enabled: bool = false
+var _chapter_distant_war_interval: Vector2 = Vector2(12.0, 22.0)
+var _chapter_distant_war_heavy_weight: float = 0.35
 
-# Adaptive combat music & BF6 suppression ducking state
+var _wildlife_timer: float = 8.0
+var _wildlife_scared_timer: float = 0.0
+var _thunder_timer: float = 14.0
+var _distant_war_timer: float = 12.0
+
+# Adaptive combat music, BF6 suppression, heartbeat, breath & tinnitus state
 var _target_combat_intensity: float = 0.0
 var _current_combat_intensity: float = 0.0
 var _target_suppression: float = 0.0
 var _current_suppression: float = 0.0
+
+var _heartbeat_active: bool = false
+var _target_heartbeat_level: float = 0.0
+var _current_heartbeat_level: float = 0.0
+var _heartbeat_pitch: float = 1.0
+
+var _tinnitus_level: float = 0.0
+var _tinnitus_decay_rate: float = 0.25
+
+var _target_breath_level: float = 0.0
+var _current_breath_level: float = 0.0
+var _was_exhausted: bool = false
+var _was_player_downed: bool = false
+
+var _radio_vo_playing: bool = false
+var _radio_static_active: bool = false
+var _radio_vo_callsign: String = ""
+var _chatter_3d_callsign: String = ""
+
+# Pause-aware lightweight delayed cue queue (zero SceneTreeTimer leaks)
+var _delayed_cues: Array[Dictionary] = []
+var _was_tree_paused: bool = false
 
 # Volume settings synced from CampaignState
 var _master_volume: float = 0.85
@@ -82,17 +227,33 @@ var _music_volume: float = 0.65
 var _last_hitmarker_msec: int = -1000
 var _last_hitmarker_tier: int = 0
 var _last_impact_msec: int = -1000
+var _last_whiz_msec: int = -1000
 var _last_radio_msec: int = -1000
+var _last_radio_text: String = ""
 var _last_rustle_msec: int = -1000
 var _last_casing_msec: int = -1000
 var _last_bandage_msec: int = -1000
 var _last_ping_msec: int = -1000
+var _last_gear_msec: int = -1000
+var _last_hurt_msec: int = -1000
+var _last_chatter_msec: int = -10000
+var _last_chatter_sig: String = ""
+var _last_explosion_msec: int = -1000
+var _last_explosion_pos: Vector3 = Vector3(99999.0, 99999.0, 99999.0)
+
+# QA Telemetry counters
+var _weapon_shots_played: int = 0
+var _last_weapon_layers_fired: Dictionary = {}
+var _tinnitus_triggers: int = 0
+var _radio_vo_played_count: int = 0
+var _battle_chatter_played_count: int = 0
 
 var _signals_connected: bool = false
 var _is_shutting_down: bool = false
 var _dummy_flushed: bool = false
 var _cached_eb: Node = null
 var _cached_state: Node = null
+var _cached_dlc: Node = null
 
 
 func _eb() -> Node:
@@ -109,6 +270,14 @@ func _state() -> Node:
 		if tree != null and tree.root != null:
 			_cached_state = tree.root.get_node_or_null("CampaignState")
 	return _cached_state
+
+
+func _dlc() -> Node:
+	if not is_instance_valid(_cached_dlc):
+		var tree: SceneTree = get_tree()
+		if tree != null and tree.root != null:
+			_cached_dlc = tree.root.get_node_or_null("DLCManager")
+	return _cached_dlc
 
 
 func _ready() -> void:
@@ -137,25 +306,67 @@ func _shutdown_all_audio() -> void:
 	_current_combat_intensity = 0.0
 	_target_suppression = 0.0
 	_current_suppression = 0.0
+	_heartbeat_active = false
+	_target_heartbeat_level = 0.0
+	_current_heartbeat_level = 0.0
+	_tinnitus_level = 0.0
+	_target_breath_level = 0.0
+	_current_breath_level = 0.0
+	_was_exhausted = false
+	_was_player_downed = false
+	_radio_vo_playing = false
+	_radio_static_active = false
+	_radio_vo_callsign = ""
+	_chatter_3d_callsign = ""
+	_last_radio_msec = -1000
+	_last_radio_text = ""
+	_last_chatter_msec = -10000
+	_last_chatter_sig = ""
+	_delayed_cues.clear()
 
 	_disconnect_event_bus()
 
-	# 1. Disconnect finished signals from ambient/music players first
-	if is_instance_valid(_amb_player) and _amb_player.finished.is_connected(_on_amb_finished):
-		_amb_player.finished.disconnect(_on_amb_finished)
-	if is_instance_valid(_mus_stealth_player) and _mus_stealth_player.finished.is_connected(_on_mus_stealth_finished):
-		_mus_stealth_player.finished.disconnect(_on_mus_stealth_finished)
-	if is_instance_valid(_mus_combat_player) and _mus_combat_player.finished.is_connected(_on_mus_combat_finished):
-		_mus_combat_player.finished.disconnect(_on_mus_combat_finished)
+	# 1. Disconnect finished signals from all managed players first
+	_disconnect_finished(_amb_player, _on_amb_finished)
+	_disconnect_finished(_amb_insects_player, _on_amb_insects_finished)
+	_disconnect_finished(_amb_rain_player, _on_amb_rain_finished)
+	_disconnect_finished(_amb_distant_war_player, _on_amb_distant_war_finished)
+	_disconnect_finished(_mus_stealth_player, _on_mus_stealth_finished)
+	_disconnect_finished(_mus_combat_player, _on_mus_combat_finished)
+	_disconnect_finished(_heartbeat_player, _on_heartbeat_finished)
+	_disconnect_finished(_tinnitus_player, _on_tinnitus_finished)
+	_disconnect_finished(_breath_player, _on_breath_finished)
+	_disconnect_finished(_radio_vo_player, _on_radio_vo_finished)
+	_disconnect_finished(_radio_static_player, _on_radio_static_finished)
+	if is_instance_valid(_chatter_3d_player) and _chatter_3d_player.finished.is_connected(_on_chatter_3d_finished):
+		_chatter_3d_player.finished.disconnect(_on_chatter_3d_finished)
 
-	# 2. Stop, unpause, and release AudioStream references on all 3 music/ambience + 24 3D + 8 2D players
-	var loop_players: Array[AudioStreamPlayer] = [_amb_player, _mus_stealth_player, _mus_combat_player]
-	for lp in loop_players:
+	# 2. Stop, unpause, and release AudioStream references on all dedicated & pooled players
+	var dedicated_2d: Array[AudioStreamPlayer] = [
+		_amb_player,
+		_amb_insects_player,
+		_amb_rain_player,
+		_amb_distant_war_player,
+		_mus_stealth_player,
+		_mus_combat_player,
+		_heartbeat_player,
+		_tinnitus_player,
+		_breath_player,
+		_radio_vo_player,
+		_radio_static_player,
+	]
+	for lp in dedicated_2d:
 		if is_instance_valid(lp):
 			lp.stop()
 			lp.stream_paused = false
 			lp.volume_db = SILENT_DB
 			lp.stream = null
+
+	if is_instance_valid(_chatter_3d_player):
+		_chatter_3d_player.stop()
+		_chatter_3d_player.stream_paused = false
+		_chatter_3d_player.volume_db = SILENT_DB
+		_chatter_3d_player.stream = null
 
 	for p3d in _pool_3d:
 		if is_instance_valid(p3d):
@@ -169,23 +380,41 @@ func _shutdown_all_audio() -> void:
 			p2d.stream_paused = false
 			p2d.stream = null
 
-	# 3. Release cached WAV stream dictionary
+	# 3. Release cached WAV/OGG streams, variants, VO cache, and manifest dictionaries
 	_streams.clear()
+	_variant_streams.clear()
+	_variant_cursors.clear()
+	_vo_stream_cache.clear()
+	_vo_cache_order.clear()
+	_hq_manifest.clear()
+	_chatter_cursors.clear()
+	_hq_audio_active = false
+	_hq_stream_count = 0
+	_hq_variant_streams_loaded = 0
+	_cached_eb = null
+	_cached_state = null
+	_cached_dlc = null
 
 	# Under headless --audio-driver Dummy, allow mixer fade-out cycles to finish releasing
-	# AudioStreamPlaybackWAV references before ObjectDB shutdown checks.
+	# AudioStreamPlayback references before ObjectDB shutdown checks.
 	if not _dummy_flushed and AudioServer.get_driver_name() == "Dummy":
 		_dummy_flushed = true
 		OS.delay_msec(80)
 
 
+func _disconnect_finished(player: AudioStreamPlayer, cb: Callable) -> void:
+	if is_instance_valid(player) and player.finished.is_connected(cb):
+		player.finished.disconnect(cb)
+
+
+# ==============================================================================
+# ASSET LOADING, HQ DLC OVERRIDE & LIVE HOT-RELOAD
+# ==============================================================================
+
 func _resolve_dlc_audio(res_path: String) -> String:
 	if res_path.is_empty() or not is_inside_tree():
 		return res_path
-	var tree: SceneTree = get_tree()
-	if tree == null or tree.root == null:
-		return res_path
-	var dlc: Node = tree.root.get_node_or_null("DLCManager")
+	var dlc: Node = _dlc()
 	if dlc != null and dlc.has_method("resolve_audio_path"):
 		var resolved_v: Variant = dlc.call("resolve_audio_path", res_path)
 		if resolved_v is String and not (resolved_v as String).is_empty():
@@ -193,16 +422,251 @@ func _resolve_dlc_audio(res_path: String) -> String:
 	return res_path
 
 
+func _is_dlc_hq_requested() -> bool:
+	var dlc: Node = _dlc()
+	if dlc != null and dlc.has_method("is_hq_audio_active"):
+		return bool(dlc.call("is_hq_audio_active"))
+	return false
+
+
+func _load_audio_stream(path: String) -> AudioStream:
+	if path.is_empty():
+		return null
+	if ResourceLoader.exists(path):
+		var res: Resource = ResourceLoader.load(path)
+		if res is AudioStream:
+			return res as AudioStream
+	if FileAccess.file_exists(path):
+		var raw: PackedByteArray = FileAccess.get_file_as_bytes(path)
+		if not raw.is_empty():
+			var lower_p: String = path.to_lower()
+			if lower_p.ends_with(".ogg"):
+				return AudioStreamOggVorbis.load_from_buffer(raw)
+			if lower_p.ends_with(".wav"):
+				return AudioStreamWAV.load_from_buffer(raw)
+	return null
+
+
+func _configure_looping_stream(stream_res: AudioStream, enable_loop: bool = true) -> void:
+	if stream_res == null:
+		return
+	if stream_res is AudioStreamOggVorbis:
+		(stream_res as AudioStreamOggVorbis).loop = enable_loop
+
+
 func _load_all_streams() -> void:
 	_streams.clear()
+	_variant_streams.clear()
+	_variant_cursors.clear()
+	_vo_stream_cache.clear()
+	_vo_cache_order.clear()
+	_hq_manifest.clear()
+	_hq_stream_count = 0
+	_hq_variant_streams_loaded = 0
+
+	var hq_requested: bool = _is_dlc_hq_requested()
 	for key_var in AUDIO_ASSET_MAP.keys():
 		var key: String = str(key_var)
-		var path: String = _resolve_dlc_audio(str(AUDIO_ASSET_MAP[key]))
-		if ResourceLoader.exists(path):
-			var res: Resource = ResourceLoader.load(path)
-			if res is AudioStream:
-				_streams[key] = res as AudioStream
+		var base_path: String = str(AUDIO_ASSET_MAP[key])
+		var resolved_path: String = _resolve_dlc_audio(base_path)
+		var stream_res: AudioStream = _load_audio_stream(resolved_path)
+		if stream_res == null and resolved_path != base_path:
+			resolved_path = base_path
+			stream_res = _load_audio_stream(base_path)
+		if stream_res != null:
+			_streams[key] = stream_res
+			if resolved_path.begins_with(HQ_PACK_PREFIX):
+				_hq_stream_count += 1
 
+	if hq_requested:
+		_load_hq_manifest_and_variants()
+
+	_hq_audio_active = hq_requested and (_hq_stream_count > 0 or not _hq_manifest.is_empty())
+	_last_reload_frame = Engine.get_process_frames()
+	_last_reload_hq_active = hq_requested
+
+
+func _load_hq_manifest_and_variants() -> void:
+	var dlc: Node = _dlc()
+	if dlc == null or not dlc.has_method("get_audio_hq_manifest_path"):
+		return
+	var manifest_path: String = str(dlc.call("get_audio_hq_manifest_path")).strip_edges()
+	if manifest_path.is_empty() or not FileAccess.file_exists(manifest_path):
+		return
+	var f: FileAccess = FileAccess.open(manifest_path, FileAccess.READ)
+	if f == null:
+		return
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if not (parsed is Dictionary):
+		return
+	_hq_manifest = parsed as Dictionary
+
+	var variants_v: Variant = _hq_manifest.get("variants", {})
+	if variants_v is Dictionary:
+		var variants_dict: Dictionary = variants_v as Dictionary
+		for key_v in variants_dict.keys():
+			var key: String = str(key_v)
+			var rel_list_v: Variant = variants_dict[key_v]
+			if not (rel_list_v is Array):
+				continue
+			var pool: Array[AudioStream] = []
+			if _streams.has(key) and _streams[key] is AudioStream:
+				pool.append(_streams[key] as AudioStream)
+			for rel_item in (rel_list_v as Array):
+				var rel_path: String = str(rel_item).strip_edges()
+				if rel_path.is_empty():
+					continue
+				var resolved_v: String = ""
+				if dlc.has_method("resolve_hq_audio_path"):
+					resolved_v = str(dlc.call("resolve_hq_audio_path", rel_path))
+				var v_stream: AudioStream = _load_audio_stream(resolved_v)
+				if v_stream != null:
+					pool.append(v_stream)
+					_hq_variant_streams_loaded += 1
+			if pool.size() > 1:
+				_variant_streams[key] = pool
+				_variant_cursors[key] = 0
+
+
+func reload_audio_streams() -> void:
+	if _is_shutting_down:
+		return
+	var hq_requested: bool = _is_dlc_hq_requested()
+	var cur_frame: int = Engine.get_process_frames()
+	# Coalesce duplicate signal + direct call reload in the exact same frame when HQ state is unchanged
+	if cur_frame == _last_reload_frame and hq_requested == _last_reload_hq_active and not _streams.is_empty():
+		return
+
+	var was_amb: bool = _ambience_active
+	var was_mus: bool = _music_active
+	var ch_id: String = _current_chapter_id
+	var was_hb: bool = _heartbeat_active
+	var was_tin: bool = (_tinnitus_level > 0.005)
+	var was_br: bool = (_current_breath_level > 0.005 or _target_breath_level > 0.005)
+
+	# Release transient & dedicated streams cleanly prior to reloading
+	for p3d in _pool_3d:
+		if is_instance_valid(p3d):
+			p3d.stop()
+			p3d.stream_paused = false
+			p3d.stream = null
+	for p2d in _pool_2d:
+		if is_instance_valid(p2d):
+			p2d.stop()
+			p2d.stream_paused = false
+			p2d.stream = null
+
+	if is_instance_valid(_radio_vo_player):
+		_radio_vo_player.stop()
+		_radio_vo_player.stream_paused = false
+		_radio_vo_player.stream = null
+	if is_instance_valid(_radio_static_player):
+		_radio_static_player.stop()
+		_radio_static_player.stream_paused = false
+		_radio_static_player.stream = null
+	if is_instance_valid(_chatter_3d_player):
+		_chatter_3d_player.stop()
+		_chatter_3d_player.stream_paused = false
+		_chatter_3d_player.stream = null
+	_radio_vo_playing = false
+	_radio_static_active = false
+	_radio_vo_callsign = ""
+	_chatter_3d_callsign = ""
+	_last_radio_msec = -1000
+	_last_radio_text = ""
+	_last_chatter_msec = -10000
+	_last_chatter_sig = ""
+
+	var loop_players: Array[AudioStreamPlayer] = [
+		_amb_player,
+		_amb_insects_player,
+		_amb_rain_player,
+		_amb_distant_war_player,
+		_mus_stealth_player,
+		_mus_combat_player,
+		_heartbeat_player,
+		_tinnitus_player,
+		_breath_player,
+	]
+	for lp in loop_players:
+		if is_instance_valid(lp):
+			lp.stop()
+			lp.stream_paused = false
+			lp.stream = null
+
+	_load_all_streams()
+	_bind_loop_player_streams()
+
+	if was_amb or was_mus:
+		start_chapter_ambience(ch_id)
+	if was_hb and is_instance_valid(_heartbeat_player) and _heartbeat_player.stream != null:
+		_heartbeat_player.play(0.0)
+	if was_tin and is_instance_valid(_tinnitus_player) and _tinnitus_player.stream != null:
+		_tinnitus_player.play(0.0)
+	if was_br and is_instance_valid(_breath_player) and _breath_player.stream != null:
+		_breath_player.play(0.0)
+
+	var tree: SceneTree = get_tree()
+	var paused_now: bool = (tree != null and tree.paused)
+	_was_tree_paused = paused_now
+	_sync_gameplay_pause_state(paused_now)
+	_update_loop_track_mix()
+
+
+func _pick_stream(stream_key: String) -> AudioStream:
+	if _variant_streams.has(stream_key):
+		var pool_v: Variant = _variant_streams[stream_key]
+		if pool_v is Array and (pool_v as Array).size() > 0:
+			var pool: Array = pool_v as Array
+			var idx: int = int(_variant_cursors.get(stream_key, 0)) % pool.size()
+			_variant_cursors[stream_key] = (idx + 1) % pool.size()
+			_last_pick_used_hq_variant = (pool.size() > 1)
+			return pool[idx] as AudioStream
+	_last_pick_used_hq_variant = false
+	if _streams.has(stream_key):
+		return _streams[stream_key] as AudioStream
+	return null
+
+
+func _get_vo_stream(rel_or_res_path: String) -> AudioStream:
+	var cleaned: String = rel_or_res_path.strip_edges()
+	if cleaned.is_empty():
+		return null
+	var resolved: String = cleaned
+	if not resolved.begins_with("res://"):
+		var dlc: Node = _dlc()
+		if dlc == null or not dlc.has_method("resolve_hq_audio_path"):
+			return null
+		resolved = str(dlc.call("resolve_hq_audio_path", cleaned)).strip_edges()
+	if resolved.is_empty():
+		return null
+
+	if _vo_stream_cache.has(resolved):
+		var idx: int = _vo_cache_order.find(resolved)
+		if idx >= 0:
+			_vo_cache_order.remove_at(idx)
+		_vo_cache_order.append(resolved)
+		return _vo_stream_cache[resolved] as AudioStream
+
+	var stream_res: AudioStream = _load_audio_stream(resolved)
+	if stream_res == null:
+		return null
+	_configure_looping_stream(stream_res, false)
+
+	while _vo_cache_order.size() >= MAX_VO_CACHE_SIZE:
+		var oldest: String = _vo_cache_order[0]
+		_vo_cache_order.remove_at(0)
+		_vo_stream_cache.erase(oldest)
+
+	_vo_stream_cache[resolved] = stream_res
+	_vo_cache_order.append(resolved)
+	return stream_res
+
+
+# ==============================================================================
+# VOICE POOLS & DEDICATED PLAYERS INITIALIZATION
+# ==============================================================================
 
 func _init_voice_pools() -> void:
 	if _pool_3d.is_empty():
@@ -228,36 +692,98 @@ func _init_voice_pools() -> void:
 			_pool_2d.append(p2d)
 
 
+func _create_dedicated_2d_player(node_name: String, finished_cb: Callable) -> AudioStreamPlayer:
+	var p: AudioStreamPlayer = AudioStreamPlayer.new()
+	p.name = node_name
+	p.bus = &"Master"
+	p.volume_db = SILENT_DB
+	if finished_cb.is_valid():
+		p.finished.connect(finished_cb)
+	add_child(p)
+	return p
+
+
 func _init_music_and_ambience_players() -> void:
 	if _amb_player == null:
-		_amb_player = AudioStreamPlayer.new()
-		_amb_player.name = "AmbienceTrack"
-		_amb_player.bus = &"Master"
-		_amb_player.volume_db = SILENT_DB
-		if _streams.has("amb_jungle_border"):
-			_amb_player.stream = _streams["amb_jungle_border"] as AudioStream
-		_amb_player.finished.connect(_on_amb_finished)
-		add_child(_amb_player)
-
+		_amb_player = _create_dedicated_2d_player("AmbienceTrack", _on_amb_finished)
+	if _amb_insects_player == null:
+		_amb_insects_player = _create_dedicated_2d_player("AmbienceInsectsTrack", _on_amb_insects_finished)
+	if _amb_rain_player == null:
+		_amb_rain_player = _create_dedicated_2d_player("AmbienceRainTrack", _on_amb_rain_finished)
+	if _amb_distant_war_player == null:
+		_amb_distant_war_player = _create_dedicated_2d_player("AmbienceDistantWarTrack", _on_amb_distant_war_finished)
 	if _mus_stealth_player == null:
-		_mus_stealth_player = AudioStreamPlayer.new()
-		_mus_stealth_player.name = "MusicStealthTrack"
-		_mus_stealth_player.bus = &"Master"
-		_mus_stealth_player.volume_db = SILENT_DB
-		if _streams.has("mus_stealth_loop"):
-			_mus_stealth_player.stream = _streams["mus_stealth_loop"] as AudioStream
-		_mus_stealth_player.finished.connect(_on_mus_stealth_finished)
-		add_child(_mus_stealth_player)
-
+		_mus_stealth_player = _create_dedicated_2d_player("MusicStealthTrack", _on_mus_stealth_finished)
 	if _mus_combat_player == null:
-		_mus_combat_player = AudioStreamPlayer.new()
-		_mus_combat_player.name = "MusicCombatTrack"
-		_mus_combat_player.bus = &"Master"
-		_mus_combat_player.volume_db = SILENT_DB
-		if _streams.has("mus_combat_loop"):
-			_mus_combat_player.stream = _streams["mus_combat_loop"] as AudioStream
-		_mus_combat_player.finished.connect(_on_mus_combat_finished)
-		add_child(_mus_combat_player)
+		_mus_combat_player = _create_dedicated_2d_player("MusicCombatTrack", _on_mus_combat_finished)
+	if _heartbeat_player == null:
+		_heartbeat_player = _create_dedicated_2d_player("HeartbeatTrack", _on_heartbeat_finished)
+	if _tinnitus_player == null:
+		_tinnitus_player = _create_dedicated_2d_player("TinnitusTrack", _on_tinnitus_finished)
+	if _breath_player == null:
+		_breath_player = _create_dedicated_2d_player("BreathTrack", _on_breath_finished)
+	if _radio_vo_player == null:
+		_radio_vo_player = _create_dedicated_2d_player("RadioVOTrack", _on_radio_vo_finished)
+	if _radio_static_player == null:
+		_radio_static_player = _create_dedicated_2d_player("RadioStaticTrack", _on_radio_static_finished)
+
+	if _chatter_3d_player == null:
+		_chatter_3d_player = AudioStreamPlayer3D.new()
+		_chatter_3d_player.name = "SquadChatter3DTrack"
+		_chatter_3d_player.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+		_chatter_3d_player.unit_size = 16.0
+		_chatter_3d_player.max_distance = 65.0
+		_chatter_3d_player.max_db = 4.0
+		_chatter_3d_player.panning_strength = 1.0
+		_chatter_3d_player.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
+		_chatter_3d_player.bus = &"Master"
+		_chatter_3d_player.volume_db = SILENT_DB
+		_chatter_3d_player.finished.connect(_on_chatter_3d_finished)
+		add_child(_chatter_3d_player)
+
+	_bind_loop_player_streams()
+
+
+func _assign_loop_stream(player: AudioStreamPlayer, stream_key: String) -> void:
+	if not is_instance_valid(player):
+		return
+	if not stream_key.is_empty() and _streams.has(stream_key):
+		var s: AudioStream = _streams[stream_key] as AudioStream
+		_configure_looping_stream(s, true)
+		player.stream = s
+	else:
+		player.stream = null
+
+
+func _bind_loop_player_streams() -> void:
+	_assign_loop_stream(_amb_player, "amb_jungle_border")
+	_assign_loop_stream(_amb_insects_player, "amb_jungle_insects")
+	_assign_loop_stream(_amb_rain_player, _chapter_rain_key if not _chapter_rain_key.is_empty() else "amb_weather_rain_heavy")
+	_assign_loop_stream(_amb_distant_war_player, "amb_distant_war")
+	_assign_loop_stream(_mus_stealth_player, "mus_stealth_loop")
+	_assign_loop_stream(_mus_combat_player, "mus_combat_loop")
+	_assign_loop_stream(_heartbeat_player, "amb_heartbeat_loop")
+	_assign_loop_stream(_tinnitus_player, "amb_tinnitus_loop")
+	_assign_loop_stream(_breath_player, "sfx_breath_heavy")
+	_assign_loop_stream(_radio_static_player, "sfx_radio_static")
+
+
+# ==============================================================================
+# EVENTBUS SIGNAL BRIDGING (ZERO LEAKS ON EXIT)
+# ==============================================================================
+
+func _get_event_bus_pairs() -> Array:
+	return [
+		["combat_intensity_changed", _on_combat_intensity_changed],
+		["player_suppression_changed", _on_player_suppression_changed],
+		["radio_message", _on_radio_message],
+		["hit_confirmed", _on_hit_confirmed],
+		["dlc_pack_installed", _on_dlc_pack_installed],
+		["dlc_pack_deleted", _on_dlc_pack_deleted],
+		["dlc_audio_hq_toggled", _on_dlc_audio_hq_toggled],
+		["squad_battle_chatter", _on_squad_battle_chatter],
+		["player_health_changed", _on_player_health_changed],
+	]
 
 
 func _connect_event_bus() -> void:
@@ -266,14 +792,12 @@ func _connect_event_bus() -> void:
 	var eb: Node = _eb()
 	if eb == null:
 		return
-	if eb.has_signal("combat_intensity_changed") and not eb.is_connected("combat_intensity_changed", _on_combat_intensity_changed):
-		eb.connect("combat_intensity_changed", _on_combat_intensity_changed)
-	if eb.has_signal("player_suppression_changed") and not eb.is_connected("player_suppression_changed", _on_player_suppression_changed):
-		eb.connect("player_suppression_changed", _on_player_suppression_changed)
-	if eb.has_signal("radio_message") and not eb.is_connected("radio_message", _on_radio_message):
-		eb.connect("radio_message", _on_radio_message)
-	if eb.has_signal("hit_confirmed") and not eb.is_connected("hit_confirmed", _on_hit_confirmed):
-		eb.connect("hit_confirmed", _on_hit_confirmed)
+	for pair_v in _get_event_bus_pairs():
+		var pair: Array = pair_v as Array
+		var sig_name: String = str(pair[0])
+		var cb: Callable = pair[1] as Callable
+		if eb.has_signal(sig_name) and not eb.is_connected(sig_name, cb):
+			eb.connect(sig_name, cb)
 	_signals_connected = true
 
 
@@ -281,37 +805,230 @@ func _disconnect_event_bus() -> void:
 	if not _signals_connected:
 		return
 	var eb: Node = _eb()
-	if eb != null:
-		if eb.is_connected("combat_intensity_changed", _on_combat_intensity_changed):
-			eb.disconnect("combat_intensity_changed", _on_combat_intensity_changed)
-		if eb.is_connected("player_suppression_changed", _on_player_suppression_changed):
-			eb.disconnect("player_suppression_changed", _on_player_suppression_changed)
-		if eb.is_connected("radio_message", _on_radio_message):
-			eb.disconnect("radio_message", _on_radio_message)
-		if eb.is_connected("hit_confirmed", _on_hit_confirmed):
-			eb.disconnect("hit_confirmed", _on_hit_confirmed)
+	if eb != null and is_instance_valid(eb):
+		for pair_v in _get_event_bus_pairs():
+			var pair: Array = pair_v as Array
+			var sig_name: String = str(pair[0])
+			var cb: Callable = pair[1] as Callable
+			if eb.has_signal(sig_name) and eb.is_connected(sig_name, cb):
+				eb.disconnect(sig_name, cb)
 	_signals_connected = false
 
 
+# ==============================================================================
+# PAUSE-AWARE PROCESS LOOP, DELAYED CUE QUEUE & ENVIRONMENT SCHEDULERS
+# ==============================================================================
+
 func _process(delta: float) -> void:
+	if _is_shutting_down:
+		return
+	var tree: SceneTree = get_tree()
+	var tree_paused: bool = (tree != null and tree.paused)
+	if tree_paused != _was_tree_paused:
+		_was_tree_paused = tree_paused
+		_sync_gameplay_pause_state(tree_paused)
+	if tree_paused:
+		return
+
+	_process_delayed_cues(delta)
+
 	var ramp_speed: float = 1.65 if _target_combat_intensity > _current_combat_intensity else 0.55
 	var prev_intensity: float = _current_combat_intensity
 	var prev_supp: float = _current_suppression
+	var prev_tin: float = _tinnitus_level
+	var prev_hb: float = _current_heartbeat_level
+	var prev_br: float = _current_breath_level
 
 	_current_combat_intensity = move_toward(_current_combat_intensity, _target_combat_intensity, delta * ramp_speed)
 	var supp_speed: float = 4.5 if _target_suppression > _current_suppression else 1.8
 	_current_suppression = move_toward(_current_suppression, _target_suppression, delta * supp_speed)
 
-	if _ambience_active or _music_active or absf(_current_combat_intensity - prev_intensity) > 0.0001 or absf(_current_suppression - prev_supp) > 0.0001:
+	if _tinnitus_level > 0.0:
+		_tinnitus_level = maxf(0.0, _tinnitus_level - _tinnitus_decay_rate * delta)
+		if _tinnitus_level <= 0.005:
+			_tinnitus_level = 0.0
+			if is_instance_valid(_tinnitus_player) and _tinnitus_player.playing:
+				_tinnitus_player.stop()
+
+	var hb_speed: float = 2.6 if _target_heartbeat_level > _current_heartbeat_level else 1.2
+	_current_heartbeat_level = move_toward(_current_heartbeat_level, _target_heartbeat_level, delta * hb_speed)
+	if _current_heartbeat_level <= 0.005 and not _heartbeat_active:
+		_current_heartbeat_level = 0.0
+		if is_instance_valid(_heartbeat_player) and _heartbeat_player.playing:
+			_heartbeat_player.stop()
+
+	var br_speed: float = 2.4 if _target_breath_level > _current_breath_level else 1.1
+	_current_breath_level = move_toward(_current_breath_level, _target_breath_level, delta * br_speed)
+	if _current_breath_level <= 0.005 and _target_breath_level <= 0.005:
+		_current_breath_level = 0.0
+		if is_instance_valid(_breath_player) and _breath_player.playing:
+			_breath_player.stop()
+
+	if _ambience_active and not _current_chapter_id.is_empty() and _current_chapter_id != "menu":
+		_process_environment_schedulers(delta)
+
+	var mix_dirty: bool = (
+		_ambience_active
+		or _music_active
+		or _tinnitus_level > 0.0
+		or _current_heartbeat_level > 0.0
+		or _current_breath_level > 0.0
+		or absf(_current_combat_intensity - prev_intensity) > 0.0001
+		or absf(_current_suppression - prev_supp) > 0.0001
+		or absf(_tinnitus_level - prev_tin) > 0.0001
+		or absf(_current_heartbeat_level - prev_hb) > 0.0001
+		or absf(_current_breath_level - prev_br) > 0.0001
+	)
+	if mix_dirty:
 		_update_loop_track_mix()
+
+
+func _sync_gameplay_pause_state(paused: bool) -> void:
+	# Pause all gameplay loops/VO/spatial voices while leaving _pool_2d free for Pause UI clicks
+	var gameplay_loops: Array[AudioStreamPlayer] = [
+		_amb_insects_player,
+		_amb_rain_player,
+		_amb_distant_war_player,
+		_heartbeat_player,
+		_tinnitus_player,
+		_breath_player,
+		_radio_vo_player,
+		_radio_static_player,
+	]
+	for lp in gameplay_loops:
+		if is_instance_valid(lp) and (lp.playing or lp.stream_paused):
+			lp.stream_paused = paused
+	if is_instance_valid(_chatter_3d_player) and (_chatter_3d_player.playing or _chatter_3d_player.stream_paused):
+		_chatter_3d_player.stream_paused = paused
+	for p3d in _pool_3d:
+		if is_instance_valid(p3d) and (p3d.playing or p3d.stream_paused):
+			p3d.stream_paused = paused
+
+
+func _schedule_delayed_cue(delay_sec: float, cue: Dictionary) -> void:
+	if _is_shutting_down:
+		return
+	if _delayed_cues.size() >= MAX_DELAYED_CUES:
+		_delayed_cues.remove_at(0)
+	var entry: Dictionary = cue.duplicate(false)
+	entry["remaining"] = maxf(0.005, delay_sec)
+	_delayed_cues.append(entry)
+
+
+func _process_delayed_cues(delta: float) -> void:
+	if _delayed_cues.is_empty():
+		return
+	var i: int = 0
+	while i < _delayed_cues.size():
+		var cue: Dictionary = _delayed_cues[i]
+		var rem: float = float(cue.get("remaining", 0.0)) - delta
+		if rem <= 0.0:
+			_delayed_cues.remove_at(i)
+			_execute_delayed_cue(cue)
+		else:
+			cue["remaining"] = rem
+			i += 1
+
+
+func _execute_delayed_cue(cue: Dictionary) -> void:
+	if _is_shutting_down:
+		return
+	var kind: String = str(cue.get("kind", ""))
+	match kind:
+		"sfx_2d":
+			_play_2d_sfx(
+				str(cue.get("key", "")),
+				float(cue.get("gain_db", -4.0)),
+				float(cue.get("pitch", 1.0)),
+				bool(cue.get("duck", false))
+			)
+		"sfx_3d":
+			_play_3d_sfx(
+				str(cue.get("key", "")),
+				cue.get("pos", Vector3.ZERO) as Vector3,
+				float(cue.get("gain_db", -4.0)),
+				float(cue.get("pitch", 1.0)),
+				float(cue.get("unit_sz", DEFAULT_UNIT_SIZE_3D)),
+				float(cue.get("max_dist", DEFAULT_MAX_DISTANCE_3D))
+			)
+		"debris_fall":
+			play_debris_fall(cue.get("pos", Vector3.ZERO) as Vector3, str(cue.get("material", "dirt")))
+		"radio_close_base":
+			if not _radio_vo_playing:
+				_stop_radio_static()
+				_play_2d_sfx("sfx_radio_close", -4.8, randf_range(0.97, 1.03), false)
+
+
+func _process_environment_schedulers(delta: float) -> void:
+	if _wildlife_scared_timer > 0.0:
+		_wildlife_scared_timer = maxf(0.0, _wildlife_scared_timer - delta)
+
+	var listener: Vector3 = _get_listener_pos()
+
+	# 1. 3D Jungle Wildlife (birds & bamboo creaks — silenced when gunfire/blasts scare them!)
+	if _chapter_wildlife_enabled and _wildlife_scared_timer <= 0.0:
+		_wildlife_timer -= delta
+		if _wildlife_timer <= 0.0:
+			_wildlife_timer = randf_range(_chapter_wildlife_interval.x, _chapter_wildlife_interval.y)
+			var roll: float = randf()
+			var w_key: String = "sfx_bird_call_01"
+			var w_gain: float = -12.5
+			if roll < 0.42:
+				w_key = "sfx_bird_call_01"
+				w_gain = -12.0
+			elif roll < 0.78:
+				w_key = "sfx_bird_call_02"
+				w_gain = -12.5
+			else:
+				w_key = "sfx_bamboo_creak"
+				w_gain = -14.0
+			var az: float = randf() * TAU
+			var rad: float = randf_range(18.0, 40.0)
+			var elev: float = randf_range(3.5, 11.0) if w_key != "sfx_bamboo_creak" else randf_range(0.5, 3.0)
+			var w_pos: Vector3 = listener + Vector3(cos(az) * rad, elev, sin(az) * rad)
+			_play_3d_sfx(w_key, w_pos, w_gain, randf_range(0.92, 1.08), 16.0, 75.0)
+
+	# 2. Periodic 3D Monsoon Thunder
+	if _chapter_thunder_enabled:
+		_thunder_timer -= delta
+		if _thunder_timer <= 0.0:
+			_thunder_timer = randf_range(_chapter_thunder_interval.x, _chapter_thunder_interval.y)
+			var is_close: bool = randf() < _chapter_thunder_close_chance
+			var t_key: String = "sfx_thunder_close" if is_close else "sfx_thunder_distant"
+			var t_gain: float = -3.0 if is_close else -7.5
+			var az: float = randf() * TAU
+			var rad: float = randf_range(50.0, 105.0)
+			var t_pos: Vector3 = listener + Vector3(cos(az) * rad, 32.0, sin(az) * rad)
+			_play_3d_sfx(t_key, t_pos, t_gain, randf_range(0.90, 1.06), 65.0, 260.0)
+
+	# 3. 3D Horizon Distant War Events (artillery, MG bursts, rifle skirmishes)
+	if _chapter_distant_war_events_enabled:
+		_distant_war_timer -= delta
+		if _distant_war_timer <= 0.0:
+			_distant_war_timer = randf_range(_chapter_distant_war_interval.x, _chapter_distant_war_interval.y)
+			var roll: float = randf()
+			var dw_key: String = "sfx_distant_rifle_skirmish"
+			var dw_gain: float = -10.5
+			if roll < _chapter_distant_war_heavy_weight * 0.65:
+				dw_key = "sfx_distant_artillery"
+				dw_gain = -7.5
+			elif roll < _chapter_distant_war_heavy_weight + 0.30:
+				dw_key = "sfx_distant_mg_burst"
+				dw_gain = -9.5
+			var az: float = randf() * TAU
+			var rad: float = randf_range(65.0, 120.0)
+			var dw_pos: Vector3 = listener + Vector3(cos(az) * rad, randf_range(2.0, 6.0), sin(az) * rad)
+			_play_3d_sfx(dw_key, dw_pos, dw_gain, randf_range(0.92, 1.08), 58.0, 280.0)
 
 
 func _update_loop_track_mix() -> void:
 	var master_scale: float = 1.0 if AudioServer.get_bus_count() > 0 else _master_volume
 
-	# Battlefield 6 tunnel-focus suppression ducking on non-essential ambience & calm music
-	var amb_duck_db: float = -9.0 * _current_suppression
-	var stealth_duck_db: float = -4.5 * _current_suppression
+	# Battlefield 6 tunnel-focus suppression + blast tinnitus muffling ducking
+	var tinnitus_duck_db: float = -10.0 * _tinnitus_level
+	var amb_duck_db: float = -9.0 * _current_suppression + tinnitus_duck_db
+	var stealth_duck_db: float = -4.5 * _current_suppression + tinnitus_duck_db
+	var combat_duck_db: float = tinnitus_duck_db * 0.75
 
 	if is_instance_valid(_amb_player):
 		if _ambience_active:
@@ -321,6 +1038,28 @@ func _update_loop_track_mix() -> void:
 			_amb_player.pitch_scale = _chapter_amb_pitch
 		else:
 			_amb_player.volume_db = SILENT_DB
+
+	if is_instance_valid(_amb_insects_player):
+		if _ambience_active and _chapter_insects_gain_db > SILENT_DB + 1.0:
+			var ins_lin: float = clampf(_sfx_volume * 0.45 * master_scale, 0.0, 1.5)
+			var scared_duck: float = -6.0 if _wildlife_scared_timer > 0.0 else 0.0
+			_amb_insects_player.volume_db = clampf(_linear_to_safe_db(ins_lin) + _chapter_insects_gain_db + amb_duck_db + scared_duck, SILENT_DB, 0.0)
+		else:
+			_amb_insects_player.volume_db = SILENT_DB
+
+	if is_instance_valid(_amb_rain_player):
+		if _ambience_active and not _chapter_rain_key.is_empty() and _chapter_rain_gain_db > SILENT_DB + 1.0:
+			var rain_lin: float = clampf(_sfx_volume * 0.58 * master_scale, 0.0, 1.5)
+			_amb_rain_player.volume_db = clampf(_linear_to_safe_db(rain_lin) + _chapter_rain_gain_db + amb_duck_db * 0.7, SILENT_DB, 1.0)
+		else:
+			_amb_rain_player.volume_db = SILENT_DB
+
+	if is_instance_valid(_amb_distant_war_player):
+		if _ambience_active and _chapter_distant_war_gain_db > SILENT_DB + 1.0:
+			var dw_lin: float = clampf(_sfx_volume * 0.50 * master_scale, 0.0, 1.5)
+			_amb_distant_war_player.volume_db = clampf(_linear_to_safe_db(dw_lin) + _chapter_distant_war_gain_db + amb_duck_db, SILENT_DB, 0.0)
+		else:
+			_amb_distant_war_player.volume_db = SILENT_DB
 
 	if is_instance_valid(_mus_stealth_player) and is_instance_valid(_mus_combat_player):
 		if _music_active and _music_volume > 0.001:
@@ -333,13 +1072,45 @@ func _update_loop_track_mix() -> void:
 			var combat_lin: float = _music_volume * master_scale * combat_weight * 0.72
 
 			_mus_stealth_player.volume_db = clampf(_linear_to_safe_db(stealth_lin) + stealth_duck_db, SILENT_DB, 2.0)
-			_mus_combat_player.volume_db = clampf(_linear_to_safe_db(combat_lin), SILENT_DB, 2.0)
+			_mus_combat_player.volume_db = clampf(_linear_to_safe_db(combat_lin) + combat_duck_db, SILENT_DB, 2.0)
 		else:
 			_mus_stealth_player.volume_db = SILENT_DB
 			_mus_combat_player.volume_db = SILENT_DB
 
+	if is_instance_valid(_heartbeat_player):
+		if _current_heartbeat_level > 0.005 and _sfx_volume > 0.001 and _master_volume > 0.001:
+			var hb_lin: float = clampf(_sfx_volume * master_scale * _current_heartbeat_level * 0.78, 0.0, 1.2)
+			_heartbeat_player.volume_db = clampf(_linear_to_safe_db(hb_lin) - 3.0, SILENT_DB, -3.0)
+			_heartbeat_player.pitch_scale = clampf(_heartbeat_pitch, 0.85, 1.35)
+		else:
+			_heartbeat_player.volume_db = SILENT_DB
 
-# --- EventBus Signal Handlers ---
+	if is_instance_valid(_tinnitus_player):
+		if _tinnitus_level > 0.005 and _sfx_volume > 0.001 and _master_volume > 0.001:
+			# Gently capped at -14.0 dB so concussive ear ringing is atmospheric and ear-safe
+			var tin_lin: float = clampf(_sfx_volume * master_scale * _tinnitus_level, 0.0, 1.0)
+			_tinnitus_player.volume_db = clampf(_linear_to_safe_db(tin_lin) - 14.0, SILENT_DB, -14.0)
+		else:
+			_tinnitus_player.volume_db = SILENT_DB
+
+	if is_instance_valid(_breath_player):
+		if _current_breath_level > 0.005 and _sfx_volume > 0.001 and _master_volume > 0.001:
+			var br_lin: float = clampf(_sfx_volume * master_scale * _current_breath_level * 0.65, 0.0, 1.0)
+			_breath_player.volume_db = clampf(_linear_to_safe_db(br_lin) - 5.5, SILENT_DB, -5.5)
+		else:
+			_breath_player.volume_db = SILENT_DB
+
+	if is_instance_valid(_radio_static_player):
+		if _radio_static_active and _sfx_volume > 0.001 and _master_volume > 0.001:
+			var rs_lin: float = clampf(_sfx_volume * master_scale, 0.0, 1.0)
+			_radio_static_player.volume_db = clampf(_linear_to_safe_db(rs_lin) - 19.5, SILENT_DB, -15.0)
+		else:
+			_radio_static_player.volume_db = SILENT_DB
+
+
+# ==============================================================================
+# EVENTBUS SIGNAL HANDLERS
+# ==============================================================================
 
 func _on_combat_intensity_changed(intensity: float) -> void:
 	set_combat_intensity(intensity)
@@ -349,19 +1120,59 @@ func _on_player_suppression_changed(suppression_level: float) -> void:
 	set_suppression(suppression_level)
 
 
-func _on_radio_message(_speaker: String, _callsign: String, _text: String, _duration: float, _priority: int) -> void:
-	play_radio_beep()
+func _on_radio_message(speaker: String, callsign: String, text: String, duration: float, priority: int) -> void:
+	play_radio_transmission(speaker, callsign, text, duration, priority)
 
 
-func _on_hit_confirmed(is_kill: bool, is_headshot: bool, _is_armor: bool, _damage: float, _world_pos: Vector3) -> void:
-	play_hitmarker(is_kill, is_headshot)
+func _on_hit_confirmed(is_kill: bool, is_headshot: bool, is_armor: bool, _damage: float, _world_pos: Vector3) -> void:
+	play_hitmarker(is_kill, is_headshot, is_armor)
 
 
-# --- Seamless Loop Callbacks ---
+func _on_dlc_pack_installed(pack_id: String) -> void:
+	if pack_id == GameConstants.DLC_PACK_AUDIO_HQ:
+		reload_audio_streams()
+
+
+func _on_dlc_pack_deleted(pack_id: String, _freed_bytes: int) -> void:
+	if pack_id == GameConstants.DLC_PACK_AUDIO_HQ:
+		reload_audio_streams()
+
+
+func _on_dlc_audio_hq_toggled(_enabled: bool) -> void:
+	reload_audio_streams()
+
+
+func _on_squad_battle_chatter(category: String, callsign: String, world_pos: Vector3) -> void:
+	play_battle_chatter(category, callsign, world_pos)
+
+
+func _on_player_health_changed(current_hp: float, max_hp: float, _damage_origin: Vector3) -> void:
+	var denom: float = maxf(1.0, max_hp)
+	update_player_health_audio(current_hp / denom, current_hp <= 0.0)
+
+
+# ==============================================================================
+# SEAMLESS LOOP CALLBACKS
+# ==============================================================================
 
 func _on_amb_finished() -> void:
 	if not _is_shutting_down and _ambience_active and is_instance_valid(_amb_player) and _amb_player.stream != null:
 		_amb_player.play(0.0)
+
+
+func _on_amb_insects_finished() -> void:
+	if not _is_shutting_down and _ambience_active and _chapter_insects_gain_db > SILENT_DB + 1.0 and is_instance_valid(_amb_insects_player) and _amb_insects_player.stream != null:
+		_amb_insects_player.play(0.0)
+
+
+func _on_amb_rain_finished() -> void:
+	if not _is_shutting_down and _ambience_active and not _chapter_rain_key.is_empty() and is_instance_valid(_amb_rain_player) and _amb_rain_player.stream != null:
+		_amb_rain_player.play(0.0)
+
+
+func _on_amb_distant_war_finished() -> void:
+	if not _is_shutting_down and _ambience_active and _chapter_distant_war_gain_db > SILENT_DB + 1.0 and is_instance_valid(_amb_distant_war_player) and _amb_distant_war_player.stream != null:
+		_amb_distant_war_player.play(0.0)
 
 
 func _on_mus_stealth_finished() -> void:
@@ -374,56 +1185,184 @@ func _on_mus_combat_finished() -> void:
 		_mus_combat_player.play(0.0)
 
 
-# --- Public Gameplay & UI Audio Contract ---
+func _on_heartbeat_finished() -> void:
+	if not _is_shutting_down and _current_heartbeat_level > 0.005 and is_instance_valid(_heartbeat_player) and _heartbeat_player.stream != null:
+		_heartbeat_player.play(0.0)
 
+
+func _on_tinnitus_finished() -> void:
+	if not _is_shutting_down and _tinnitus_level > 0.005 and is_instance_valid(_tinnitus_player) and _tinnitus_player.stream != null:
+		_tinnitus_player.play(0.0)
+
+
+func _on_breath_finished() -> void:
+	if not _is_shutting_down and _current_breath_level > 0.005 and is_instance_valid(_breath_player) and _breath_player.stream != null:
+		_breath_player.play(0.0)
+
+
+func _on_radio_static_finished() -> void:
+	if not _is_shutting_down and _radio_static_active and is_instance_valid(_radio_static_player) and _radio_static_player.stream != null:
+		_radio_static_player.play(0.0)
+
+
+func _on_radio_vo_finished() -> void:
+	if _is_shutting_down:
+		return
+	var was_playing: bool = _radio_vo_playing
+	_radio_vo_playing = false
+	_radio_vo_callsign = ""
+	_stop_radio_static()
+	if was_playing:
+		_play_2d_sfx("sfx_radio_close", -4.2, randf_range(0.97, 1.03), false)
+
+
+func _on_chatter_3d_finished() -> void:
+	_chatter_3d_callsign = ""
+
+
+func _stop_radio_static() -> void:
+	_radio_static_active = false
+	if is_instance_valid(_radio_static_player):
+		_radio_static_player.stop()
+		_radio_static_player.stream_paused = false
+		_radio_static_player.volume_db = SILENT_DB
+
+
+# ==============================================================================
+# PUBLIC GAMEPLAY & UI AUDIO CONTRACT (16 COMBAT AUDIO DOMAINS)
+# ==============================================================================
+
+# Domain 1: 3-Layer Weapon Fire (Main Blast + Mechanical Action + Outdoor Echo Tail)
 func play_weapon_shot(weapon_id: String, world_pos: Vector3, is_player: bool = true) -> void:
 	var norm_id: String = weapon_id.strip_edges().to_lower()
+	var is_urban: bool = (_current_chapter_id == "ch03_ba_chuc_1978" or _current_chapter_id == "ch05_phnom_penh_1979")
+
 	var stream_key: String = "sfx_akm_shot"
+	var mech_key: String = "sfx_akm_mech"
+	var tail_key: String = "sfx_tail_rifle_urban" if is_urban else "sfx_tail_rifle_jungle"
 	var base_pitch: float = 1.0
-	var gain_db: float = -1.5
-	var unit_sz: float = DEFAULT_UNIT_SIZE_3D
-	var max_dist: float = DEFAULT_MAX_DISTANCE_3D
+	var gain_db: float = -1.0
+	var unit_sz: float = 15.0
+	var max_dist: float = 150.0
 
 	if norm_id.contains("rpd") or norm_id.contains("lmg"):
 		stream_key = "sfx_rpd_shot"
+		mech_key = "sfx_rpd_mech"
+		tail_key = "sfx_tail_heavy_valley"
 		gain_db = -0.6
 		unit_sz = 18.0
+		max_dist = 165.0
 	elif norm_id.contains("dshk") or norm_id.contains("50cal") or norm_id.contains("apc") or norm_id.contains("m113"):
-		stream_key = "sfx_rpd_shot"
-		base_pitch = 0.78
-		gain_db = 0.8
+		stream_key = "sfx_dshk_shot"
+		mech_key = "sfx_dshk_mech"
+		tail_key = "sfx_tail_heavy_valley"
+		gain_db = 0.6
 		unit_sz = 24.0
-		max_dist = 170.0
+		max_dist = 185.0
 	elif norm_id.contains("b41") or norm_id.contains("rpg"):
 		stream_key = "sfx_b41_launch"
+		mech_key = "sfx_b41_mech"
+		tail_key = "sfx_tail_launcher"
 		gain_db = 0.4
 		unit_sz = 22.0
-		max_dist = 160.0
+		max_dist = 175.0
 	elif norm_id.contains("m79") or norm_id.contains("grenade"):
 		stream_key = "sfx_m79_shot"
+		mech_key = "sfx_m79_mech"
+		tail_key = "sfx_tail_launcher"
 		gain_db = -0.8
 		unit_sz = 16.0
+		max_dist = 150.0
 	elif norm_id.contains("k54") or norm_id.contains("pistol"):
 		stream_key = "sfx_k54_shot"
+		mech_key = "sfx_k54_mech"
+		tail_key = "sfx_tail_pistol"
 		gain_db = -2.0
 		unit_sz = 11.0
+		max_dist = 120.0
 	elif norm_id.contains("tank") or norm_id.contains("cannon") or norm_id.contains("t54") or norm_id.contains("100mm"):
 		stream_key = "sfx_tank_cannon"
+		mech_key = ""
+		tail_key = "sfx_tail_heavy_valley"
 		gain_db = 2.0
 		unit_sz = 34.0
-		max_dist = 200.0
-	else:
-		stream_key = "sfx_akm_shot"
-		gain_db = -1.0
-		unit_sz = 15.0
+		max_dist = 220.0
 
+	var dist: float = world_pos.distance_to(_get_listener_pos())
 	var pitch: float = base_pitch * randf_range(0.95, 1.05)
+
+	# Layer 1: Primary Blast
 	if is_player:
 		_play_2d_sfx(stream_key, gain_db, pitch, false)
 	else:
 		_play_3d_sfx(stream_key, world_pos, gain_db - 1.2, pitch, unit_sz, max_dist)
+	var used_hq_var: bool = _last_pick_used_hq_variant
+	var layers_fired: int = 1
+
+	# Layer 2: Mechanical Bolt/Action (~28-32ms offset; skip distant AI > 18m to preserve voices)
+	if not mech_key.is_empty() and (is_player or dist < 18.0):
+		if is_player:
+			_schedule_delayed_cue(0.028, {
+				"kind": "sfx_2d",
+				"key": mech_key,
+				"gain_db": gain_db - 7.5,
+				"pitch": randf_range(0.96, 1.04),
+				"duck": false,
+			})
+		else:
+			_schedule_delayed_cue(0.032, {
+				"kind": "sfx_3d",
+				"key": mech_key,
+				"pos": world_pos,
+				"gain_db": gain_db - 9.5,
+				"pitch": randf_range(0.95, 1.05),
+				"unit_sz": 7.5,
+				"max_dist": 26.0,
+			})
+		layers_fired += 1
+
+	# Layer 3: Outdoor Distance Reflection / Valley Tail (~25-35ms offset)
+	if not tail_key.is_empty():
+		if is_player:
+			_schedule_delayed_cue(0.025, {
+				"kind": "sfx_2d",
+				"key": tail_key,
+				"gain_db": gain_db - 5.2,
+				"pitch": randf_range(0.96, 1.04),
+				"duck": true,
+			})
+		else:
+			var tail_gain: float = gain_db - (3.2 if dist > 25.0 else 5.8)
+			_schedule_delayed_cue(0.035, {
+				"kind": "sfx_3d",
+				"key": tail_key,
+				"pos": world_pos,
+				"gain_db": tail_gain,
+				"pitch": randf_range(0.94, 1.04),
+				"unit_sz": maxf(unit_sz * 1.45, 24.0),
+				"max_dist": 240.0,
+			})
+		layers_fired += 1
+
+	# Loud gunfire quiets jungle birds & cicadas temporarily
+	_wildlife_scared_timer = maxf(_wildlife_scared_timer, randf_range(12.0, 22.0))
+	_weapon_shots_played += 1
+	_last_weapon_layers_fired = {
+		"weapon": norm_id if not norm_id.is_empty() else "akm",
+		"shot_key": stream_key,
+		"mech_key": mech_key,
+		"tail_key": tail_key,
+		"layers": layers_fired,
+		"used_hq_variant": used_hq_var,
+		"is_player": is_player,
+	}
 
 
+func play_tank_cannon(world_pos: Vector3) -> void:
+	play_weapon_shot("tank", world_pos, false)
+
+
+# Domain 8: Weapon Handling & Multi-Stage Reload
 func play_reload(weapon_id: String) -> void:
 	var norm_id: String = weapon_id.strip_edges().to_lower()
 	if norm_id.contains("m79") or norm_id.contains("grenade_launcher"):
@@ -432,24 +1371,106 @@ func play_reload(weapon_id: String) -> void:
 	if norm_id.contains("b41") or norm_id.contains("rpg"):
 		_play_2d_sfx("sfx_reload_b41", -2.0, randf_range(0.97, 1.03), false)
 		return
-	var base_pitch: float = 1.0
+	if norm_id.contains("rpd") or norm_id.contains("lmg"):
+		_play_2d_sfx("sfx_reload_rpd", -2.4, randf_range(0.97, 1.03), false)
+		return
 	if norm_id.contains("k54") or norm_id.contains("pistol"):
-		base_pitch = 1.15
-	elif norm_id.contains("rpd") or norm_id.contains("lmg"):
-		base_pitch = 0.89
-	_play_2d_sfx("sfx_reload", -2.8, base_pitch * randf_range(0.97, 1.03), false)
+		_play_2d_sfx("sfx_reload_k54", -2.8, randf_range(0.97, 1.03), false)
+		return
+	_play_2d_sfx("sfx_reload", -2.6, randf_range(0.97, 1.03), false)
 
 
-func play_explosion(world_pos: Vector3, intensity: float = 1.0) -> void:
+func play_weapon_handling(action: String, weapon_id: String = "akm") -> void:
+	var act: String = action.strip_edges().to_lower()
+	var wid: String = weapon_id.strip_edges().to_lower()
+	match act:
+		"equip":
+			if wid.contains("b41") or wid.contains("rpg") or wid.contains("rpd") or wid.contains("lmg"):
+				_play_2d_sfx("sfx_weapon_equip_heavy", -3.5, randf_range(0.96, 1.04), false)
+			elif wid.contains("k54") or wid.contains("pistol"):
+				_play_2d_sfx("sfx_weapon_equip_pistol", -4.2, randf_range(0.96, 1.04), false)
+			else:
+				_play_2d_sfx("sfx_weapon_equip_rifle", -3.8, randf_range(0.96, 1.04), false)
+		"ads_in":
+			_play_2d_sfx("sfx_weapon_ads_in", -7.5, randf_range(0.96, 1.04), true)
+		"ads_out":
+			_play_2d_sfx("sfx_weapon_ads_out", -8.0, randf_range(0.96, 1.04), true)
+		"dry_fire":
+			_play_2d_sfx("sfx_weapon_dry_fire", -2.8, randf_range(0.96, 1.04), false)
+		"bipod_deploy":
+			_play_2d_sfx("sfx_bipod_deploy", -3.5, randf_range(0.96, 1.04), false)
+		"grenade_throw":
+			_play_2d_sfx("sfx_grenade_throw", -3.2, randf_range(0.95, 1.05), false)
+
+
+# Domain 5: Explosions, Falling Debris & Concussive Blast Tinnitus
+func play_explosion(world_pos: Vector3, intensity: float = 1.0, damage_type: int = 1) -> void:
+	var now_msec: int = Time.get_ticks_msec()
+	if now_msec - _last_explosion_msec < 35 and world_pos.distance_to(_last_explosion_pos) < 1.0:
+		return
+	_last_explosion_msec = now_msec
+	_last_explosion_pos = world_pos
+
 	var clamped_int: float = clampf(intensity, 0.35, 2.0)
-	var stream_key: String = "sfx_explosion_heavy" if clamped_int >= 0.95 else "sfx_explosion_frag"
-	var gain_db: float = clampf((clamped_int - 1.0) * 3.5 + 1.0, -4.0, 3.5)
+	var stream_key: String = "sfx_explosion_frag"
+	if damage_type == GameConstants.DamageType.ARTILLERY or clamped_int >= 1.45:
+		stream_key = "sfx_explosion_artillery"
+	elif clamped_int >= 0.95:
+		stream_key = "sfx_explosion_heavy"
+
+	var gain_db: float = clampf((clamped_int - 1.0) * 3.5 + 1.2, -3.5, 3.8)
 	var pitch: float = clampf(1.06 - clamped_int * 0.10, 0.82, 1.08) * randf_range(0.95, 1.05)
-	var unit_sz: float = clampf(18.0 * clamped_int, 14.0, 38.0)
-	var max_dist: float = clampf(140.0 * maxf(clamped_int, 1.0), 140.0, 220.0)
+	var unit_sz: float = clampf(20.0 * clamped_int, 15.0, 42.0)
+	var max_dist: float = clampf(155.0 * maxf(clamped_int, 1.0), 155.0, 240.0)
 	_play_3d_sfx(stream_key, world_pos, gain_db, pitch, unit_sz, max_dist)
 
+	var listener: Vector3 = _get_listener_pos()
+	var dist: float = world_pos.distance_to(listener)
 
+	# Schedule shrapnel whiz + falling debris rain
+	if dist < 26.0:
+		var mid_pos: Vector3 = world_pos.lerp(listener, 0.45)
+		_schedule_delayed_cue(0.18, {
+			"kind": "sfx_3d",
+			"key": "sfx_shrapnel_whiz",
+			"pos": mid_pos,
+			"gain_db": -2.5,
+			"pitch": randf_range(0.92, 1.10),
+			"unit_sz": 14.0,
+			"max_dist": 45.0,
+		})
+
+	_schedule_delayed_cue(0.35, {
+		"kind": "debris_fall",
+		"pos": world_pos,
+		"material": "dirt",
+	})
+	var is_urban: bool = (_current_chapter_id == "ch03_ba_chuc_1978" or _current_chapter_id == "ch05_phnom_penh_1979")
+	if clamped_int >= 0.85 or is_urban:
+		_schedule_delayed_cue(0.55, {
+			"kind": "debris_fall",
+			"pos": world_pos,
+			"material": "wood_brick",
+		})
+
+	# Near-field blast concussive tinnitus
+	var tin_range: float = maxf(14.0, clamped_int * 12.0)
+	if dist < tin_range:
+		var tin_strength: float = clampf(1.0 - dist / tin_range, 0.25, 0.95) * clamped_int
+		trigger_tinnitus(tin_strength, 4.2)
+
+	_wildlife_scared_timer = maxf(_wildlife_scared_timer, 22.0)
+
+
+func play_debris_fall(world_pos: Vector3, material_kind: String = "dirt") -> void:
+	var norm: String = material_kind.strip_edges().to_lower()
+	var key: String = "sfx_debris_fall_dirt"
+	if norm.contains("wood") or norm.contains("brick") or norm.contains("stone") or norm.contains("urban"):
+		key = "sfx_debris_fall_wood_brick"
+	_play_3d_sfx(key, world_pos, -4.8, randf_range(0.90, 1.10), 14.0, 85.0)
+
+
+# Domain 3: Distinct 9-Material Surface Impacts
 func play_impact(world_pos: Vector3, surface_material: int) -> void:
 	var now_msec: int = Time.get_ticks_msec()
 	if now_msec - _last_impact_msec < 22:
@@ -457,7 +1478,7 @@ func play_impact(world_pos: Vector3, surface_material: int) -> void:
 	_last_impact_msec = now_msec
 
 	var stream_key: String = "sfx_impact_dirt"
-	var gain_db: float = -4.8
+	var gain_db: float = -4.6
 	var pitch: float = randf_range(0.92, 1.10)
 	var unit_sz: float = 10.5
 	var max_dist: float = 72.0
@@ -476,11 +1497,11 @@ func play_impact(world_pos: Vector3, surface_material: int) -> void:
 			unit_sz = 11.0
 			max_dist = 76.0
 		GameConstants.SurfaceMaterial.BRICK:
-			stream_key = "sfx_impact_rock"
-			gain_db = -3.8
-			pitch = randf_range(0.76, 0.90)
-			unit_sz = 11.5
-			max_dist = 78.0
+			stream_key = "sfx_impact_brick"
+			gain_db = -3.6
+			pitch = randf_range(0.92, 1.10)
+			unit_sz = 12.0
+			max_dist = 82.0
 		SURFACE_ROCK_ID:
 			stream_key = "sfx_impact_rock"
 			gain_db = -3.4
@@ -488,17 +1509,17 @@ func play_impact(world_pos: Vector3, surface_material: int) -> void:
 			unit_sz = 12.5
 			max_dist = 88.0
 		GameConstants.SurfaceMaterial.SANDBAG:
-			stream_key = "sfx_impact_dirt"
-			gain_db = -5.2
-			pitch = randf_range(0.72, 0.86)
+			stream_key = "sfx_impact_sandbag"
+			gain_db = -4.8
+			pitch = randf_range(0.90, 1.08)
 			unit_sz = 9.5
 			max_dist = 65.0
 		GameConstants.SurfaceMaterial.FLESH:
-			stream_key = "sfx_impact_dirt"
-			gain_db = -7.8
-			pitch = randf_range(0.60, 0.72)
-			unit_sz = 8.0
-			max_dist = 46.0
+			stream_key = "sfx_impact_flesh"
+			gain_db = -4.4
+			pitch = randf_range(0.92, 1.08)
+			unit_sz = 8.5
+			max_dist = 48.0
 		GameConstants.SurfaceMaterial.WATER:
 			stream_key = "sfx_impact_water"
 			gain_db = -4.2
@@ -525,8 +1546,9 @@ func play_impact(world_pos: Vector3, surface_material: int) -> void:
 	_play_3d_sfx(stream_key, world_pos, gain_db, pitch, unit_sz, max_dist)
 
 
-func play_hitmarker(is_kill: bool, is_headshot: bool) -> void:
-	var tier: int = 3 if is_headshot else (2 if is_kill else 1)
+# Domain 13: 4-Tier Hitmarker (Body / Armor / Kill / Headshot)
+func play_hitmarker(is_kill: bool, is_headshot: bool, is_armor: bool = false) -> void:
+	var tier: int = 4 if is_headshot else (3 if is_kill else (2 if is_armor else 1))
 	var now_msec: int = Time.get_ticks_msec()
 	# Deduplicate paired EventBus.hit_confirmed + direct play_hitmarker calls in the same frame
 	if now_msec - _last_hitmarker_msec < 25 and tier <= _last_hitmarker_tier:
@@ -542,11 +1564,23 @@ func play_hitmarker(is_kill: bool, is_headshot: bool) -> void:
 	elif is_kill:
 		stream_key = "sfx_hitmarker_kill"
 		gain_db = -1.5
+	elif is_armor:
+		stream_key = "sfx_hitmarker_armor"
+		gain_db = -1.8
 	_play_2d_sfx(stream_key, gain_db, randf_range(0.98, 1.03), false)
 
 
-func play_bullet_whiz(world_pos: Vector3) -> void:
-	_play_3d_sfx("sfx_bullet_whiz", world_pos, -1.5, randf_range(0.92, 1.12), 12.0, 48.0)
+# Domain 2: Bullet Whiz & Close Supersonic Crack
+func play_bullet_whiz(world_pos: Vector3, is_close_snap: bool = false) -> void:
+	var now_msec: int = Time.get_ticks_msec()
+	if now_msec - _last_whiz_msec < 40:
+		return
+	_last_whiz_msec = now_msec
+	var close: bool = is_close_snap or (world_pos.distance_to(_get_listener_pos()) < 3.5)
+	var key: String = "sfx_bullet_whiz_crack" if close else "sfx_bullet_whiz"
+	var gain: float = -0.4 if close else -1.5
+	var unit_sz: float = 14.0 if close else 12.0
+	_play_3d_sfx(key, world_pos, gain, randf_range(0.92, 1.12), unit_sz, 52.0)
 
 
 func play_ui_click() -> void:
@@ -561,31 +1595,245 @@ func play_radio_beep() -> void:
 	_play_2d_sfx("sfx_radio_beep", -4.5, randf_range(0.98, 1.02), false)
 
 
+# Domain 11: PRC-25 Radio & Vietnamese Radio VO
+func play_radio_transmission(
+	_speaker: String,
+	callsign: String,
+	text: String,
+	_duration: float = 3.5,
+	priority: int = 1
+) -> void:
+	if _is_shutting_down:
+		return
+	var clean_text: String = text.strip_edges()
+	var cs_norm: String = callsign.strip_edges().to_upper()
+	var now_msec: int = Time.get_ticks_msec()
+	if now_msec - _last_radio_msec < 140 and clean_text == _last_radio_text:
+		return
+	if _radio_vo_playing and priority < 2 and now_msec - _last_radio_msec < 450:
+		return
+	_last_radio_msec = now_msec
+	_last_radio_text = clean_text
+
+	# PRC-25 PTT open squelch
+	var open_key: String = "sfx_radio_open" if _streams.has("sfx_radio_open") else "sfx_radio_beep"
+	_play_2d_sfx(open_key, -3.8, randf_range(0.98, 1.02), false)
+
+	var vo_rel: String = _lookup_radio_vo_path(clean_text)
+	if _hq_audio_active and not vo_rel.is_empty():
+		var vo_stream: AudioStream = _get_vo_stream(vo_rel)
+		if vo_stream != null and is_instance_valid(_radio_vo_player):
+			# Arbitration: stop same-callsign 3D shout so one soldier never double-talks
+			if is_instance_valid(_chatter_3d_player) and _chatter_3d_player.playing and not cs_norm.is_empty() and _chatter_3d_callsign == cs_norm:
+				_chatter_3d_player.stop()
+				_chatter_3d_player.stream_paused = false
+				_chatter_3d_callsign = ""
+			_configure_looping_stream(vo_stream, false)
+			_radio_vo_player.stop()
+			_radio_vo_player.stream_paused = false
+			_radio_vo_player.stream = vo_stream
+			var master_scale: float = 1.0 if AudioServer.get_bus_count() > 0 else _master_volume
+			var vo_db: float = _linear_to_safe_db(_sfx_volume * master_scale) - 1.0
+			_radio_vo_player.volume_db = clampf(vo_db, SILENT_DB, 3.0)
+			_radio_vo_player.pitch_scale = 1.0
+			_radio_vo_playing = true
+			_radio_vo_callsign = cs_norm
+			_radio_vo_played_count += 1
+			_radio_vo_player.play(0.0)
+
+			# Subtle PRC-25 carrier static beneath live VO
+			if is_instance_valid(_radio_static_player) and _radio_static_player.stream != null:
+				_radio_static_active = true
+				_update_loop_track_mix()
+				if not _radio_static_player.playing:
+					_radio_static_player.play(0.0)
+			return
+
+	# Base IPA fallback: subtle static pulse + PTT close tail
+	if is_instance_valid(_radio_static_player) and _radio_static_player.stream != null and not _radio_vo_playing:
+		_radio_static_active = true
+		_update_loop_track_mix()
+		if not _radio_static_player.playing:
+			_radio_static_player.play(0.0)
+	_schedule_delayed_cue(0.42, {"kind": "radio_close_base"})
+
+
+func _lookup_radio_vo_path(clean_text: String) -> String:
+	if not _hq_audio_active or _hq_manifest.is_empty() or clean_text.is_empty():
+		return ""
+	var exact_v: Variant = _hq_manifest.get("radio_vo_exact", {})
+	if exact_v is Dictionary and (exact_v as Dictionary).has(clean_text):
+		return str((exact_v as Dictionary)[clean_text])
+
+	var by_id_v: Variant = _hq_manifest.get("radio_vo_by_id", {})
+	if by_id_v is Dictionary and (by_id_v as Dictionary).has(clean_text):
+		return str((by_id_v as Dictionary)[clean_text])
+
+	var prefix_v: Variant = _hq_manifest.get("radio_vo", {})
+	if prefix_v is Dictionary:
+		var prefix_dict: Dictionary = prefix_v as Dictionary
+		var norm: String = clean_text.to_lower()
+		if prefix_dict.has(norm):
+			return str(prefix_dict[norm])
+		if norm.length() >= 48:
+			var p48: String = norm.substr(0, 48)
+			if prefix_dict.has(p48):
+				return str(prefix_dict[p48])
+		if norm.length() >= 32:
+			var p32: String = norm.substr(0, 32)
+			if prefix_dict.has(p32):
+				return str(prefix_dict[p32])
+		for k_v in prefix_dict.keys():
+			var k: String = str(k_v)
+			if k.length() >= 18 and norm.begins_with(k):
+				return str(prefix_dict[k_v])
+	return ""
+
+
+# Domain 12: 3D Squad Battle Chatter
+func play_battle_chatter(category: String, callsign: String, world_pos: Vector3) -> void:
+	if _is_shutting_down or _sfx_volume <= 0.001 or _master_volume <= 0.001:
+		return
+	var norm_cat: String = category.strip_edges().to_lower()
+	var norm_call: String = callsign.strip_edges().to_upper()
+	if norm_cat.is_empty():
+		return
+
+	var is_priority: bool = (norm_cat == "downed" or norm_cat == "b41_fire" or norm_cat == "reviving")
+	# Arbitration against active PRC-25 Radio VO
+	if is_instance_valid(_radio_vo_player) and _radio_vo_player.playing:
+		if not norm_call.is_empty() and _radio_vo_callsign == norm_call:
+			return
+		if not is_priority:
+			return
+
+	var now_msec: int = Time.get_ticks_msec()
+	var chatter_sig: String = "%s:%s" % [norm_cat, norm_call]
+	if is_priority:
+		if chatter_sig == _last_chatter_sig and (now_msec - _last_chatter_msec) < 350:
+			return
+	else:
+		if now_msec - _last_chatter_msec < 2400:
+			return
+	if is_instance_valid(_chatter_3d_player) and _chatter_3d_player.playing and not is_priority:
+		return
+
+	if _hq_audio_active and not _hq_manifest.is_empty():
+		var chatter_v: Variant = _hq_manifest.get("battle_chatter", {})
+		if chatter_v is Dictionary and (chatter_v as Dictionary).has(norm_cat):
+			var cat_entry_v: Variant = (chatter_v as Dictionary)[norm_cat]
+			if cat_entry_v is Dictionary:
+				var cat_entry: Dictionary = cat_entry_v as Dictionary
+				var clips_v: Variant = cat_entry.get(norm_call, cat_entry.get("any", []))
+				if clips_v is Array and (clips_v as Array).size() > 0:
+					var clips: Array = clips_v as Array
+					var cursor_key: String = "%s:%s" % [norm_cat, norm_call]
+					var idx: int = int(_chatter_cursors.get(cursor_key, 0)) % clips.size()
+					_chatter_cursors[cursor_key] = (idx + 1) % clips.size()
+					var rel_path: String = str(clips[idx])
+					var stream_res: AudioStream = _get_vo_stream(rel_path)
+					if stream_res != null and is_instance_valid(_chatter_3d_player):
+						_last_chatter_msec = now_msec
+						_last_chatter_sig = chatter_sig
+						_chatter_3d_callsign = norm_call
+						_configure_looping_stream(stream_res, false)
+						_chatter_3d_player.stop()
+						_chatter_3d_player.stream_paused = false
+						_chatter_3d_player.stream = stream_res
+						_chatter_3d_player.unit_size = 16.0
+						_chatter_3d_player.max_distance = 65.0
+						_chatter_3d_player.pitch_scale = randf_range(0.98, 1.02)
+						var master_scale: float = 1.0 if AudioServer.get_bus_count() > 0 else _master_volume
+						var base_db: float = _linear_to_safe_db(_sfx_volume * master_scale)
+						_chatter_3d_player.volume_db = clampf(base_db + 1.5, SILENT_DB, 4.0)
+						if _chatter_3d_player.is_inside_tree():
+							_chatter_3d_player.global_position = world_pos
+						else:
+							_chatter_3d_player.position = world_pos
+						_chatter_3d_player.play(0.0)
+						_battle_chatter_played_count += 1
+						return
+
+	# Base IPA fallback: crisp subtle spatial cue on key tactical callouts only
+	if norm_cat == "downed" or norm_cat == "b41_fire" or norm_cat == "resupply":
+		_last_chatter_msec = now_msec
+		_last_chatter_sig = chatter_sig
+		_play_3d_sfx("sfx_radio_beep", world_pos, -8.5, randf_range(0.96, 1.04), 12.0, 42.0)
+
+
+# Domain 6: Multi-Surface Footsteps + Subtle Tactical Gear Rattle
 func play_footstep(world_pos: Vector3, surface_material: int, is_sprinting: bool = false) -> void:
+	var stream_key: String = "sfx_footstep"
 	var base_pitch: float = 1.0
 	match surface_material:
 		GameConstants.SurfaceMaterial.WOOD:
-			base_pitch = 1.14
+			stream_key = "sfx_footstep_wood"
+			base_pitch = 1.0
 		GameConstants.SurfaceMaterial.METAL:
-			base_pitch = 1.24
-		GameConstants.SurfaceMaterial.BRICK:
-			base_pitch = 1.18
-		SURFACE_ROCK_ID:
-			base_pitch = 1.22
+			stream_key = "sfx_footstep_metal"
+			base_pitch = 1.0
+		GameConstants.SurfaceMaterial.BRICK, SURFACE_ROCK_ID:
+			stream_key = "sfx_footstep_stone"
+			base_pitch = 1.0
 		GameConstants.SurfaceMaterial.WATER:
-			base_pitch = 0.80
-		GameConstants.SurfaceMaterial.SANDBAG:
-			base_pitch = 0.88
+			stream_key = "sfx_footstep_water"
+			base_pitch = 0.98
 		SURFACE_FOLIAGE_ID:
-			base_pitch = 0.92
+			stream_key = "sfx_footstep_foliage"
+			base_pitch = 1.0
+		GameConstants.SurfaceMaterial.SANDBAG:
+			stream_key = "sfx_footstep"
+			base_pitch = 0.90
 		_:
+			stream_key = "sfx_footstep"
 			base_pitch = 1.0
 
-	var gain_db: float = -7.5 if is_sprinting else -10.5
-	var pitch: float = (base_pitch + (0.07 if is_sprinting else 0.0)) * randf_range(0.93, 1.07)
-	_play_3d_sfx("sfx_footstep", world_pos, gain_db, pitch, 7.5, 38.0)
+	var gain_db: float = -7.2 if is_sprinting else -10.2
+	var pitch: float = (base_pitch + (0.06 if is_sprinting else 0.0)) * randf_range(0.93, 1.07)
+	_play_3d_sfx(stream_key, world_pos, gain_db, pitch, 7.5, 38.0)
+
 	if surface_material == SURFACE_FOLIAGE_ID:
 		play_foliage_rustle(world_pos, false)
+
+	var is_close_player: bool = world_pos.distance_to(_get_listener_pos()) < 3.5
+	if is_close_player:
+		play_gear_rattle(world_pos, "sprint" if is_sprinting else "step", true)
+
+
+# Domain 7: Tactical Gear Rattle & Movement Foley
+func play_gear_rattle(world_pos: Vector3, kind: String = "step", is_player: bool = true) -> void:
+	var norm: String = kind.strip_edges().to_lower()
+	var now_msec: int = Time.get_ticks_msec()
+	if (norm == "step" or norm == "sprint" or norm == "prone") and (now_msec - _last_gear_msec < 95):
+		return
+	_last_gear_msec = now_msec
+
+	var key: String = "sfx_gear_rattle_step"
+	var gain_db: float = -16.0
+	match norm:
+		"sprint":
+			key = "sfx_gear_rattle_sprint"
+			gain_db = -13.2
+		"stance":
+			key = "sfx_gear_stance_change"
+			gain_db = -8.5
+		"vault":
+			key = "sfx_gear_vault"
+			gain_db = -6.5
+		"land":
+			key = "sfx_land_impact"
+			gain_db = -5.5
+		"prone":
+			key = "sfx_prone_crawl"
+			gain_db = -10.5
+		_:
+			key = "sfx_gear_rattle_step"
+			gain_db = -16.0
+
+	if is_player:
+		_play_2d_sfx(key, gain_db, randf_range(0.95, 1.05), true)
+	else:
+		_play_3d_sfx(key, world_pos, gain_db - 2.0, randf_range(0.94, 1.06), 6.0, 22.0)
 
 
 func play_foliage_rustle(world_pos: Vector3, is_prone: bool = false) -> void:
@@ -600,12 +1848,109 @@ func play_foliage_rustle(world_pos: Vector3, is_prone: bool = false) -> void:
 	_play_3d_sfx("sfx_foliage_rustle", world_pos, gain_db, pitch, unit_sz, max_dist)
 
 
-func play_shell_casing(world_pos: Vector3) -> void:
+# Domain 4: Surface-Aware Shell Casings
+func play_shell_casing(world_pos: Vector3, surface_material: int = 0, weapon_id: String = "akm") -> void:
 	var now_msec: int = Time.get_ticks_msec()
 	if now_msec - _last_casing_msec < 45:
 		return
 	_last_casing_msec = now_msec
-	_play_3d_sfx("sfx_shell_casing", world_pos, -9.2, randf_range(0.90, 1.15), 5.0, 22.0)
+
+	var stream_key: String = "sfx_shell_casing_dirt"
+	match surface_material:
+		GameConstants.SurfaceMaterial.WATER:
+			stream_key = "sfx_shell_casing_water"
+		GameConstants.SurfaceMaterial.METAL, SURFACE_ROCK_ID, GameConstants.SurfaceMaterial.BRICK, GameConstants.SurfaceMaterial.WOOD:
+			stream_key = "sfx_shell_casing"
+		_:
+			stream_key = "sfx_shell_casing_dirt"
+
+	var norm_w: String = weapon_id.strip_edges().to_lower()
+	var w_pitch: float = 1.0
+	if norm_w.contains("k54") or norm_w.contains("pistol"):
+		w_pitch = 1.18
+	elif norm_w.contains("m79"):
+		w_pitch = 0.72
+	elif norm_w.contains("rpd") or norm_w.contains("lmg"):
+		w_pitch = 0.94
+	elif norm_w.contains("dshk"):
+		w_pitch = 0.82
+
+	_play_3d_sfx(stream_key, world_pos, -9.2, w_pitch * randf_range(0.92, 1.12), 5.0, 22.0)
+
+
+# Domain 9: Breathing, Exertion & Player Injury
+func play_player_hurt(damage_amount: float, damage_type: int = 0) -> void:
+	var now_msec: int = Time.get_ticks_msec()
+	var is_heavy: bool = (
+		damage_amount >= 26.0
+		or damage_type == GameConstants.DamageType.EXPLOSIVE
+		or damage_type == GameConstants.DamageType.ARTILLERY
+	)
+	if now_msec - _last_hurt_msec < 380 and not is_heavy:
+		return
+	_last_hurt_msec = now_msec
+
+	if is_heavy:
+		_play_2d_sfx("sfx_player_hurt_heavy", -1.8, randf_range(0.96, 1.04), false)
+		if damage_amount >= 26.0:
+			trigger_tinnitus(0.45, 2.2)
+	else:
+		_play_2d_sfx("sfx_player_hurt_light", -3.2, randf_range(0.95, 1.05), false)
+
+
+func play_player_exertion(stamina_ratio: float, is_sprinting: bool = false) -> void:
+	if _is_shutting_down:
+		return
+	var sr: float = clampf(stamina_ratio, 0.0, 1.0)
+	if sr < 0.35:
+		_was_exhausted = true
+		var intensity: float = clampf((0.35 - sr) / 0.35, 0.15, 1.0)
+		_target_breath_level = intensity * (1.0 if is_sprinting else 0.78)
+		if is_instance_valid(_breath_player) and _breath_player.stream != null and not _breath_player.playing and not _was_tree_paused:
+			_breath_player.play(0.0)
+	else:
+		_target_breath_level = 0.0
+		if _was_exhausted and sr >= 0.45:
+			_was_exhausted = false
+			_play_2d_sfx("sfx_breath_exhale", -9.5, randf_range(0.95, 1.05), true)
+
+
+# Domain 14: Low Health Heartbeat & Concussive Blast Tinnitus
+func update_player_health_audio(hp_ratio: float, is_downed: bool = false) -> void:
+	if _is_shutting_down:
+		return
+	var ratio: float = clampf(hp_ratio, 0.0, 1.0)
+
+	if is_downed or ratio <= 0.0:
+		if not _was_player_downed:
+			_was_player_downed = true
+			_play_2d_sfx("sfx_player_downed_gasp", -1.2, randf_range(0.97, 1.03), false)
+	elif ratio > 0.15:
+		_was_player_downed = false
+
+	if (ratio < 0.40 and ratio > 0.0) or is_downed:
+		_heartbeat_active = true
+		var severity: float = 1.0 if is_downed else clampf((0.40 - ratio) / 0.40, 0.08, 1.0)
+		_target_heartbeat_level = severity
+		_heartbeat_pitch = lerpf(0.95, 1.24, severity)
+		if is_instance_valid(_heartbeat_player) and _heartbeat_player.stream != null and not _heartbeat_player.playing and not _was_tree_paused:
+			_heartbeat_player.play(0.0)
+	elif ratio >= 0.42:
+		_heartbeat_active = false
+		_target_heartbeat_level = 0.0
+
+
+func trigger_tinnitus(intensity: float, duration_sec: float = 4.5) -> void:
+	if _is_shutting_down:
+		return
+	var clamped: float = clampf(intensity, 0.15, 1.0)
+	_tinnitus_level = maxf(_tinnitus_level, clamped)
+	var dur: float = maxf(0.8, duration_sec)
+	_tinnitus_decay_rate = maxf(0.10, _tinnitus_level / dur)
+	_tinnitus_triggers += 1
+	if is_instance_valid(_tinnitus_player) and _tinnitus_player.stream != null and not _tinnitus_player.playing and not _was_tree_paused:
+		_tinnitus_player.play(0.0)
+	_update_loop_track_mix()
 
 
 func play_fire_selector() -> void:
@@ -654,41 +1999,147 @@ func set_suppression(level: float) -> void:
 	_target_suppression = clampf(level, 0.0, 1.0)
 
 
+# Domain 10: Layered Jungle, Weather & Distant War Chapter Ambience
 func start_chapter_ambience(chapter_id: String) -> void:
 	if _is_shutting_down:
 		return
 	_current_chapter_id = chapter_id
 	_ambience_active = true
 	_music_active = true
+	_wildlife_scared_timer = 0.0
 
-	# Subtle acoustic coloring across the training range & 5 historical 1977-1979 theaters
+	# Default profile
+	_chapter_amb_pitch = 1.00
+	_chapter_amb_gain_db = -7.5
+	_chapter_insects_gain_db = -13.0
+	_chapter_rain_key = ""
+	_chapter_rain_gain_db = SILENT_DB
+	_chapter_distant_war_gain_db = SILENT_DB
+	_chapter_wildlife_enabled = false
+	_chapter_wildlife_interval = Vector2(12.0, 22.0)
+	_chapter_thunder_enabled = false
+	_chapter_thunder_interval = Vector2(18.0, 30.0)
+	_chapter_thunder_close_chance = 0.30
+	_chapter_distant_war_events_enabled = false
+	_chapter_distant_war_interval = Vector2(14.0, 24.0)
+	_chapter_distant_war_heavy_weight = 0.35
+
 	match chapter_id:
-		"ch00_thao_truong":
-			_chapter_amb_pitch = 1.04
-			_chapter_amb_gain_db = -8.5
-		"ch01_xa_mat_1977":
+		"menu":
 			_chapter_amb_pitch = 1.00
-			_chapter_amb_gain_db = -7.0
+			_chapter_amb_gain_db = -8.5
+			_chapter_insects_gain_db = -16.0
+		"ch00_thao_truong":
+			# Bright daytime training range: lively cicadas, birds, bamboo, light range fire
+			_chapter_amb_pitch = 1.04
+			_chapter_amb_gain_db = -8.0
+			_chapter_insects_gain_db = -11.0
+			_chapter_distant_war_gain_db = -24.0
+			_chapter_wildlife_enabled = true
+			_chapter_wildlife_interval = Vector2(8.0, 16.0)
+			_chapter_distant_war_events_enabled = true
+			_chapter_distant_war_interval = Vector2(18.0, 30.0)
+			_chapter_distant_war_heavy_weight = 0.15
+		"ch01_xa_mat_1977":
+			# Monsoon border night: heavy rain, periodic 3D thunder, night insects, border skirmish
+			_chapter_amb_pitch = 1.00
+			_chapter_amb_gain_db = -9.0
+			_chapter_insects_gain_db = -14.5
+			_chapter_rain_key = "amb_weather_rain_heavy"
+			_chapter_rain_gain_db = -7.5
+			_chapter_distant_war_gain_db = -15.5
+			_chapter_wildlife_enabled = true
+			_chapter_wildlife_interval = Vector2(16.0, 28.0)
+			_chapter_thunder_enabled = true
+			_chapter_thunder_interval = Vector2(14.0, 26.0)
+			_chapter_thunder_close_chance = 0.38
+			_chapter_distant_war_events_enabled = true
+			_chapter_distant_war_interval = Vector2(11.0, 20.0)
+			_chapter_distant_war_heavy_weight = 0.35
 		"ch02_lo_go_1977":
+			# Dawn dipterocarp jungle: dense foliage wind, cicadas, 3D birds & bamboo, frontline rumble
 			_chapter_amb_pitch = 0.96
 			_chapter_amb_gain_db = -6.5
+			_chapter_insects_gain_db = -10.0
+			_chapter_distant_war_gain_db = -14.0
+			_chapter_wildlife_enabled = true
+			_chapter_wildlife_interval = Vector2(9.0, 17.0)
+			_chapter_distant_war_events_enabled = true
+			_chapter_distant_war_interval = Vector2(10.0, 18.0)
+			_chapter_distant_war_heavy_weight = 0.45
 		"ch03_ba_chuc_1978":
+			# Overcast misty morning: light drizzle, distant thunder, urban echoes, tense distant war
 			_chapter_amb_pitch = 0.92
-			_chapter_amb_gain_db = -7.5
+			_chapter_amb_gain_db = -8.0
+			_chapter_insects_gain_db = -18.0
+			_chapter_rain_key = "amb_weather_rain_light"
+			_chapter_rain_gain_db = -10.5
+			_chapter_distant_war_gain_db = -13.5
+			_chapter_thunder_enabled = true
+			_chapter_thunder_interval = Vector2(24.0, 42.0)
+			_chapter_thunder_close_chance = 0.15
+			_chapter_distant_war_events_enabled = true
+			_chapter_distant_war_interval = Vector2(10.0, 19.0)
+			_chapter_distant_war_heavy_weight = 0.45
 		"ch04_ben_soi_1978":
+			# River crossing sunset: breezy foliage + insects, heavy distant armored/artillery war
 			_chapter_amb_pitch = 0.94
 			_chapter_amb_gain_db = -6.0
+			_chapter_insects_gain_db = -12.5
+			_chapter_distant_war_gain_db = -10.5
+			_chapter_wildlife_enabled = true
+			_chapter_wildlife_interval = Vector2(14.0, 24.0)
+			_chapter_distant_war_events_enabled = true
+			_chapter_distant_war_interval = Vector2(6.0, 13.0)
+			_chapter_distant_war_heavy_weight = 0.65
 		"ch05_phnom_penh_1979":
+			# Urban offensive climax: dry wind, urban echoes, intense distant artillery & firefights
 			_chapter_amb_pitch = 0.88
-			_chapter_amb_gain_db = -7.0
-		_:
-			_chapter_amb_pitch = 1.00
 			_chapter_amb_gain_db = -7.5
+			_chapter_insects_gain_db = SILENT_DB
+			_chapter_distant_war_gain_db = -9.0
+			_chapter_distant_war_events_enabled = true
+			_chapter_distant_war_interval = Vector2(5.0, 11.0)
+			_chapter_distant_war_heavy_weight = 0.72
+
+	_wildlife_timer = randf_range(_chapter_wildlife_interval.x * 0.4, _chapter_wildlife_interval.y * 0.8)
+	_thunder_timer = randf_range(_chapter_thunder_interval.x * 0.4, _chapter_thunder_interval.y * 0.8)
+	_distant_war_timer = randf_range(_chapter_distant_war_interval.x * 0.4, _chapter_distant_war_interval.y * 0.8)
+
+	# Bind chapter-specific rain loop stream
+	if is_instance_valid(_amb_rain_player):
+		if not _chapter_rain_key.is_empty():
+			var desired_rain: AudioStream = _streams.get(_chapter_rain_key, null) as AudioStream
+			if desired_rain != null:
+				_configure_looping_stream(desired_rain, true)
+			if _amb_rain_player.stream != desired_rain:
+				_amb_rain_player.stop()
+				_amb_rain_player.stream = desired_rain
+		else:
+			_amb_rain_player.stop()
 
 	apply_volume_settings()
 
 	if is_instance_valid(_amb_player) and _amb_player.stream != null and not _amb_player.playing:
 		_amb_player.play(0.0)
+	if is_instance_valid(_amb_insects_player):
+		if _chapter_insects_gain_db > SILENT_DB + 1.0 and _amb_insects_player.stream != null:
+			if not _amb_insects_player.playing:
+				_amb_insects_player.play(0.0)
+		else:
+			_amb_insects_player.stop()
+	if is_instance_valid(_amb_rain_player):
+		if not _chapter_rain_key.is_empty() and _amb_rain_player.stream != null:
+			if not _amb_rain_player.playing:
+				_amb_rain_player.play(0.0)
+		else:
+			_amb_rain_player.stop()
+	if is_instance_valid(_amb_distant_war_player):
+		if _chapter_distant_war_gain_db > SILENT_DB + 1.0 and _amb_distant_war_player.stream != null:
+			if not _amb_distant_war_player.playing:
+				_amb_distant_war_player.play(0.0)
+		else:
+			_amb_distant_war_player.stop()
 
 	# Start stealth & combat stems synchronously so D-minor bars stay locked during crossfade
 	var restart_stems: bool = false
@@ -712,19 +2163,48 @@ func stop_all_gameplay_audio() -> void:
 	_current_combat_intensity = 0.0
 	_target_suppression = 0.0
 	_current_suppression = 0.0
+	_heartbeat_active = false
+	_target_heartbeat_level = 0.0
+	_current_heartbeat_level = 0.0
+	_tinnitus_level = 0.0
+	_target_breath_level = 0.0
+	_current_breath_level = 0.0
+	_was_exhausted = false
+	_was_player_downed = false
+	_radio_vo_playing = false
+	_radio_static_active = false
+	_radio_vo_callsign = ""
+	_chatter_3d_callsign = ""
+	_wildlife_scared_timer = 0.0
+	_delayed_cues.clear()
+	_last_radio_msec = -1000
+	_last_radio_text = ""
+	_last_chatter_msec = -10000
+	_last_chatter_sig = ""
 
-	if is_instance_valid(_amb_player):
-		_amb_player.stop()
-		_amb_player.stream_paused = false
-		_amb_player.volume_db = SILENT_DB
-	if is_instance_valid(_mus_stealth_player):
-		_mus_stealth_player.stop()
-		_mus_stealth_player.stream_paused = false
-		_mus_stealth_player.volume_db = SILENT_DB
-	if is_instance_valid(_mus_combat_player):
-		_mus_combat_player.stop()
-		_mus_combat_player.stream_paused = false
-		_mus_combat_player.volume_db = SILENT_DB
+	var dedicated_2d: Array[AudioStreamPlayer] = [
+		_amb_player,
+		_amb_insects_player,
+		_amb_rain_player,
+		_amb_distant_war_player,
+		_mus_stealth_player,
+		_mus_combat_player,
+		_heartbeat_player,
+		_tinnitus_player,
+		_breath_player,
+		_radio_vo_player,
+		_radio_static_player,
+	]
+	for lp in dedicated_2d:
+		if is_instance_valid(lp):
+			lp.stop()
+			lp.stream_paused = false
+			lp.volume_db = SILENT_DB
+
+	if is_instance_valid(_chatter_3d_player):
+		_chatter_3d_player.stop()
+		_chatter_3d_player.stream_paused = false
+		_chatter_3d_player.volume_db = SILENT_DB
 
 	for p3d in _pool_3d:
 		if is_instance_valid(p3d):
@@ -756,7 +2236,21 @@ func apply_volume_settings() -> void:
 	_update_loop_track_mix()
 
 
-# --- Internal Pooled Voice Helpers (Zero Runtime Allocation) ---
+# ==============================================================================
+# INTERNAL POOLED VOICE HELPERS (ZERO RUNTIME ALLOCATION)
+# ==============================================================================
+
+func _get_listener_pos() -> Vector3:
+	if not is_inside_tree():
+		return Vector3.ZERO
+	var vp: Viewport = get_viewport()
+	if vp == null:
+		return Vector3.ZERO
+	var cam: Camera3D = vp.get_camera_3d()
+	if is_instance_valid(cam):
+		return cam.global_position
+	return Vector3.ZERO
+
 
 func _acquire_3d_player() -> AudioStreamPlayer3D:
 	if _pool_3d.is_empty():
@@ -796,9 +2290,7 @@ func _play_3d_sfx(
 ) -> void:
 	if _is_shutting_down or _sfx_volume <= 0.001 or _master_volume <= 0.001:
 		return
-	if not _streams.has(stream_key):
-		return
-	var stream_res: AudioStream = _streams[stream_key] as AudioStream
+	var stream_res: AudioStream = _pick_stream(stream_key)
 	if stream_res == null:
 		return
 
@@ -810,6 +2302,7 @@ func _play_3d_sfx(
 	var base_db: float = _linear_to_safe_db(_sfx_volume * master_scale)
 
 	player.stop()
+	player.stream_paused = false
 	player.stream = stream_res
 	player.unit_size = unit_sz
 	player.max_distance = max_dist
@@ -825,9 +2318,7 @@ func _play_3d_sfx(
 func _play_2d_sfx(stream_key: String, gain_db: float, pitch: float, apply_suppression_duck: bool = false) -> void:
 	if _is_shutting_down or _sfx_volume <= 0.001 or _master_volume <= 0.001:
 		return
-	if not _streams.has(stream_key):
-		return
-	var stream_res: AudioStream = _streams[stream_key] as AudioStream
+	var stream_res: AudioStream = _pick_stream(stream_key)
 	if stream_res == null:
 		return
 
@@ -837,9 +2328,10 @@ func _play_2d_sfx(stream_key: String, gain_db: float, pitch: float, apply_suppre
 
 	var master_scale: float = 1.0 if AudioServer.get_bus_count() > 0 else _master_volume
 	var base_db: float = _linear_to_safe_db(_sfx_volume * master_scale)
-	var duck_db: float = -3.5 * _current_suppression if apply_suppression_duck else 0.0
+	var duck_db: float = (-3.5 * _current_suppression - 4.0 * _tinnitus_level) if apply_suppression_duck else 0.0
 
 	player.stop()
+	player.stream_paused = false
 	player.stream = stream_res
 	player.pitch_scale = clampf(pitch, 0.5, 2.0)
 	player.volume_db = clampf(base_db + gain_db + duck_db, SILENT_DB, 4.0)
@@ -852,7 +2344,9 @@ func _linear_to_safe_db(linear_val: float) -> float:
 	return clampf(linear_to_db(linear_val), SILENT_DB, 6.0)
 
 
-# --- QA & Telemetry Helpers ---
+# ==============================================================================
+# QA & TELEMETRY HELPERS
+# ==============================================================================
 
 func get_loaded_stream_count() -> int:
 	return _streams.size()
@@ -876,3 +2370,59 @@ func get_pool_3d_size() -> int:
 
 func get_pool_2d_size() -> int:
 	return _pool_2d.size()
+
+
+func is_hq_audio_loaded() -> bool:
+	return _hq_audio_active and (_hq_stream_count > 0 or not _hq_manifest.is_empty())
+
+
+func get_hq_stream_count() -> int:
+	return _hq_stream_count
+
+
+func get_vo_manifest_counts() -> Dictionary:
+	var variants_d: Dictionary = _hq_manifest.get("variants", {}) as Dictionary if _hq_manifest.get("variants", {}) is Dictionary else {}
+	var radio_exact_d: Dictionary = _hq_manifest.get("radio_vo_exact", {}) as Dictionary if _hq_manifest.get("radio_vo_exact", {}) is Dictionary else {}
+	var radio_prefix_d: Dictionary = _hq_manifest.get("radio_vo", {}) as Dictionary if _hq_manifest.get("radio_vo", {}) is Dictionary else {}
+	var radio_id_d: Dictionary = _hq_manifest.get("radio_vo_by_id", {}) as Dictionary if _hq_manifest.get("radio_vo_by_id", {}) is Dictionary else {}
+	var chatter_d: Dictionary = _hq_manifest.get("battle_chatter", {}) as Dictionary if _hq_manifest.get("battle_chatter", {}) is Dictionary else {}
+	var chatter_clips: int = 0
+	for cat_v in chatter_d.values():
+		if cat_v is Dictionary:
+			var any_v: Variant = (cat_v as Dictionary).get("any", [])
+			if any_v is Array:
+				chatter_clips += (any_v as Array).size()
+	return {
+		"variant_keys": variants_d.size(),
+		"variant_streams_loaded": _hq_variant_streams_loaded,
+		"radio_vo_exact": radio_exact_d.size(),
+		"radio_vo_prefix": radio_prefix_d.size(),
+		"radio_vo_by_id": radio_id_d.size(),
+		"battle_chatter_categories": chatter_d.size(),
+		"battle_chatter_clips": chatter_clips,
+		"vo_cache_size": _vo_stream_cache.size(),
+	}
+
+
+func get_audio_feature_telemetry() -> Dictionary:
+	return {
+		"loaded_streams": _streams.size(),
+		"asset_map_size": AUDIO_ASSET_MAP.size(),
+		"hq_audio_loaded": is_hq_audio_loaded(),
+		"hq_stream_count": _hq_stream_count,
+		"variant_pools": _variant_streams.size(),
+		"pool_3d_size": _pool_3d.size(),
+		"pool_2d_size": _pool_2d.size(),
+		"current_chapter": _current_chapter_id,
+		"delayed_cues_pending": _delayed_cues.size(),
+		"weapon_shots_played": _weapon_shots_played,
+		"last_weapon_layers": _last_weapon_layers_fired.duplicate(true),
+		"tinnitus_level": _tinnitus_level,
+		"tinnitus_triggers": _tinnitus_triggers,
+		"heartbeat_level": _current_heartbeat_level,
+		"breath_level": _current_breath_level,
+		"wildlife_scared_timer": _wildlife_scared_timer,
+		"radio_vo_played": _radio_vo_played_count,
+		"battle_chatter_played": _battle_chatter_played_count,
+		"rain_track": _chapter_rain_key,
+	}

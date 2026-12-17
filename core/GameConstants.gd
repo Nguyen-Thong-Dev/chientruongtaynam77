@@ -157,6 +157,7 @@ const DLC_BASE_IPA_TARGET_MB: int = 150
 
 const DLC_PACK_HD_TEXTURES: String = "pack_hd_textures"
 const DLC_PACK_AUDIO_HQ: String = "pack_audio_hq"
+const DLC_AUDIO_HQ_MANIFEST_PATH: String = "res://assets/packs/pack_audio_hq/audio_hq_manifest.json"
 
 enum DLCPackStatus {
 	NOT_INSTALLED = 0,

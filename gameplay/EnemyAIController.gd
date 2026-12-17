@@ -1481,7 +1481,7 @@ func _try_fire_at_point(target_aim: Vector3, is_suppressed: bool, is_flanking: b
 
 	var au: Node = _audio()
 	if au != null and au.has_method("play_weapon_shot"):
-		au.call("play_weapon_shot", weapon_id, muzzle_pos, false)
+		au.call("play_weapon_shot", vfx_weapon_id, muzzle_pos, false)
 
 	if fires_rockets:
 		_fire_b40_rocket(muzzle_pos, shot_dir)

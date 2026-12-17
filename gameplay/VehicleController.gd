@@ -518,7 +518,7 @@ func _try_fire_m113_mg(target_aim: Vector3) -> void:
 
 	var au: Node = _audio()
 	if au != null and au.has_method("play_weapon_shot"):
-		au.call("play_weapon_shot", "rpd", muzzle_pos, false)
+		au.call("play_weapon_shot", "dshk", muzzle_pos, false)
 
 	# Ballistic raycast hit resolution
 	var world: World3D = get_world_3d()

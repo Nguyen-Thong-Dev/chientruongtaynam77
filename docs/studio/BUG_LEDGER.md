@@ -6,7 +6,7 @@
 ---
 
 ## Open Defects
-*(None — `0` open `P0`, `0` open `P1`, `0` open `P2` as of `v3.6.0` release `e26d1a4`.)*
+*(None — `0` open `P0`, `0` open `P1`, `0` open `P2` as of `v3.7.0` release gate.)*
 
 ---
 
@@ -30,3 +30,8 @@
 | `BUG-V36-07` | P2 | `v3.6.0` QA | `art-blender-lead` | 7 stale `invalid UID` warnings after replacing sidecar `.jpg` with `.png`. | Deleted `.godot/uid_cache.bin` and re-ran `--headless --import` -> `0` UID warnings. | CLOSED |
 | `BUG-V36-BIPOD` | P2 | `v3.6.0` QA | `art-blender-lead` | RPD `Bipod` floated below barrel (`(0,-0.022,-0.56)`). | Re-anchored pivot at `(0.0, -0.002, -0.495)` flush in gas-block collar; rotates `+90 deg` in-place (`< 0.05m`). Guard: `test_wave8_v36_fixes.gd`. | CLOSED |
 | `BUG-13` | P2 | `v3.5.0` | `eng-ux-av` | Pause controls hint still showed obsolete `"C Ngồi/Trượt"` after slide removal. | Updated label to `"C Ngồi"` in `PauseAndSettingsUI.gd`. | CLOSED |
+| `V37-P1-01` | P1 | `v3.7.0` QA | `eng-ux-av` | In-battle Pause `"TẢI GÓI HQ"` emitted `request_open_resource_manager`, which `Main.gd` dropped while `_active_battle` was valid (silent dead button). | Enabled `ResourceManagerUI` (`layer=55`, `PROCESS_MODE_ALWAYS`) above paused battle in `Main.gd` with `_restore_battle_pause_after_rm` hide/restore and zero ESC bleed; unpaused battle still ignores signal. Guard: `test_wave9_v37_hq_audio_dlc.gd`. | CLOSED |
+| `V37-P1-02` | P1 | `v3.7.0` QA | `eng-ai-world` / `eng-gameplay` | `EnemyAIController` passed `weapon_id` (`"rpd"`) instead of `vfx_weapon_id` (`"dshk"`) and `VehicleController` hardcoded `"rpd"` for M113 .50cal turret, leaving `sfx_dshk_shot`/`sfx_dshk_mech` dead in live combat. | Routed `vfx_weapon_id` in `EnemyAIController.gd` and `"dshk"` in `VehicleController.gd`. Guard: `test_wave9_v37_hq_audio_dlc.gd`. | CLOSED |
+| `V37-P1-03` | P1 | `v3.7.0` QA | `eng-ai-world` / `eng-ux-av` / `eng-gameplay` | `SquadAIController` fired `_emit_battle_chatter()` and `_send_radio_line()` simultaneously for the same soldier across 8 events (dual overlapping Vietnamese VO in HQ mode), plus stacked `play_radio_beep()` in `SquadAIController` and `MortarDesignator`. | Made `_send_radio_line()` return `bool` with chatter fallback only, added `_radio_vo_callsign`/`_chatter_3d_callsign` arbitration in `AudioManager.gd`, and removed redundant `play_radio_beep()`. Guard: `test_wave9_v37_hq_audio_dlc.gd`. | CLOSED |
+| `QA-V37-02` | P2 | `v3.7.0` QA | `eng-ux-av` | `ResourceManagerUI._get_category_icon("audio")` returned `"check"`, showing a misleading checkmark on uninstalled audio packs. | Switched audio category glyph to `"play"` in `ResourceManagerUI.gd`. | CLOSED |
+| `QA-V37-03` | P2 | `v3.7.0` QA | `eng-ux-av` | Vorbis MDCT transient overshoot caused 2 minor inter-sample peaks (`+0.29 dBFS`) on `amb_weather_rain_heavy.ogg`. | Calibrated pre-encode target peak to `0.64` (`quality=0.82`) and regenerated `amb_weather_rain_heavy.ogg` (decoded peak `-2.38 dBFS`, `0` clipped frames). | CLOSED |

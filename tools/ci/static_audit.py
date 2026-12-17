@@ -14,8 +14,10 @@ SCAN_DIRS = ("core", "gameplay", "world", "ui", "scenes", "data", "tests")
 EXTRA_DLC_AUDIT_FILES = (
     "tools/ci/build_dlc_packs.py",
     "tools/ci/update_dlc_manifest.py",
+    "tools/audio/generate_hq_audio_dlc.py",
     "dlc_manifest.json",
     "data/dlc_catalog_seed.json",
+    "assets/packs/pack_audio_hq/audio_hq_manifest.json",
 )
 FORBIDDEN_DLC_EXTS = (
     ".gd",
@@ -361,9 +363,142 @@ def check_audio(require_audio: bool) -> list[str]:
             hdr = f.read(4)
         if hdr != b"RIFF" or os.path.getsize(ap) < 128:
             errors.append(f"[AUDIO CORRUPT] assets/audio/{fn}")
-    if require_audio and len(wavs) < 35:
-        errors.append(f"[AUDIO INSUFFICIENT] Found {len(wavs)} WAVs, expected >= 35.")
+    if require_audio and len(wavs) < 101:
+        errors.append(f"[AUDIO INSUFFICIENT] Found {len(wavs)} WAVs, expected >= 101.")
     print(f"[AUDIT] WAV Studio DSP Audio files verified: {len(wavs)}.")
+    return errors
+
+
+def check_v37_hq_audio_pack(require_assets: bool) -> list[str]:
+    errors: list[str] = []
+    pack_dir = os.path.join(ROOT, "assets", "packs", "pack_audio_hq")
+    pack_dir_abs = os.path.abspath(pack_dir)
+    meta_path = os.path.join(pack_dir, "pack_meta.json")
+    manifest_path = os.path.join(pack_dir, "audio_hq_manifest.json")
+
+    if not os.path.isfile(meta_path):
+        errors.append("[HQ AUDIO PACK MISSING] assets/packs/pack_audio_hq/pack_meta.json")
+    else:
+        try:
+            with open(meta_path, "r", encoding="utf-8") as f:
+                meta = json.load(f)
+            if not isinstance(meta, dict) or meta.get("id") != "pack_audio_hq":
+                errors.append("[HQ AUDIO META INVALID] assets/packs/pack_audio_hq/pack_meta.json: id must be 'pack_audio_hq'")
+        except Exception as exc:
+            errors.append(f"[HQ AUDIO META JSON FAIL] assets/packs/pack_audio_hq/pack_meta.json: {exc}")
+
+    manifest_refs: list[tuple[str, str]] = []
+    if not os.path.isfile(manifest_path):
+        errors.append("[HQ AUDIO MANIFEST MISSING] assets/packs/pack_audio_hq/audio_hq_manifest.json")
+    else:
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as f:
+                manifest = json.load(f)
+        except Exception as exc:
+            errors.append(f"[HQ AUDIO MANIFEST JSON FAIL] assets/packs/pack_audio_hq/audio_hq_manifest.json: {exc}")
+            manifest = None
+
+        if isinstance(manifest, dict):
+            if manifest.get("pack_id") != "pack_audio_hq":
+                errors.append(
+                    f"[HQ AUDIO MANIFEST INVALID] pack_id={manifest.get('pack_id')!r}, expected 'pack_audio_hq'"
+                )
+            if manifest.get("sample_rate_hz") != 44100:
+                errors.append(
+                    f"[HQ AUDIO MANIFEST INVALID] sample_rate_hz={manifest.get('sample_rate_hz')!r}, expected 44100"
+                )
+
+            def _collect_str_list(section: str, raw_list: object) -> None:
+                if not isinstance(raw_list, list):
+                    errors.append(f"[HQ AUDIO MANIFEST INVALID] {section} must be a list of relative paths")
+                    return
+                for item in raw_list:
+                    if not isinstance(item, str) or not item.strip():
+                        errors.append(f"[HQ AUDIO MANIFEST INVALID] {section} contains empty/non-string path")
+                    else:
+                        manifest_refs.append((section, item.strip()))
+
+            for map_list_sec in ("variants", "radio_vo_by_callsign"):
+                sec_val = manifest.get(map_list_sec)
+                if not isinstance(sec_val, dict):
+                    errors.append(f"[HQ AUDIO MANIFEST INVALID] missing object '{map_list_sec}'")
+                else:
+                    for k, v in sec_val.items():
+                        _collect_str_list(f"{map_list_sec}.{k}", v)
+
+            for map_str_sec in ("radio_vo", "radio_vo_exact", "radio_vo_by_id"):
+                sec_val = manifest.get(map_str_sec)
+                if not isinstance(sec_val, dict):
+                    errors.append(f"[HQ AUDIO MANIFEST INVALID] missing object '{map_str_sec}'")
+                else:
+                    for k, v in sec_val.items():
+                        if not isinstance(v, str) or not v.strip():
+                            errors.append(f"[HQ AUDIO MANIFEST INVALID] {map_str_sec}[{k!r}] must be non-empty string")
+                        else:
+                            manifest_refs.append((f"{map_str_sec}.{k}", v.strip()))
+
+            chatter = manifest.get("battle_chatter")
+            if not isinstance(chatter, dict):
+                errors.append("[HQ AUDIO MANIFEST INVALID] missing object 'battle_chatter'")
+            else:
+                for cat, cat_map in chatter.items():
+                    if not isinstance(cat_map, dict):
+                        errors.append(f"[HQ AUDIO MANIFEST INVALID] battle_chatter.{cat} must be an object")
+                        continue
+                    for speaker_key, clips in cat_map.items():
+                        _collect_str_list(f"battle_chatter.{cat}.{speaker_key}", clips)
+        elif manifest is not None:
+            errors.append("[HQ AUDIO MANIFEST INVALID] audio_hq_manifest.json root must be a JSON object")
+
+    unique_refs: set[str] = set()
+    missing_reported: set[str] = set()
+    for sec_label, rel_p in manifest_refs:
+        norm_rel = rel_p.replace("\\", "/").lstrip("/")
+        unique_refs.add(norm_rel)
+        target_abs = os.path.abspath(os.path.join(pack_dir_abs, norm_rel))
+        try:
+            in_pack = os.path.commonpath([pack_dir_abs, target_abs]) == pack_dir_abs
+        except ValueError:
+            in_pack = False
+        if not in_pack or not os.path.isfile(target_abs):
+            if norm_rel not in missing_reported:
+                missing_reported.add(norm_rel)
+                errors.append(
+                    f"[HQ AUDIO REF MISSING] {sec_label} -> assets/packs/pack_audio_hq/{norm_rel}"
+                )
+
+    hq_wavs = 0
+    hq_oggs = 0
+    if os.path.isdir(pack_dir):
+        for dp, _, fnames in os.walk(pack_dir):
+            for fn in sorted(fnames):
+                ap = os.path.join(dp, fn)
+                rel = os.path.relpath(ap, ROOT).replace("\\", "/")
+                low = fn.lower()
+                if low.endswith(".wav"):
+                    with open(ap, "rb") as f:
+                        hdr = f.read(4)
+                    if hdr != b"RIFF" or os.path.getsize(ap) < 128:
+                        errors.append(f"[HQ AUDIO WAV CORRUPT] {rel}")
+                    else:
+                        hq_wavs += 1
+                elif low.endswith(".ogg"):
+                    with open(ap, "rb") as f:
+                        hdr = f.read(4)
+                    if hdr != b"OggS" or os.path.getsize(ap) < 128:
+                        errors.append(f"[HQ AUDIO OGG CORRUPT] {rel}")
+                    else:
+                        hq_oggs += 1
+
+    if require_assets and hq_wavs < 130:
+        errors.append(f"[HQ AUDIO WAV INSUFFICIENT] Found {hq_wavs} HQ WAVs in pack_audio_hq, expected >= 130.")
+    if require_assets and hq_oggs < 140:
+        errors.append(f"[HQ AUDIO OGG INSUFFICIENT] Found {hq_oggs} HQ OGGs in pack_audio_hq, expected >= 140.")
+
+    print(
+        f"[AUDIT] V3.7.0 HQ Audio DLC Pack (pack_audio_hq): HQ WAVs={hq_wavs}, "
+        f"HQ OGGs={hq_oggs}, manifest refs verified={len(unique_refs)}."
+    )
     return errors
 
 
@@ -398,6 +533,7 @@ def main() -> int:
     errors.extend(check_audio(require_assets))
     errors.extend(check_v2_hdris_and_pbr(require_assets))
     errors.extend(check_v35_dlc_structure())
+    errors.extend(check_v37_hq_audio_pack(require_assets))
     if errors:
         for e in errors:
             print(e, file=sys.stderr)

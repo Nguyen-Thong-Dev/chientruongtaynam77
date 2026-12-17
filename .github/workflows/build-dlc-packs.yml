@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       dlc_tag:
-        description: "DLC release tag (e.g. dlc-v3.5.0)"
+        description: "DLC release tag (e.g. dlc-v3.7.0)"
         required: false
-        default: "dlc-v3.5.0"
+        default: "dlc-v3.7.0"
         type: string
       pack_filter:
         description: "Comma-separated pack IDs or 'all'"
@@ -54,7 +54,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            RAW_TAG="${INPUT_DLC_TAG:-dlc-v3.5.0}"
+            RAW_TAG="${INPUT_DLC_TAG:-dlc-v3.7.0}"
             PACK_FILTER="${INPUT_PACK_FILTER:-all}"
           else
             RAW_TAG="${GITHUB_REF_NAME}"

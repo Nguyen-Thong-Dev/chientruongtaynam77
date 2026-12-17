@@ -60,6 +60,7 @@ class BulletSlot extends RefCounted:
 	var is_tracer: bool = false
 	var is_player: bool = false
 	var last_foliage_id: int = 0
+	var whizzed: bool = false
 	var tracer_color: Color = Color(1.0, 0.72, 0.26, 1.0)
 
 
@@ -90,6 +91,7 @@ var _blast_query: PhysicsShapeQueryParameters3D = null
 
 var _cached_eb: Node = null
 var _cached_audio: Node = null
+var _audio_argc_cache: Dictionary = {}
 
 
 func _eb() -> Node:
@@ -142,6 +144,7 @@ func _exit_tree() -> void:
 	_tracer_mat = null
 	_cached_eb = null
 	_cached_audio = null
+	_audio_argc_cache.clear()
 
 
 func _init_shared_resources() -> void:
@@ -345,6 +348,7 @@ func spawn_bullet(
 	slot.is_tracer = is_tracer
 	slot.is_player = is_player
 	slot.last_foliage_id = 0
+	slot.whizzed = false
 
 	var is_vn: bool = is_player or shooter_faction == GameConstants.FACTION_VN
 	slot.tracer_color = Color(1.0, 0.66, 0.22, 1.0) if is_vn else Color(0.24, 1.0, 0.34, 1.0)
@@ -655,6 +659,7 @@ func clear_all_projectiles() -> void:
 
 	for idx in range(_bullet_pool.size()):
 		_bullet_pool[idx].active = false
+		_bullet_pool[idx].whizzed = false
 		if _bullet_tracer_mm != null:
 			_bullet_tracer_mm.set_instance_transform(idx, HIDDEN_XFORM)
 	if is_instance_valid(_bullet_tracer_mmi):
@@ -718,6 +723,18 @@ func _step_bullets(delta: float, space_state: PhysicsDirectSpaceState3D) -> void
 	var sub_steps: int = 2 if delta > 0.03 else 1
 	var sub_dt: float = delta / float(sub_steps)
 
+	var has_player_head: bool = false
+	var player_head_pos: Vector3 = Vector3.ZERO
+	if is_inside_tree():
+		var tree: SceneTree = get_tree()
+		if tree != null:
+			var players: Array[Node] = tree.get_nodes_in_group("player")
+			for p_node in players:
+				if p_node is Node3D and is_instance_valid(p_node):
+					player_head_pos = (p_node as Node3D).global_position + Vector3(0.0, 1.45, 0.0)
+					has_player_head = true
+					break
+
 	for idx in range(_bullet_pool.size()):
 		var slot: BulletSlot = _bullet_pool[idx]
 		if not slot.active:
@@ -725,7 +742,7 @@ func _step_bullets(delta: float, space_state: PhysicsDirectSpaceState3D) -> void
 
 		var finished: bool = false
 		for _s in range(sub_steps):
-			if _step_single_bullet_substep(slot, sub_dt, space_state):
+			if _step_single_bullet_substep(slot, sub_dt, space_state, player_head_pos, has_player_head):
 				finished = true
 				break
 
@@ -746,7 +763,13 @@ func _step_bullets(delta: float, space_state: PhysicsDirectSpaceState3D) -> void
 		_bullet_tracer_mmi.visible = any_tracer_visible
 
 
-func _step_single_bullet_substep(slot: BulletSlot, dt: float, space_state: PhysicsDirectSpaceState3D) -> bool:
+func _step_single_bullet_substep(
+	slot: BulletSlot,
+	dt: float,
+	space_state: PhysicsDirectSpaceState3D,
+	player_head_pos: Vector3,
+	has_player_head: bool
+) -> bool:
 	slot.age += dt
 	slot.vel.y -= GRAVITY_BULLET * dt
 	var prev_pos: Vector3 = slot.pos
@@ -767,6 +790,18 @@ func _step_single_bullet_substep(slot: BulletSlot, dt: float, space_state: Physi
 
 		var foliage_end: Vector3 = solid_hit.get("position", next_pos) as Vector3 if not solid_hit.is_empty() else next_pos
 		slot.last_foliage_id = _check_foliage_pass_through(space_state, prev_pos, foliage_end, slot.last_foliage_id)
+
+	var hit_player_directly: bool = false
+	if not solid_hit.is_empty():
+		var hit_col_obj: Object = solid_hit.get("collider", null)
+		if hit_col_obj is Node:
+			var hit_root: Node = _resolve_target_node(hit_col_obj as Node)
+			if hit_root != null and hit_root.is_in_group("player"):
+				hit_player_directly = true
+
+	if has_player_head and not slot.whizzed and not hit_player_directly and slot.shooter_faction != GameConstants.FACTION_VN and not slot.is_player:
+		var whiz_end: Vector3 = solid_hit.get("position", next_pos) as Vector3 if not solid_hit.is_empty() else next_pos
+		_check_bullet_whiz_near_player(slot, prev_pos, whiz_end, not solid_hit.is_empty(), player_head_pos)
 
 	if not solid_hit.is_empty():
 		var hit_pos: Vector3 = solid_hit.get("position", next_pos) as Vector3
@@ -792,6 +827,38 @@ func _step_single_bullet_substep(slot: BulletSlot, dt: float, space_state: Physi
 	if slot.distance_traveled >= slot.max_range or slot.age >= MAX_BULLET_LIFETIME or next_pos.y < -60.0:
 		return true
 	return false
+
+
+func _check_bullet_whiz_near_player(
+	slot: BulletSlot,
+	prev_pos: Vector3,
+	next_pos: Vector3,
+	is_terminal: bool,
+	head_pos: Vector3
+) -> void:
+	if slot.whizzed:
+		return
+	var ab: Vector3 = next_pos - prev_pos
+	var ab_len_sq: float = ab.length_squared()
+	if ab_len_sq < 0.000001:
+		return
+	var t_raw: float = (head_pos - prev_pos).dot(ab) / ab_len_sq
+	if t_raw < 0.0 and (slot.distance_traveled <= 0.01 or t_raw < -0.05):
+		return
+	if not is_terminal and t_raw > 1.0:
+		return
+	var t: float = clampf(t_raw, 0.0, 1.0)
+	var closest_pt: Vector3 = prev_pos + ab * t
+	var dist: float = closest_pt.distance_to(head_pos)
+	if dist < 6.5 and dist > 0.35:
+		slot.whizzed = true
+		var au: Node = _audio()
+		if au != null and au.has_method("play_bullet_whiz"):
+			var is_close_snap: bool = dist < 3.4
+			if _get_audio_method_argc(au, "play_bullet_whiz") >= 2:
+				au.call("play_bullet_whiz", closest_pt, is_close_snap)
+			else:
+				au.call("play_bullet_whiz", closest_pt)
 
 
 func _check_foliage_pass_through(
@@ -890,8 +957,11 @@ func _resolve_bullet_solid_impact(
 		if is_player and (applied > 0.0 or armor_hit):
 			if eb != null:
 				eb.emit_signal("hit_confirmed", killed, is_hs, armor_hit, applied, hit_pos)
-			if au != null:
-				au.call("play_hitmarker", killed, is_hs)
+			if au != null and au.has_method("play_hitmarker"):
+				if _get_audio_method_argc(au, "play_hitmarker") >= 3:
+					au.call("play_hitmarker", killed, is_hs, armor_hit)
+				else:
+					au.call("play_hitmarker", killed, is_hs)
 		res["surface_material"] = surf_mat
 		return res
 
@@ -1146,8 +1216,11 @@ func _detonate(
 	if eb_det != null:
 		eb_det.emit_signal("explosion_occurred", pos, safe_radius, intensity, damage_type)
 	var au_det: Node = _audio()
-	if au_det != null:
-		au_det.call("play_explosion", pos, intensity)
+	if au_det != null and au_det.has_method("play_explosion"):
+		if _get_audio_method_argc(au_det, "play_explosion") >= 3:
+			au_det.call("play_explosion", pos, intensity, damage_type)
+		else:
+			au_det.call("play_explosion", pos, intensity)
 
 	var candidates: Array[Node] = []
 	var seen_nodes: Dictionary = {}
@@ -1242,17 +1315,22 @@ func _detonate(
 			)
 			var applied: float = float(res.get("applied", 0.0))
 			if owner_faction == GameConstants.FACTION_VN and comp.faction != GameConstants.FACTION_VN and applied > 0.0:
+				var blast_killed: bool = bool(res.get("killed", false))
+				var blast_armor: bool = bool(res.get("armor_hit", false))
 				if eb_det != null:
 					eb_det.emit_signal(
 						"hit_confirmed",
-						bool(res.get("killed", false)),
+						blast_killed,
 						false,
-						bool(res.get("armor_hit", false)),
+						blast_armor,
 						applied,
 						target_pos + Vector3(0.0, 0.9, 0.0)
 					)
-				if au_det != null:
-					au_det.call("play_hitmarker", bool(res.get("killed", false)), false)
+				if au_det != null and au_det.has_method("play_hitmarker"):
+					if _get_audio_method_argc(au_det, "play_hitmarker") >= 3:
+						au_det.call("play_hitmarker", blast_killed, false, blast_armor)
+					else:
+						au_det.call("play_hitmarker", blast_killed, false)
 		elif cand.is_in_group("destructible") or cand.has_method("apply_damage"):
 			var cand_id: int = cand.get_instance_id()
 			if damaged_ids.has(cand_id):
@@ -1478,3 +1556,23 @@ func _invoke_destructible_damage(
 			target.call("apply_damage", amount, damage_type, GameConstants.HitZone.TORSO, world_pos, attacker_pos, attacker_name)
 		_:
 			target.call("apply_damage", amount, damage_type, GameConstants.HitZone.TORSO, world_pos, attacker_pos, attacker_name, weapon_name)
+
+
+func _get_audio_method_argc(au: Node, method_name: String) -> int:
+	if au == null or not is_instance_valid(au):
+		return -1
+	var key: String = "%d:%s" % [au.get_instance_id(), method_name]
+	if _audio_argc_cache.has(key):
+		return int(_audio_argc_cache[key])
+	if not au.has_method(method_name):
+		_audio_argc_cache[key] = -1
+		return -1
+	var argc: int = 0
+	for m in au.get_method_list():
+		if str(m.get("name", "")) == method_name:
+			var args_v: Variant = m.get("args", [])
+			if args_v is Array:
+				argc = (args_v as Array).size()
+			break
+	_audio_argc_cache[key] = argc
+	return argc

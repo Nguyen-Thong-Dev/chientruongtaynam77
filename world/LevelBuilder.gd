@@ -357,6 +357,34 @@ func is_point_in_foliage_cover(world_pos: Vector3) -> bool:
 	return false
 
 
+func get_surface_material_at(world_pos: Vector3) -> int:
+	# 1. River & wooden pontoon bridge (deck + approach ramps)
+	if _has_river and _river_width > 0.5:
+		var dz_river: float = absf(world_pos.z - _river_z)
+		var bridge_total_half_z: float = _river_width * 0.5 + BRIDGE_OVERLAP + BRIDGE_RAMP_LEN
+		if absf(world_pos.x) <= BRIDGE_HALF_WIDTH and dz_river <= bridge_total_half_z and world_pos.y >= RIVER_WATER_Y + 0.15:
+			return GameConstants.SurfaceMaterial.WOOD
+		if dz_river <= _river_width * 0.52:
+			return GameConstants.SurfaceMaterial.WATER
+
+	# 2. Dense tropical undergrowth / foliage stealth clusters
+	if is_point_in_foliage_cover(world_pos):
+		return GameConstants.SurfaceMaterial.FOLIAGE
+
+	# 3. Road corridor & chapter biome surface rules
+	if absf(world_pos.x) <= _road_width * 0.5:
+		if _biome == "urban_boulevard" or _biome == "town_pagoda":
+			return GameConstants.SurfaceMaterial.BRICK
+		if _biome == "monsoon_outpost":
+			var puddle_cell: int = int(floorf(world_pos.x * 0.3) + floorf(world_pos.z * 0.3))
+			if puddle_cell % 3 == 0:
+				return GameConstants.SurfaceMaterial.WATER
+		return GameConstants.SurfaceMaterial.DIRT
+
+	# 4. Default Tay Ninh laterite / battlefield dirt
+	return GameConstants.SurfaceMaterial.DIRT
+
+
 func get_cover_nodes() -> Array[Dictionary]:
 	return _cover_nodes
 

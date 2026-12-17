@@ -33,6 +33,7 @@ const BLEED_EMIT_INTERVAL: float = 0.35
 const SPOT_RADIO_COOLDOWN: float = 12.0
 const KILL_RADIO_COOLDOWN: float = 9.0
 const PING_RADIO_COOLDOWN: float = 4.5
+const BATTLE_CHATTER_COOLDOWN: float = 5.5
 const PING_ACTIVE_DURATION: float = 12.0
 const RELOAD_DURATION: float = 1.65
 const COVER_ARRIVE_DIST: float = 1.35
@@ -154,6 +155,7 @@ var _b41_cooldown: float = 0.0
 var _resupply_cooldown: float = 0.0
 var _spot_radio_cooldown: float = 0.0
 var _kill_radio_cooldown: float = 0.0
+var _chatter_cooldown_timer: float = 0.0
 var _status_emit_timer: float = 0.0
 var _bleed_emit_timer: float = 0.0
 
@@ -274,6 +276,7 @@ func configure_member(profile: Dictionary, player_ref: Node3D, ballistics_ref: P
 
 	_mag_ammo = mag_size
 	_b41_visual_timer = 0.0
+	_chatter_cooldown_timer = 0.0
 	_bound_cooldown = randf_range(3.5, 6.0)
 	_peek_timer = randf_range(0.5, 1.2)
 	_spawn_clearance_checked = false
@@ -355,6 +358,7 @@ func _exit_tree() -> void:
 	_target_enemy = null
 	_order_target_node = null
 	_ping_target_node = null
+	_chatter_cooldown_timer = 0.0
 
 
 func _ensure_rig() -> void:
@@ -467,6 +471,7 @@ func _connect_signals() -> void:
 		["player_downed", _on_player_downed],
 		["player_revived", _on_player_revived],
 		["drag_revive_prompt_changed", _on_drag_revive_prompt_changed],
+		["kill_feed_entry", _on_kill_feed_entry],
 	]
 	for pair_item in pairs:
 		var pair: Array = pair_item as Array
@@ -488,6 +493,7 @@ func _disconnect_signals() -> void:
 		["player_downed", _on_player_downed],
 		["player_revived", _on_player_revived],
 		["drag_revive_prompt_changed", _on_drag_revive_prompt_changed],
+		["kill_feed_entry", _on_kill_feed_entry],
 	]
 	for pair_item in pairs:
 		var pair: Array = pair_item as Array
@@ -593,7 +599,8 @@ func force_downed() -> void:
 	if eb != null:
 		eb.emit_signal("squad_member_downed", member_id, callsign, global_position, 1.0)
 	_emit_status_now()
-	_send_radio_line("squad_downed", "Trúng đạn rồi! QUAN-31 kéo tôi khỏi làn đạn với!", 4.8, 3)
+	if not _send_radio_line("squad_downed", "Trúng đạn rồi! QUAN-31 kéo tôi khỏi làn đạn với!", 4.8, 3):
+		_emit_battle_chatter("downed")
 
 	if was_rescuing:
 		_handoff_player_rescue()
@@ -765,6 +772,8 @@ func _tick_cooldowns(delta: float) -> void:
 		_kill_radio_cooldown = maxf(_kill_radio_cooldown - delta, 0.0)
 	if _ping_radio_cooldown > 0.0:
 		_ping_radio_cooldown = maxf(_ping_radio_cooldown - delta, 0.0)
+	if _chatter_cooldown_timer > 0.0:
+		_chatter_cooldown_timer = maxf(_chatter_cooldown_timer - delta, 0.0)
 	if _suppress_timer > 0.0:
 		_suppress_timer = maxf(_suppress_timer - delta, 0.0)
 	if _hit_flinch_timer > 0.0:
@@ -889,7 +898,8 @@ func _check_autonomous_player_rescue() -> void:
 		_is_reviving_player = true
 		_player_revive_timer = 0.0
 		_rescue_smoke_thrown = false
-		_send_radio_line("reviving_player", "Cố lên QUAN-31! Tung khói che rồi, tôi chạy tới kéo anh ngay!", 4.4, 3)
+		if not _send_radio_line("reviving_player", "Cố lên QUAN-31! Tung khói che rồi, tôi chạy tới kéo anh ngay!", 4.4, 3):
+			_emit_battle_chatter("reviving")
 
 
 func _process_player_rescue(delta: float) -> void:
@@ -1172,6 +1182,15 @@ func _compute_autonomous_movement(delta: float, player: Node3D) -> Dictionary:
 									if lb_hop != null and lb_hop.has_method("claim_cover_id"):
 										hop_claimed = bool(lb_hop.call("claim_cover_id", hop_id, _get_cover_claimer_id()))
 								if hop_claimed:
+									var hop_delta: Vector3 = Vector3(hop_pos.x - global_position.x, 0.0, hop_pos.z - global_position.z)
+									var hop_fwd_n: Vector3 = hop_dir.normalized()
+									var hop_right_n: Vector3 = Vector3(-hop_fwd_n.z, 0.0, hop_fwd_n.x)
+									var lat_comp: float = absf(hop_delta.dot(hop_right_n))
+									var fwd_comp: float = hop_delta.dot(hop_fwd_n)
+									if lat_comp > maxf(absf(fwd_comp) * 0.75, 2.5):
+										_emit_battle_chatter("flanking")
+									else:
+										_emit_battle_chatter("advancing")
 									_apply_claimed_cover(hop_cover)
 									_is_bounding_active = true
 									_bound_travel_timer = 6.5
@@ -1372,7 +1391,17 @@ func _maybe_refresh_cover(delta: float, anchor: Vector3, threat_pos: Vector3, ch
 	_blocked_cover_ignore_id = -1
 	var res: Dictionary = _query_tactical_cover(anchor, threat_pos, 24.0, true, excl_id, true)
 	if bool(res.get("found", false)):
+		var new_cov_pos: Vector3 = res["pos"] as Vector3
+		var moved_new_slot: bool = (not _has_claimed_cover) or (_flat_distance(_claimed_cover_pos, new_cov_pos) > 1.0)
 		_apply_claimed_cover(res)
+		if moved_new_slot and _has_active_firefight() and _flat_distance(global_position, new_cov_pos) >= 4.5:
+			var to_threat_v: Vector3 = Vector3(threat_pos.x - global_position.x, 0.0, threat_pos.z - global_position.z)
+			if to_threat_v.length_squared() > 16.0:
+				var fwd_t: Vector3 = to_threat_v.normalized()
+				var right_t: Vector3 = Vector3(-fwd_t.z, 0.0, fwd_t.x)
+				var move_v: Vector3 = Vector3(new_cov_pos.x - global_position.x, 0.0, new_cov_pos.z - global_position.z)
+				if absf(move_v.dot(right_t)) > maxf(absf(move_v.dot(fwd_t)) * 0.85, 3.2):
+					_emit_battle_chatter("flanking")
 	else:
 		_release_claimed_cover()
 		_claimed_cover_pos = anchor
@@ -1736,9 +1765,14 @@ func _update_enemy_scan(delta: float) -> void:
 		_last_threat_pos = best_enemy.global_position
 		_has_last_threat_pos = true
 
-	if _target_enemy_visible and prev_target == null and _spot_radio_cooldown <= 0.0:
-		_spot_radio_cooldown = SPOT_RADIO_COOLDOWN
-		_send_radio_line("enemy_spotted", "Phát hiện địch phía trước! Chuẩn bị nổ súng!", 3.6, 1)
+	if _target_enemy_visible and prev_target == null:
+		var spot_radio_sent: bool = false
+		if _spot_radio_cooldown <= 0.0:
+			spot_radio_sent = _send_radio_line("enemy_spotted", "Phát hiện địch phía trước! Chuẩn bị nổ súng!", 3.6, 1)
+			if spot_radio_sent:
+				_spot_radio_cooldown = SPOT_RADIO_COOLDOWN
+		if not spot_radio_sent:
+			_emit_battle_chatter("enemy_spotted")
 
 
 func _process_autonomous_combat(delta: float) -> void:
@@ -1808,6 +1842,8 @@ func _process_autonomous_combat(delta: float) -> void:
 				_burst_shots_left = randi_range(4, 6) if weapon_id == GameConstants.WEAPON_RPD else randi_range(2, 4)
 				_shot_timer = 0.14
 				_is_crouching = false
+				if (role == GameConstants.ROLE_SUPPORT or weapon_id == GameConstants.WEAPON_RPD) and (doing_suppress_fire or _is_overwatch_firing):
+					_emit_battle_chatter("suppressing")
 			return
 		else:
 			_is_crouching = false
@@ -1835,6 +1871,8 @@ func _process_autonomous_combat(delta: float) -> void:
 		else:
 			_burst_shots_left = randi_range(2, 4)
 		_shot_timer = 0.0
+		if (role == GameConstants.ROLE_SUPPORT or weapon_id == GameConstants.WEAPON_RPD) and (doing_suppress_fire or _is_overwatch_firing):
+			_emit_battle_chatter("suppressing")
 
 	_shot_timer -= delta
 	if _shot_timer <= 0.0:
@@ -1942,6 +1980,7 @@ func _fire_support_round(aim_pos: Vector3, target_node: Node3D, is_suppressing: 
 	if _mag_ammo <= 0:
 		_reload_timer = RELOAD_DURATION
 		_burst_shots_left = 0
+		_emit_battle_chatter("reloading")
 
 	var eb: Node = _eb()
 	if eb != null:
@@ -2003,11 +2042,11 @@ func _fire_support_round(aim_pos: Vector3, target_node: Node3D, is_suppressing: 
 				if eb != null:
 					eb.emit_signal("bullet_impact", hit_pos, -shot_dir, GameConstants.SurfaceMaterial.FLESH, false)
 				if bool(res.get("killed", false)):
+					if _kill_radio_cooldown <= 0.0:
+						if _send_radio_line("enemy_killed", "Hạ gọn một mục tiêu! Tiếp tục tiến công!", 3.2, 1):
+							_kill_radio_cooldown = KILL_RADIO_COOLDOWN
 					if eb != null:
 						eb.emit_signal("kill_feed_entry", callsign, comp.display_name, weapon_disp, false)
-					if _kill_radio_cooldown <= 0.0:
-						_kill_radio_cooldown = KILL_RADIO_COOLDOWN
-						_send_radio_line("enemy_killed", "Hạ gọn một mục tiêu! Tiếp tục tiến công!", 3.2, 1)
 	return true
 
 
@@ -2066,10 +2105,8 @@ func _process_support_resupply() -> void:
 	if reserve_max > 0 and float(reserve) < float(reserve_max) * 0.40:
 		ws.call("resupply_ammo", 0.6)
 		_resupply_cooldown = RESUPPLY_COOLDOWN
-		_send_radio_line("resupply_ammo", "Bắt lấy băng đạn này QUAN-31! NAM-32 tiếp đạn đây!", 4.0, 2)
-		var au: Node = _audio()
-		if au != null and au.has_method("play_radio_beep"):
-			au.call("play_radio_beep")
+		if not _send_radio_line("resupply_ammo", "Bắt lấy băng đạn này QUAN-31! NAM-32 tiếp đạn đây!", 4.0, 2):
+			_emit_battle_chatter("resupply")
 
 
 func _get_weapon_reserve_max(w_id: String) -> int:
@@ -2095,7 +2132,7 @@ func _get_weapon_reserve_max(w_id: String) -> int:
 
 # --- Specialist Orders: Smoke & B41 Breach ---
 
-func _launch_smoke_at(target_pos: Vector3) -> void:
+func _launch_smoke_at(target_pos: Vector3, emit_chatter: bool = true) -> void:
 	var ballistics: ProjectileBallistics = _resolve_ballistics()
 	if ballistics == null:
 		return
@@ -2118,9 +2155,11 @@ func _launch_smoke_at(target_pos: Vector3) -> void:
 
 	ballistics.spawn_smoke_grenade(origin, throw_vel, fuse, 6.8, 16.0)
 	_fire_anim_timer = 0.25
+	if emit_chatter:
+		_emit_battle_chatter("grenade_out")
 
 
-func _launch_b41_at(aim_pos: Vector3, _target_node: Node) -> void:
+func _launch_b41_at(aim_pos: Vector3, _target_node: Node, emit_chatter: bool = true) -> void:
 	var ballistics: ProjectileBallistics = _resolve_ballistics()
 	if ballistics == null:
 		return
@@ -2169,6 +2208,8 @@ func _launch_b41_at(aim_pos: Vector3, _target_node: Node) -> void:
 	var au: Node = _audio()
 	if au != null and au.has_method("play_weapon_shot"):
 		au.call("play_weapon_shot", GameConstants.WEAPON_B41, launch_origin, false)
+	if emit_chatter:
+		_emit_battle_chatter("b41_fire")
 
 
 # --- Skeletal Animation Driver ---
@@ -2542,7 +2583,28 @@ func _emit_status_now() -> void:
 	)
 
 
-func _send_radio_line(category: String, fallback_text: String, duration: float = 3.8, priority: int = 1) -> void:
+func _emit_battle_chatter(category: String) -> void:
+	if category == "" or is_dead:
+		return
+	var high_priority: bool = (
+		category == "downed"
+		or category == "b41_fire"
+		or category == "reviving"
+	)
+	if not high_priority and _chatter_cooldown_timer > 0.0:
+		return
+	var eb: Node = _eb()
+	if eb == null or not eb.has_signal("squad_battle_chatter"):
+		return
+	_chatter_cooldown_timer = BATTLE_CHATTER_COOLDOWN
+	var emit_pos: Vector3 = global_position if is_inside_tree() else position
+	eb.emit_signal("squad_battle_chatter", category, callsign, emit_pos)
+
+
+func _send_radio_line(category: String, fallback_text: String, duration: float = 3.8, priority: int = 1) -> bool:
+	var eb: Node = _eb()
+	if eb == null or not eb.has_signal("radio_message"):
+		return false
 	var text: String = fallback_text
 	var cat: Node = _catalog()
 	if cat != null and cat.has_method("get_radio_line"):
@@ -2550,9 +2612,9 @@ func _send_radio_line(category: String, fallback_text: String, duration: float =
 		var line_str: String = str(line_var)
 		if line_str != "":
 			text = line_str
-	var eb: Node = _eb()
-	if eb != null:
-		eb.emit_signal("radio_message", full_name, callsign, text, duration, priority)
+	eb.emit_signal("radio_message", full_name, callsign, text, duration, priority)
+	_chatter_cooldown_timer = maxf(_chatter_cooldown_timer, maxf(duration, 2.5))
+	return true
 
 
 # --- Signal Handlers ---
@@ -2571,7 +2633,16 @@ func _on_damageable_damaged(
 		_last_hit_origin = attacker_pos
 		_has_hit_origin = true
 		add_suppression(clampf(amount * 0.012, 0.14, 0.35))
+		if amount >= 12.0 and is_instance_valid(damageable) and not damageable.is_dead and damageable.current_hp > 0.0:
+			_emit_battle_chatter("taking_fire")
 	_emit_status_now()
+
+
+func _on_kill_feed_entry(killer_name: String, _victim_name: String, _weapon_name: String, _is_headshot: bool) -> void:
+	if not is_alive():
+		return
+	if killer_name == callsign:
+		_emit_battle_chatter("enemy_killed")
 
 
 func _on_damageable_died(
@@ -2618,13 +2689,17 @@ func _on_tactical_ping_issued(world_pos: Vector3, target_node: Node, ping_kind: 
 	if _ping_kind == "enemy":
 		_last_threat_pos = world_pos
 		_has_last_threat_pos = true
+		var ping_enemy_radio_sent: bool = false
+		if _ping_radio_cooldown <= 0.0 and _should_handle_specialist_order("nam_32", world_pos):
+			ping_enemy_radio_sent = _send_radio_line("ping_enemy", "Nhận điểm chỉ thị địch! RPD chuyển hướng chế áp mục tiêu ngay!", 3.2, 2)
+			if ping_enemy_radio_sent:
+				_ping_radio_cooldown = PING_RADIO_COOLDOWN
 		if role == GameConstants.ROLE_SUPPORT or weapon_id == GameConstants.WEAPON_RPD:
 			_suppress_timer = 7.5
 			_suppress_pulse_timer = 0.0
 			_burst_pause_timer = 0.0
-		if _ping_radio_cooldown <= 0.0 and _should_handle_specialist_order("nam_32", world_pos):
-			_ping_radio_cooldown = PING_RADIO_COOLDOWN
-			_send_radio_line("ping_enemy", "Nhận điểm chỉ thị địch! RPD chuyển hướng chế áp mục tiêu ngay!", 3.2, 2)
+			if not ping_enemy_radio_sent:
+				_emit_battle_chatter("suppressing")
 
 		# Anti-Armor B41 fires rocket immediately on pinged enemy vehicle or bunker/destructible
 		var is_hard_target: bool = (kind_l == "armor" or kind_l == "vehicle" or kind_l == "bunker")
@@ -2639,9 +2714,14 @@ func _on_tactical_ping_issued(world_pos: Vector3, target_node: Node, ping_kind: 
 			_b41_cooldown = B41_ORDER_COOLDOWN
 	else:
 		_suppress_timer = 0.0
-		if _ping_radio_cooldown <= 0.0 and _should_handle_specialist_order("hung_30", world_pos):
-			_ping_radio_cooldown = PING_RADIO_COOLDOWN
-			_send_radio_line("ping_move", "Rõ tọa độ cơ động! Tiểu đội bật lên chiếm vật che ngay!", 3.0, 2)
+		if _should_handle_specialist_order("hung_30", world_pos):
+			var ping_move_radio_sent: bool = false
+			if _ping_radio_cooldown <= 0.0:
+				ping_move_radio_sent = _send_radio_line("ping_move", "Rõ tọa độ cơ động! Tiểu đội bật lên chiếm vật che ngay!", 3.0, 2)
+				if ping_move_radio_sent:
+					_ping_radio_cooldown = PING_RADIO_COOLDOWN
+			if not ping_move_radio_sent:
+				_emit_battle_chatter("advancing")
 
 	_emit_status_now()
 
@@ -2671,28 +2751,32 @@ func _on_squad_order_issued(order: int, target_pos: Vector3, target_node: Node) 
 	match order:
 		GameConstants.SquadOrder.SMOKE:
 			if _should_handle_specialist_order("hung_30", target_pos) and _smoke_cooldown <= 0.0:
-				_launch_smoke_at(target_pos)
+				var smoke_radio_sent: bool = _send_radio_line("order_smoke", "Ném khói ngay! Che kín tầm nhìn ổ súng địch!", 3.6, 2)
+				_launch_smoke_at(target_pos, not smoke_radio_sent)
 				_smoke_cooldown = SMOKE_ORDER_COOLDOWN
-				_send_radio_line("order_smoke", "Ném khói ngay! Che kín tầm nhìn ổ súng địch!", 3.6, 2)
 		GameConstants.SquadOrder.BREACH_B41:
 			var aim_pt: Vector3 = target_pos + Vector3(0.0, 0.9, 0.0)
 			if is_instance_valid(_order_target_node) and _order_target_node is Node3D:
 				aim_pt = (_order_target_node as Node3D).global_position + Vector3(0.0, 1.1, 0.0)
 			if _should_handle_specialist_order("dung_33", aim_pt) and _b41_cooldown <= 0.0:
-				_launch_b41_at(aim_pt, _order_target_node)
+				var breach_radio_sent: bool = _send_radio_line("order_breach", "Tránh luồng phụt phía sau! B41 khai hỏa phá công sự địch!", 4.0, 2)
+				_launch_b41_at(aim_pt, _order_target_node, not breach_radio_sent)
 				_b41_cooldown = B41_ORDER_COOLDOWN
-				_send_radio_line("order_breach", "Tránh luồng phụt phía sau! B41 khai hỏa phá công sự địch!", 4.0, 2)
 		GameConstants.SquadOrder.SUPPRESS:
 			_suppress_timer = 7.5
 			_suppress_pulse_timer = 0.0
 			_burst_pause_timer = 0.0
 			_shot_timer = 0.0
+			var order_sup_radio_sent: bool = false
 			if _should_handle_specialist_order("nam_32", target_pos):
-				_send_radio_line("order_suppress", "Để RPD lo! Đang trải hỏa lực chế áp ghìm đầu địch xuống!", 3.8, 2)
+				order_sup_radio_sent = _send_radio_line("order_suppress", "Để RPD lo! Đang trải hỏa lực chế áp ghìm đầu địch xuống!", 3.8, 2)
+			if not order_sup_radio_sent and (role == GameConstants.ROLE_SUPPORT or weapon_id == GameConstants.WEAPON_RPD or _should_handle_specialist_order("nam_32", target_pos)):
+				_emit_battle_chatter("suppressing")
 		GameConstants.SquadOrder.ADVANCE:
 			_suppress_timer = 0.0
 			if _should_handle_specialist_order("hung_30", target_pos):
-				_send_radio_line("order_advance", "Rõ! Tiểu đội 3 xung phong tiến lên!", 3.5, 2)
+				if not _send_radio_line("order_advance", "Rõ! Tiểu đội 3 xung phong tiến lên!", 3.5, 2):
+					_emit_battle_chatter("advancing")
 		GameConstants.SquadOrder.HOLD:
 			_suppress_timer = 0.0
 			if _should_handle_specialist_order("hung_30", target_pos):
@@ -2716,10 +2800,13 @@ func _on_player_downed(_can_be_revived: bool) -> void:
 	if not _is_highest_priority_rescuer(player.global_position):
 		return
 
+	var was_reviving: bool = _is_reviving_player
 	_is_reviving_player = true
 	_player_revive_timer = 0.0
 	_rescue_smoke_thrown = false
-	_send_radio_line("reviving_player", "Cố lên QUAN-31! Tung khói che rồi, tôi chạy tới kéo anh ngay!", 4.4, 3)
+	var rev_radio_sent: bool = _send_radio_line("reviving_player", "Cố lên QUAN-31! Tung khói che rồi, tôi chạy tới kéo anh ngay!", 4.4, 3)
+	if not was_reviving and not rev_radio_sent:
+		_emit_battle_chatter("reviving")
 	_emit_status_now()
 
 

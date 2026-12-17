@@ -31,6 +31,7 @@ var _hud_editor_open: bool = false
 var _settings_was_open_before_hud_editor: bool = false
 var _resource_manager_open: bool = false
 var _settings_was_open_before_resource_manager: bool = false
+var _restore_battle_pause_after_rm: bool = false
 var _warm_resource_cache: Array[Resource] = []
 
 const WARM_CACHE_PATHS: Array[String] = [
@@ -393,10 +394,27 @@ func _close_menu_hud_editor_silently() -> void:
 func _close_resource_manager_silently() -> void:
 	_resource_manager_open = false
 	_settings_was_open_before_resource_manager = false
+	_restore_battle_pause_after_rm = false
 	if is_instance_valid(_resource_manager_ui):
 		_resource_manager_ui.visible = false
 	if is_instance_valid(_resource_manager_layer):
 		_resource_manager_layer.visible = false
+
+
+func _get_battle_pause_ui() -> Control:
+	if not is_instance_valid(_active_battle):
+		return null
+	if _active_battle.has_method("get_pause_ui"):
+		var p_v: Variant = _active_battle.call("get_pause_ui")
+		if p_v is Control and is_instance_valid(p_v as Control):
+			return p_v as Control
+	var prop_v: Variant = _active_battle.get("_pause_ui")
+	if prop_v is Control and is_instance_valid(prop_v as Control):
+		return prop_v as Control
+	var found: Node = _active_battle.find_child("PauseAndSettingsUI", true, false)
+	if found is Control and is_instance_valid(found as Control):
+		return found as Control
+	return null
 
 
 func _start_menu_ambience() -> void:
@@ -587,9 +605,22 @@ func _on_hud_editor_closed() -> void:
 
 
 func _on_request_open_resource_manager(focus_pack_id: String = "", auto_start_download: bool = false) -> void:
-	if is_instance_valid(_active_battle):
-		return
 	if not is_instance_valid(_resource_manager_ui):
+		return
+	if is_instance_valid(_active_battle):
+		var tree: SceneTree = get_tree()
+		if tree == null or not tree.paused:
+			return
+		var battle_pause_ui: Control = _get_battle_pause_ui()
+		if not _resource_manager_open:
+			_restore_battle_pause_after_rm = is_instance_valid(battle_pause_ui) and battle_pause_ui.visible
+		if is_instance_valid(battle_pause_ui) and battle_pause_ui.visible:
+			battle_pause_ui.visible = false
+		_resource_manager_open = true
+		if is_instance_valid(_resource_manager_layer):
+			_resource_manager_layer.visible = true
+		if _resource_manager_ui.has_method("open_manager"):
+			_resource_manager_ui.call("open_manager", focus_pack_id, auto_start_download)
 		return
 	if not _resource_manager_open:
 		_settings_was_open_before_resource_manager = is_instance_valid(_settings_ui) and _settings_ui.visible
@@ -607,10 +638,23 @@ func _on_resource_manager_closed() -> void:
 	if is_instance_valid(_resource_manager_layer):
 		_resource_manager_layer.visible = false
 
+	var restore_battle_pause: bool = _restore_battle_pause_after_rm
+	_restore_battle_pause_after_rm = false
 	var restore_settings: bool = _settings_was_open_before_resource_manager
 	_settings_was_open_before_resource_manager = false
 
 	if is_instance_valid(_active_battle):
+		if restore_battle_pause:
+			var tree: SceneTree = get_tree()
+			if tree != null:
+				tree.paused = true
+			var battle_pause_ui: Control = _get_battle_pause_ui()
+			if is_instance_valid(battle_pause_ui):
+				battle_pause_ui.visible = true
+				if battle_pause_ui.has_method("refresh_hq_audio_state"):
+					battle_pause_ui.call("refresh_hq_audio_state")
+				elif battle_pause_ui.has_method("_pull_values_from_state"):
+					battle_pause_ui.call("_pull_values_from_state")
 		return
 
 	if restore_settings and is_instance_valid(_settings_ui):

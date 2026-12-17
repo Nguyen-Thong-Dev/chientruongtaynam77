@@ -424,6 +424,8 @@ func _trigger_breach(hit_pos: Vector3, attacker_name: String) -> void:
 			eb.emit_signal("explosion_occurred", world_origin, BARREL_BLAST_RADIUS, BARREL_BLAST_INTENSITY, GameConstants.DamageType.EXPLOSIVE)
 		if au != null:
 			au.call("play_explosion", world_origin, BARREL_BLAST_INTENSITY)
+			if au.has_method("play_debris_fall"):
+				au.call("play_debris_fall", world_origin, _get_debris_material_kind())
 
 		_apply_barrel_blast_damage(world_origin, attacker_name)
 		return
@@ -447,6 +449,8 @@ func _trigger_breach(hit_pos: Vector3, attacker_name: String) -> void:
 			eb.emit_signal("bullet_impact", world_origin + Vector3(0.0, 1.4, 0.0), Vector3.UP, _surface_material, true)
 		if au != null:
 			au.call("play_explosion", world_origin, 0.75)
+			if au.has_method("play_debris_fall"):
+				au.call("play_debris_fall", world_origin, _get_debris_material_kind())
 		return
 
 	# Standard multi-stage geometry & collision swap (sandbag_wall, brick_wall, bunker_log, dshk_nest, mortar_82mm)
@@ -478,6 +482,8 @@ func _trigger_breach(hit_pos: Vector3, attacker_name: String) -> void:
 			au.call("play_explosion", world_origin, 0.65)
 		else:
 			au.call("play_impact", world_origin, _surface_material)
+		if au.has_method("play_debris_fall"):
+			au.call("play_debris_fall", world_origin, _get_debris_material_kind())
 
 
 func _physics_process(delta: float) -> void:
@@ -529,6 +535,8 @@ func _emit_watchtower_crash_impact() -> void:
 	var au: Node = _audio()
 	if au != null:
 		au.call("play_explosion", crash_pos, 0.95)
+		if au.has_method("play_debris_fall"):
+			au.call("play_debris_fall", crash_pos, _get_debris_material_kind())
 
 	var tree: SceneTree = get_tree()
 	if tree != null:
@@ -732,6 +740,14 @@ func _get_node_world_pos(node: Node) -> Vector3:
 func _get_center_world_pos() -> Vector3:
 	var base_pos: Vector3 = global_position if is_inside_tree() else position
 	return base_pos + Vector3(0.0, _intact_box_size.y * 0.5, 0.0)
+
+
+func _get_debris_material_kind() -> String:
+	match _surface_material:
+		GameConstants.SurfaceMaterial.WOOD, GameConstants.SurfaceMaterial.BRICK, GameConstants.SurfaceMaterial.ROCK, GameConstants.SurfaceMaterial.METAL:
+			return "wood_brick"
+		_:
+			return "dirt"
 
 
 func _is_explosive_or_ap(damage_type: int) -> bool:

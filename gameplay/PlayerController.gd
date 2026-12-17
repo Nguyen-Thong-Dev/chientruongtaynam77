@@ -89,6 +89,12 @@ var _last_emitted_stamina: float = 100.0
 var _last_emitted_stance: int = GameConstants.Stance.STANDING
 var _last_emitted_mounted: bool = false
 var _footstep_dist: float = 0.0
+var _was_on_floor: bool = true
+var _last_air_vy: float = 0.0
+var _prone_crawl_dist: float = 0.0
+var _exertion_audio_timer: float = 0.0
+var _last_health_audio_ratio: float = 1.0
+var _last_health_audio_downed: bool = false
 
 # Auto-Peek / Cover Lean state
 var _lean_ratio: float = 0.0
@@ -239,6 +245,7 @@ func _ready() -> void:
 	_last_emitted_in_foliage = _in_foliage
 	_last_emitted_stealth = _stealth_factor
 	_last_emitted_can_bandage = _can_bandage()
+	_sync_health_audio(true)
 
 	var eb: Node = _eb()
 	if eb != null:
@@ -263,6 +270,12 @@ func _exit_tree() -> void:
 		if damageable.died.is_connected(_on_damageable_died):
 			damageable.died.disconnect(_on_damageable_died)
 	reset_recoil_offset()
+	_was_on_floor = true
+	_last_air_vy = 0.0
+	_prone_crawl_dist = 0.0
+	_exertion_audio_timer = 0.0
+	_last_health_audio_ratio = 1.0
+	_last_health_audio_downed = false
 	_has_active_ping = false
 	_active_ping_timer = 0.0
 	_dragging_target = null
@@ -583,6 +596,9 @@ func revive_player(by_callsign: String = "MINH-33") -> void:
 	reset_recoil_offset()
 	_bandage_progress = 0.0
 	_pre_bandage_stance = GameConstants.Stance.STANDING
+	_was_on_floor = is_on_floor()
+	_last_air_vy = 0.0
+	_prone_crawl_dist = 0.0
 	if is_instance_valid(damageable):
 		damageable.is_dead = false
 		damageable.current_hp = max_hp * 0.60
@@ -595,6 +611,7 @@ func revive_player(by_callsign: String = "MINH-33") -> void:
 	var au: Node = _audio()
 	if au != null:
 		au.call("play_revive_sound", true)
+	_sync_health_audio(true)
 	var eb: Node = _eb()
 	if eb != null:
 		eb.emit_signal("player_health_changed", current_hp, max_hp, Vector3.ZERO)
@@ -836,19 +853,137 @@ func _process_locomotion(delta: float) -> void:
 	velocity.x = lerpf(velocity.x, target_vx, minf(delta * rate, 1.0))
 	velocity.z = lerpf(velocity.z, target_vz, minf(delta * rate, 1.0))
 
+	if not _was_on_floor:
+		_last_air_vy = velocity.y
+
 	move_and_slide()
 
-	# Tactical footstep cadence (silenced while crawling prone)
-	if is_on_floor() and not is_dragging and stance != GameConstants.Stance.PRONE:
-		var step_horiz: float = Vector2(velocity.x, velocity.z).length()
-		if step_horiz > 0.9:
-			_footstep_dist += step_horiz * delta
-			var stride: float = 2.05 if _is_sprinting else (1.45 if stance == GameConstants.Stance.CROUCHING else 1.70)
-			if _footstep_dist >= stride:
-				_footstep_dist = 0.0
-				var au_fs: Node = _audio()
-				if au_fs != null:
-					au_fs.call("play_footstep", global_position, GameConstants.SurfaceMaterial.DIRT, _is_sprinting)
+	var now_on_floor: bool = is_on_floor()
+	if not _was_on_floor and now_on_floor and _last_air_vy < -3.0:
+		var land_surf: int = _detect_footstep_surface()
+		var au_land: Node = _audio()
+		if au_land != null:
+			if au_land.has_method("play_gear_rattle"):
+				au_land.call("play_gear_rattle", global_position, "land", true)
+			if au_land.has_method("play_footstep"):
+				au_land.call("play_footstep", global_position, land_surf, false)
+	_was_on_floor = now_on_floor
+	if now_on_floor:
+		_last_air_vy = 0.0
+	else:
+		_last_air_vy = velocity.y
+
+	# Tactical multi-surface footstep cadence & quiet prone crawl scuff
+	var step_horiz: float = Vector2(velocity.x, velocity.z).length()
+	if now_on_floor and not is_dragging:
+		if stance == GameConstants.Stance.PRONE:
+			if step_horiz > 0.35:
+				_prone_crawl_dist += step_horiz * delta
+				if _prone_crawl_dist >= 0.95:
+					_prone_crawl_dist = 0.0
+					var au_pr: Node = _audio()
+					if au_pr != null and au_pr.has_method("play_gear_rattle"):
+						au_pr.call("play_gear_rattle", global_position, "prone", true)
+		else:
+			_prone_crawl_dist = 0.0
+			if step_horiz > 0.9:
+				_footstep_dist += step_horiz * delta
+				var stride: float = 2.05 if _is_sprinting else (1.45 if stance == GameConstants.Stance.CROUCHING else 1.70)
+				if _footstep_dist >= stride:
+					_footstep_dist = 0.0
+					var au_fs: Node = _audio()
+					if au_fs != null:
+						var surf_mat: int = _detect_footstep_surface()
+						au_fs.call("play_footstep", global_position, surf_mat, _is_sprinting)
+
+
+func _detect_footstep_surface() -> int:
+	var lb: Node = _resolve_level_builder()
+	if _in_foliage:
+		if is_instance_valid(lb) and lb.has_method("get_surface_material_at"):
+			var fol_lb_mat: int = int(lb.call("get_surface_material_at", global_position))
+			if fol_lb_mat == GameConstants.SurfaceMaterial.WATER:
+				return GameConstants.SurfaceMaterial.WATER
+		return GameConstants.SurfaceMaterial.FOLIAGE
+
+	var world: World3D = get_world_3d()
+	if world != null and world.direct_space_state != null:
+		var from_p: Vector3 = global_position + Vector3(0.0, 0.35, 0.0)
+		var to_p: Vector3 = global_position + Vector3(0.0, -0.45, 0.0)
+		var rq: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(from_p, to_p, GameConstants.MASK_PLAYER_MOVE)
+		rq.collide_with_bodies = true
+		rq.collide_with_areas = false
+		rq.exclude = [get_rid()]
+		var hit: Dictionary = world.direct_space_state.intersect_ray(rq)
+		if not hit.is_empty():
+			var col_obj: Object = hit.get("collider", null)
+			if col_obj is Node:
+				var col_node: Node = col_obj as Node
+				var parent_n: Node = col_node.get_parent()
+				var col_name_l: String = col_node.name.to_lower()
+				var is_generic_terrain: bool = (
+					col_name_l == "terraincollider"
+					or col_name_l == "terrainbody"
+					or col_name_l == "terrain"
+					or col_name_l.contains("terrain")
+				)
+				if is_generic_terrain:
+					if is_instance_valid(lb) and lb.has_method("get_surface_material_at"):
+						return int(lb.call("get_surface_material_at", global_position))
+					if col_node.has_meta("surface_material"):
+						return int(col_node.get_meta("surface_material", GameConstants.SurfaceMaterial.DIRT))
+					return GameConstants.SurfaceMaterial.DIRT
+
+				if col_node.has_meta("surface_material"):
+					return int(col_node.get_meta("surface_material", GameConstants.SurfaceMaterial.DIRT))
+				if parent_n != null and parent_n.has_meta("surface_material"):
+					return int(parent_n.get_meta("surface_material", GameConstants.SurfaceMaterial.DIRT))
+
+				var par_name_l: String = parent_n.name.to_lower() if parent_n != null else ""
+				var combined_name: String = col_name_l + " " + par_name_l
+				if combined_name.contains("water") or combined_name.contains("river"):
+					return GameConstants.SurfaceMaterial.WATER
+				if (
+					combined_name.contains("bridge")
+					or combined_name.contains("pontoon")
+					or combined_name.contains("wood")
+					or combined_name.contains("plank")
+					or combined_name.contains("tower")
+					or combined_name.contains("stilt")
+					or combined_name.contains("house")
+					or combined_name.contains("bunker")
+					or combined_name.contains("crate")
+				):
+					return GameConstants.SurfaceMaterial.WOOD
+				if (
+					combined_name.contains("brick")
+					or combined_name.contains("pagoda")
+					or combined_name.contains("road")
+					or combined_name.contains("concrete")
+					or combined_name.contains("stone")
+					or combined_name.contains("wall")
+				):
+					return GameConstants.SurfaceMaterial.BRICK
+				if combined_name.contains("rock") or combined_name.contains("boulder") or combined_name.contains("cliff"):
+					return GameConstants.SurfaceMaterial.ROCK
+				if (
+					combined_name.contains("tank")
+					or combined_name.contains("apc")
+					or combined_name.contains("m113")
+					or combined_name.contains("t54")
+					or combined_name.contains("metal")
+					or combined_name.contains("barrel")
+					or combined_name.contains("dshk")
+					or col_node.is_in_group("vehicle")
+					or (parent_n != null and parent_n.is_in_group("vehicle"))
+				):
+					return GameConstants.SurfaceMaterial.METAL
+				if combined_name.contains("sandbag"):
+					return GameConstants.SurfaceMaterial.SANDBAG
+
+	if is_instance_valid(lb) and lb.has_method("get_surface_material_at"):
+		return int(lb.call("get_surface_material_at", global_position))
+	return GameConstants.SurfaceMaterial.DIRT
 
 
 func _try_start_vault(fwd_flat: Vector3) -> bool:
@@ -901,6 +1036,9 @@ func _try_start_vault(fwd_flat: Vector3) -> bool:
 	_is_sprinting = false
 	_crouch_toggled = false
 	_force_drop_ads()
+	var au_vault: Node = _audio()
+	if au_vault != null and au_vault.has_method("play_gear_rattle"):
+		au_vault.call("play_gear_rattle", global_position, "vault", true)
 	return true
 
 
@@ -1082,11 +1220,23 @@ func _update_stamina(delta: float, draining: bool) -> void:
 		if eb != null:
 			eb.emit_signal("player_stamina_changed", current_stamina, max_stamina)
 
+	_exertion_audio_timer -= delta
+	if _exertion_audio_timer <= 0.0:
+		_exertion_audio_timer = 0.12
+		var au_ex: Node = _audio()
+		if au_ex != null and au_ex.has_method("play_player_exertion"):
+			au_ex.call("play_player_exertion", current_stamina / maxf(max_stamina, 1.0), draining)
+
 
 func _update_stance_signals() -> void:
 	if stance != _last_emitted_stance or is_cover_mounted != _last_emitted_mounted:
+		var stance_changed: bool = (stance != _last_emitted_stance)
 		_last_emitted_stance = stance
 		_last_emitted_mounted = is_cover_mounted
+		if stance_changed and stance != GameConstants.Stance.VAULTING and stance != GameConstants.Stance.DOWNED:
+			var au_st: Node = _audio()
+			if au_st != null and au_st.has_method("play_gear_rattle"):
+				au_st.call("play_gear_rattle", global_position, "stance", true)
 		var eb: Node = _eb()
 		if eb != null:
 			eb.emit_signal("player_stance_changed", stance, is_cover_mounted)
@@ -1288,6 +1438,7 @@ func _complete_self_bandage() -> void:
 	var au: Node = _audio()
 	if au != null and au.has_method("play_bandage"):
 		au.call("play_bandage", true)
+	_sync_health_audio(true)
 
 	var eb: Node = _eb()
 	if eb != null:
@@ -1471,6 +1622,7 @@ func _update_health_and_suppression(delta: float) -> void:
 			var eb: Node = _eb()
 			if eb != null:
 				eb.emit_signal("player_health_changed", current_hp, max_hp, Vector3.ZERO)
+			_sync_health_audio(current_hp >= critical_cap - 0.001)
 
 	if _suppression_hold > 0.0:
 		_suppression_hold = maxf(_suppression_hold - delta, 0.0)
@@ -1480,6 +1632,17 @@ func _update_health_and_suppression(delta: float) -> void:
 
 	if _shake_trauma > 0.0:
 		_shake_trauma = maxf(_shake_trauma - 1.85 * delta, 0.0)
+
+
+func _sync_health_audio(force: bool = false) -> void:
+	var hp_ratio: float = clampf(current_hp / maxf(max_hp, 1.0), 0.0, 1.0)
+	if not force and is_downed == _last_health_audio_downed and absf(hp_ratio - _last_health_audio_ratio) < 0.02:
+		return
+	_last_health_audio_ratio = hp_ratio
+	_last_health_audio_downed = is_downed
+	var au: Node = _audio()
+	if au != null and au.has_method("update_player_health_audio"):
+		au.call("update_player_health_audio", hp_ratio, is_downed)
 
 
 func _emit_suppression_if_changed(force: bool) -> void:
@@ -1926,7 +2089,7 @@ func _on_weapon_recoil_kick(pitch_deg: float, yaw_deg: float) -> void:
 
 func _on_damageable_damaged(
 	amount: float,
-	_damage_type: int,
+	damage_type: int,
 	_hit_zone: int,
 	_world_pos: Vector3,
 	attacker_pos: Vector3,
@@ -1941,6 +2104,10 @@ func _on_damageable_damaged(
 	_last_damage_origin = attacker_pos
 	apply_camera_shake(clampf(amount / 45.0, 0.14, 0.65))
 	add_suppression(clampf(amount / 75.0, 0.12, 0.45))
+	var au_dmg: Node = _audio()
+	if au_dmg != null and au_dmg.has_method("play_player_hurt"):
+		au_dmg.call("play_player_hurt", amount, damage_type)
+	_sync_health_audio(true)
 	var eb: Node = _eb()
 	if eb != null:
 		eb.emit_signal("player_health_changed", current_hp, max_hp, attacker_pos)
@@ -1964,6 +2131,11 @@ func _on_damageable_died(
 	_touch_ads_held = false
 	reset_recoil_offset()
 	_force_drop_ads()
+
+	var au_die: Node = _audio()
+	if au_die != null and au_die.has_method("play_player_hurt"):
+		au_die.call("play_player_hurt", 100.0, 0)
+	_sync_health_audio(true)
 
 	var md: MortarDesignator = _resolve_mortar_designator()
 	if is_instance_valid(md) and md.is_active:

@@ -1703,7 +1703,6 @@ func _on_pack_cancel_pressed(pack_id: String) -> void:
 func _on_pack_toggle_pressed(pack_id: String, prop_name: String) -> void:
 	if not _allow_action("toggle:" + pack_id):
 		return
-	_play_ui_click()
 	var next_val: bool = not _get_pack_toggle_enabled(prop_name)
 	_local_toggle_fallback[prop_name] = next_val
 	var cs: Node = _state()
@@ -1712,6 +1711,18 @@ func _on_pack_toggle_pressed(pack_id: String, prop_name: String) -> void:
 			cs.set(prop_name, next_val)
 		if cs.has_method("save_progress"):
 			cs.call("save_progress")
+	if prop_name == "enable_hq_audio":
+		var eb: Node = _eb()
+		if eb != null and eb.has_signal("dlc_audio_hq_toggled"):
+			eb.emit_signal("dlc_audio_hq_toggled", next_val)
+		var au: Node = _audio()
+		if au != null and au.has_method("reload_audio_streams"):
+			au.call("reload_audio_streams")
+		if next_val:
+			_show_toast("Đã bật gói Âm thanh HQ 44.1 kHz & Lồng tiếng Việt!", false)
+		else:
+			_show_toast("Đã chuyển về âm thanh cơ bản (Base).", false)
+	_play_ui_click()
 	refresh_ui()
 
 
@@ -1930,6 +1941,8 @@ func _on_dlc_pack_installed(pack_id: String) -> void:
 	_verify_cache.erase(pack_id)
 	_error_cache.erase(pack_id)
 	if visible and is_instance_valid(_manager_shell) and _manager_shell.visible:
+		if pack_id == "pack_audio_hq":
+			_show_toast("Đã kích hoạt ngay gói Âm thanh HQ 44.1 kHz & Lồng tiếng Việt (không cần khởi động lại)!", false)
 		_update_header_telemetry()
 		_rebuild_pack_list()
 
@@ -2163,7 +2176,7 @@ func _get_category_icon(category: String) -> String:
 		"chapter":
 			return "ping"
 		"audio":
-			return "check"
+			return "play"
 		_:
 			return "storage"
 

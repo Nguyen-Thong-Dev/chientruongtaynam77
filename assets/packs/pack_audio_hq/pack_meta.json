@@ -1,0 +1,9 @@
+{
+  "id": "pack_audio_hq",
+  "title_vi": "Gói Âm Thanh Chiến Trường HQ & Lồng Tiếng Bộ Đàm Việt",
+  "description_vi": "Nâng cấp toàn bộ 16 nhóm âm thanh chiến trường lên chuẩn 44.1 kHz stereo, biến thể súng đạn chống lặp, môi trường rừng mưa đa lớp và lồng tiếng bộ đàm PRC-25 cùng tiếng hô tác chiến 3D của Tiểu đội 3.",
+  "category": "audio",
+  "version": "1.0.0",
+  "replace_files": true,
+  "required_for_chapters": []
+}
