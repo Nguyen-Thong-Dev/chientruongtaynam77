@@ -63,6 +63,8 @@ var _blast_query: PhysicsShapeQueryParameters3D = null
 
 func _eb() -> Node:
 	if not is_instance_valid(_cached_eb):
+		if not is_inside_tree():
+			return null
 		var tree: SceneTree = get_tree()
 		if tree != null and tree.root != null:
 			_cached_eb = tree.root.get_node_or_null("EventBus")
@@ -71,6 +73,8 @@ func _eb() -> Node:
 
 func _audio() -> Node:
 	if not is_instance_valid(_cached_audio):
+		if not is_inside_tree():
+			return null
 		var tree: SceneTree = get_tree()
 		if tree != null and tree.root != null:
 			_cached_audio = tree.root.get_node_or_null("AudioManager")
@@ -79,6 +83,8 @@ func _audio() -> Node:
 
 func _state() -> Node:
 	if not is_instance_valid(_cached_state):
+		if not is_inside_tree():
+			return null
 		var tree: SceneTree = get_tree()
 		if tree != null and tree.root != null:
 			_cached_state = tree.root.get_node_or_null("CampaignState")

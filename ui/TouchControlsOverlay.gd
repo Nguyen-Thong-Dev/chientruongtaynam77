@@ -11,6 +11,7 @@ const MIN_SAFE_PAD_Y: float = 18.0
 const MIN_SAFE_PAD_BOTTOM: float = 22.0
 
 const JOYSTICK_DEADZONE: float = 0.08
+const JOYSTICK_TOUCH_CAPTURE_MULT: float = 1.48
 const SPRINT_LOCK_RATIO: float = 0.88
 const SPRINT_UNLOCK_RATIO: float = 0.60
 const MAX_ACTIVE_TOUCHES: int = 10
@@ -85,7 +86,7 @@ var _hit_order: PackedStringArray = PackedStringArray([
 	"weapon_2",
 ])
 
-# Floating virtual joystick state (driven by "joystick" config)
+# Fixed virtual joystick state (driven by "joystick" config)
 var _joystick_home: Vector2 = Vector2(154.0, 560.0)
 var _joystick_center: Vector2 = Vector2(154.0, 560.0)
 var _joystick_radius: float = 72.0
@@ -108,6 +109,9 @@ var _mouse_active: bool = false
 var _mouse_role: String = ""
 var _mouse_ctrl_id: String = ""
 var _mouse_last_pos: Vector2 = Vector2.ZERO
+var _last_input_mouse_id: int = 0
+var _last_input_mouse_pressed: bool = false
+var _excluded_rect_provider: Callable = Callable()
 
 # Composite gameplay input states
 var _primary_fire_held: bool = false
@@ -163,7 +167,7 @@ var _cached_state: Node = null
 func _ready() -> void:
 	name = "TouchControlsOverlay"
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	mouse_filter = Control.MOUSE_FILTER_PASS
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
 	_sync_initial_campaign_state()
@@ -174,6 +178,7 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	reset_all_touches()
+	_excluded_rect_provider = Callable()
 	_disconnect_event_bus()
 
 
@@ -234,6 +239,34 @@ func _process(delta: float) -> void:
 
 func apply_hud_layout() -> void:
 	_rebuild_layout()
+
+
+func set_excluded_rect_provider(cb: Callable) -> void:
+	_excluded_rect_provider = cb
+
+
+func _is_pos_in_excluded_rect(pos: Vector2) -> bool:
+	if not _excluded_rect_provider.is_valid():
+		return false
+	var res: Variant = _excluded_rect_provider.call()
+	var pad: float = 10.0 * _ui_scale
+	if res is Rect2:
+		var r: Rect2 = res as Rect2
+		return r.size.x > 0.0 and r.size.y > 0.0 and r.grow(pad).has_point(pos)
+	if res is Array:
+		for item in (res as Array):
+			if item is Rect2:
+				var ri: Rect2 = item as Rect2
+				if ri.size.x > 0.0 and ri.size.y > 0.0 and ri.grow(pad).has_point(pos):
+					return true
+	return false
+
+
+func get_joystick_center() -> Vector2:
+	var cur_size: Vector2 = _get_effective_size()
+	if _control_rects.is_empty() or cur_size.distance_squared_to(_layout_size) > 1.0:
+		_rebuild_layout()
+	return _joystick_center
 
 
 func get_control_rect(ctrl_id: String) -> Rect2:
@@ -518,8 +551,7 @@ func _rebuild_layout() -> void:
 	_joystick_radius = 70.0 * s * joy_sc
 	_joystick_knob_radius = 27.0 * s * joy_sc
 	_joystick_home = _map_cfg_center(joy_cfg, Vector2(_joystick_radius, _joystick_radius))
-	if not _joystick_active:
-		_joystick_center = _joystick_home
+	_joystick_center = _joystick_home
 	var joy_rect: Rect2 = Rect2(
 		_joystick_home - Vector2(_joystick_radius, _joystick_radius),
 		Vector2(_joystick_radius * 2.0, _joystick_radius * 2.0)
@@ -677,48 +709,84 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenDrag:
 		_handle_screen_drag(event as InputEventScreenDrag)
 		return
-	if event is InputEventMouseButton:
-		var mb: InputEventMouseButton = event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed and _mouse_active:
-			_release_mouse_interaction()
+	if event is InputEventMouseButton or event is InputEventMouseMotion:
+		_handle_mouse_input(event, false)
 
 
 func _gui_input(event: InputEvent) -> void:
 	if (event is InputEventMouseButton or event is InputEventMouseMotion) and event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
-	if not is_visible_in_tree():
-		return
+	if event is InputEventMouseButton or event is InputEventMouseMotion:
+		_handle_mouse_input(event, true)
+
+
+func _handle_mouse_input(event: InputEvent, from_gui: bool) -> void:
 	var tree: SceneTree = get_tree()
-	if tree != null and tree.paused:
-		return
-	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		return
+	var blocked: bool = (not is_visible_in_tree()) or (tree != null and tree.paused) or (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED)
 
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
 		if mb.button_index != MOUSE_BUTTON_LEFT:
 			return
-		var pos: Vector2 = mb.position
+		var ev_id: int = mb.get_instance_id()
+		if from_gui:
+			if ev_id != 0 and ev_id == _last_input_mouse_id and mb.pressed == _last_input_mouse_pressed:
+				_last_input_mouse_id = 0
+				return
+		else:
+			_last_input_mouse_id = ev_id
+			_last_input_mouse_pressed = mb.pressed
+
+		if blocked:
+			if not mb.pressed and _mouse_active:
+				_release_mouse_interaction()
+			return
+		if not _is_valid_point(mb.position):
+			if not mb.pressed and _mouse_active:
+				_release_mouse_interaction()
+			return
+		var pos: Vector2 = mb.position if from_gui else _to_local_pos(mb.position)
 		if not _is_valid_point(pos):
+			if not mb.pressed and _mouse_active:
+				_release_mouse_interaction()
 			return
 		if mb.pressed:
+			if _is_pos_in_excluded_rect(pos):
+				return
 			var hit_id: String = _hit_test_button(pos)
 			if not hit_id.is_empty():
 				_start_mouse_button(hit_id, pos)
-				accept_event()
+				if from_gui:
+					accept_event()
+				else:
+					_mark_viewport_handled()
 				return
-			if _joystick_visible and pos.distance_to(_joystick_home) <= _joystick_radius + BUTTON_HIT_SLOP * _ui_scale:
+			if _joystick_visible and _joystick_finger == -1 and pos.distance_to(_joystick_home) <= _joystick_radius + BUTTON_HIT_SLOP * _ui_scale:
 				_start_mouse_joystick(pos)
-				accept_event()
+				if from_gui:
+					accept_event()
+				else:
+					_mark_viewport_handled()
 		elif _mouse_active:
 			_release_mouse_interaction()
-			accept_event()
+			if from_gui:
+				accept_event()
+			else:
+				_mark_viewport_handled()
 	elif event is InputEventMouseMotion and _mouse_active:
+		if blocked:
+			return
 		var mm: InputEventMouseMotion = event as InputEventMouseMotion
 		if not _is_valid_point(mm.position):
 			return
-		_drag_mouse_interaction(mm.position)
-		accept_event()
+		var pos_m: Vector2 = mm.position if from_gui else _to_local_pos(mm.position)
+		if not _is_valid_point(pos_m):
+			return
+		_drag_mouse_interaction(pos_m)
+		if from_gui:
+			accept_event()
+		else:
+			_mark_viewport_handled()
 
 
 func _handle_screen_touch(ev: InputEventScreenTouch) -> void:
@@ -744,6 +812,8 @@ func _handle_screen_touch(ev: InputEventScreenTouch) -> void:
 			return
 		if _touch_roles.has(idx):
 			_release_touch_index(idx)
+		if _is_pos_in_excluded_rect(pos):
+			return
 		if _touch_roles.size() >= MAX_ACTIVE_TOUCHES:
 			return
 
@@ -753,8 +823,8 @@ func _handle_screen_touch(ev: InputEventScreenTouch) -> void:
 			_mark_viewport_handled()
 			return
 
-		# Open Left Zone -> Floating Virtual Joystick
-		if _joystick_visible and pos.x < vp.x * 0.5 and _joystick_finger == -1:
+		# Fixed Virtual Joystick (capture only inside generous ring around _joystick_home)
+		if _joystick_visible and _joystick_finger == -1 and pos.distance_to(_joystick_home) <= _joystick_radius * JOYSTICK_TOUCH_CAPTURE_MULT:
 			_begin_touch_joystick(idx, pos)
 			_mark_viewport_handled()
 			return
@@ -803,20 +873,15 @@ func _handle_screen_drag(ev: InputEventScreenDrag) -> void:
 
 
 func _begin_touch_joystick(idx: int, pos: Vector2) -> void:
-	var vp: Vector2 = _get_effective_size()
-	var margin_r: float = _joystick_radius + 8.0 * _ui_scale
-	var clamped_center: Vector2 = Vector2(
-		clampf(pos.x, _safe_left + margin_r * 0.55, vp.x * 0.46),
-		clampf(pos.y, _safe_top + margin_r, vp.y - _safe_bottom - margin_r * 0.55)
-	)
 	_joystick_finger = idx
 	_joystick_active = true
-	_joystick_center = clamped_center
+	_joystick_center = _joystick_home
 	_joystick_knob_offset = Vector2.ZERO
 	_joystick_vector = Vector2.ZERO
 	_joystick_sprinting = false
 	_touch_roles[idx] = {"role": "joystick", "ctrl_id": "joystick", "last_pos": pos, "sub_action": ""}
-	queue_redraw()
+	_inc_button_press("joystick")
+	_update_joystick_drag(pos)
 
 
 func _update_joystick_drag(pos: Vector2) -> void:
@@ -976,6 +1041,7 @@ func _start_mouse_joystick(pos: Vector2) -> void:
 	_mouse_role = "joystick"
 	_mouse_ctrl_id = "joystick"
 	_mouse_last_pos = pos
+	_inc_button_press("joystick")
 	_joystick_active = true
 	_joystick_center = _joystick_home
 	_update_joystick_drag(pos)

@@ -35,6 +35,7 @@ class SettingsGlyph extends Control:
 
 var _in_battle: bool = false
 var _syncing_ui: bool = false
+var _nav_request_pending: bool = false
 
 var _margin_root: MarginContainer = null
 var _modal_panel: PanelContainer = null
@@ -87,8 +88,37 @@ func _exit_tree() -> void:
 	_disconnect_event_bus()
 
 
+func _input(event: InputEvent) -> void:
+	if not is_visible_in_tree():
+		return
+	if _is_pause_cancel_event(event):
+		close_panel()
+		_mark_viewport_handled()
+
+
+func _is_pause_cancel_event(event: InputEvent) -> bool:
+	if event.is_echo():
+		return false
+	if InputMap.has_action(&"pause_menu") and event.is_action_pressed(&"pause_menu"):
+		return true
+	if InputMap.has_action(&"ui_cancel") and event.is_action_pressed(&"ui_cancel"):
+		return true
+	if event is InputEventKey:
+		var ke: InputEventKey = event as InputEventKey
+		if ke.pressed and not ke.echo and (ke.keycode == KEY_ESCAPE or ke.physical_keycode == KEY_ESCAPE):
+			return true
+	return false
+
+
+func _mark_viewport_handled() -> void:
+	var vp: Viewport = get_viewport()
+	if vp != null:
+		vp.set_input_as_handled()
+
+
 func open_pause(in_battle: bool) -> void:
 	_in_battle = in_battle
+	_nav_request_pending = false
 	if is_instance_valid(_lbl_title):
 		_lbl_title.text = "TẠM DỪNG & CÀI ĐẶT" if in_battle else "CÀI ĐẶT HỆ THỐNG"
 	if is_instance_valid(_battle_actions_box):
@@ -249,7 +279,7 @@ func _build_ui() -> void:
 	guide_v.add_child(lbl_guide_hdr)
 
 	var lbl_pc: Label = Label.new()
-	lbl_pc.text = "PC: WASD Di chuyển | Shift Chạy | C Ngồi/Trượt | Z Nằm | Space Vượt rào | Q Đánh dấu Ping | V Chế độ bắn | H Băng bó | F Kéo & Cứu | B Cối 82mm | R Nạp đạn | G/T Lựu đạn & Đổi loại | 1-3 Đổi súng."
+	lbl_pc.text = "PC: WASD Di chuyển | Shift Chạy | C Ngồi | Z Nằm | Space Vượt rào | Q Đánh dấu Ping | V Chế độ bắn | H Băng bó | F Kéo & Cứu | B Cối 82mm | R Nạp đạn | G/T Lựu đạn & Đổi loại | 1-3 Đổi súng."
 	lbl_pc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lbl_pc.add_theme_font_size_override("font_size", 11)
 	lbl_pc.add_theme_color_override("font_color", COL_TEXT)
@@ -630,23 +660,39 @@ func _on_music_vol_changed(val: float) -> void:
 
 
 func _on_restart_pressed() -> void:
+	if _nav_request_pending:
+		return
+	_nav_request_pending = true
 	_save_state()
 	_play_ui_click()
 	visible = false
-	closed.emit()
 	var eb: Node = _eb()
 	if eb != null and eb.has_signal("request_restart_chapter"):
-		eb.emit_signal("request_restart_chapter")
+		eb.call_deferred("emit_signal", "request_restart_chapter")
+	else:
+		_nav_request_pending = false
+		var tree_r: SceneTree = get_tree()
+		if tree_r != null:
+			tree_r.paused = false
+		closed.emit()
 
 
 func _on_return_menu_pressed() -> void:
+	if _nav_request_pending:
+		return
+	_nav_request_pending = true
 	_save_state()
 	_play_ui_click()
 	visible = false
-	closed.emit()
 	var eb: Node = _eb()
 	if eb != null and eb.has_signal("request_return_to_menu"):
-		eb.emit_signal("request_return_to_menu")
+		eb.call_deferred("emit_signal", "request_return_to_menu")
+	else:
+		_nav_request_pending = false
+		var tree_m: SceneTree = get_tree()
+		if tree_m != null:
+			tree_m.paused = false
+		closed.emit()
 
 
 # ==============================================================================

@@ -42,6 +42,7 @@
 			"role": "engineer_medic",
 			"autonomous_role": "anti_armor_medic",
 			"weapon_id": "b41",
+			"primary_rifle_id": "akm",
 			"model_path": "res://assets/models/characters/soldier_vn_body.glb",
 			"max_hp": 160.0,
 			"mag_size": 30,
@@ -49,7 +50,7 @@
 			"flank_lateral_m": 5.5,
 			"frontline_lead_m": 11.5,
 			"min_player_space_m": 6.5,
-			"formation_offset": [1.2, 0.0, 5.4]
+			"formation_offset": [2.2, 0.0, 5.8]
 		}
 	],
 	"radio_lines": {

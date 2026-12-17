@@ -30,6 +30,8 @@ const KILL_FEED_MAX: int = 3
 const KILL_FEED_DURATION: float = 4.5
 const RADIO_DEFAULT_DURATION: float = 3.5
 const PAUSE_DEBOUNCE_MSEC: int = 180
+const PAUSE_VISUAL_RADIUS_BASE: float = 22.0
+const PAUSE_HIT_SLOP_BASE: float = 12.0
 
 # Bound gameplay references
 var _player_ref: Node3D = null
@@ -52,11 +54,14 @@ var _safe_bottom: float = MIN_SAFE_PAD_BOTTOM
 # Top-right minimalist circular pause button state
 var _pause_rect: Rect2 = Rect2()
 var _pause_center: Vector2 = Vector2.ZERO
-var _pause_radius: float = 20.0
+var _pause_radius: float = PAUSE_VISUAL_RADIUS_BASE
 var _pause_hovered: bool = false
 var _pause_pressed: bool = false
+var _pause_mouse_pressed: bool = false
 var _pause_touch_finger: int = -1
-var _last_pause_trigger_msec: int = 0
+var _last_pause_trigger_msec: int = -PAUSE_DEBOUNCE_MSEC
+var _last_input_mouse_id: int = 0
+var _last_input_mouse_pressed: bool = false
 
 # Player & Weapon Telemetry
 var _hp: float = 100.0
@@ -174,12 +179,23 @@ func set_hud_visible(enabled: bool) -> void:
 	visible = enabled
 	if not enabled:
 		_pause_pressed = false
+		_pause_mouse_pressed = false
+		_pause_hovered = false
 		_pause_touch_finger = -1
 	queue_redraw()
 
 
+func reset_pause_input() -> void:
+	_pause_pressed = false
+	_pause_mouse_pressed = false
+	_pause_hovered = false
+	_pause_touch_finger = -1
+	queue_redraw()
+
+
 func get_pause_button_rect() -> Rect2:
-	if _pause_rect.size.x < 1.0:
+	var cur_size: Vector2 = _get_effective_size()
+	if _pause_rect.size.x < 1.0 or cur_size.distance_squared_to(_layout_size) > 1.0:
 		_rebuild_metrics()
 	return _pause_rect
 
@@ -240,6 +256,8 @@ func reset_hud_state() -> void:
 	_obj_progress = 0.0
 	_obj_completed = false
 	_pause_pressed = false
+	_pause_mouse_pressed = false
+	_pause_hovered = false
 	_pause_touch_finger = -1
 	queue_redraw()
 
@@ -332,17 +350,26 @@ func _process(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if (event is InputEventMouseButton or event is InputEventMouseMotion) and event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
-	if not is_visible_in_tree():
-		return
 	var tree: SceneTree = get_tree()
-	if tree != null and tree.paused:
-		return
+	var blocked: bool = (not is_visible_in_tree()) or (tree != null and tree.paused)
 
 	if event is InputEventScreenTouch:
 		var st: InputEventScreenTouch = event as InputEventScreenTouch
-		var local_pt: Vector2 = get_global_transform_with_canvas().affine_inverse() * st.position
-		var hit_r: float = _pause_radius + 7.0 * _ui_scale
-		var in_pause: bool = local_pt.distance_squared_to(_pause_center) <= hit_r * hit_r
+		if blocked:
+			if not st.pressed and st.index == _pause_touch_finger:
+				_pause_touch_finger = -1
+				_pause_pressed = _pause_mouse_pressed
+			return
+		if not is_finite(st.position.x) or not is_finite(st.position.y):
+			if not st.pressed and st.index == _pause_touch_finger:
+				_pause_touch_finger = -1
+				_pause_pressed = _pause_mouse_pressed
+				queue_redraw()
+			return
+		var local_pt: Vector2 = _to_local_pos(st.position)
+		if not is_finite(local_pt.x) or not is_finite(local_pt.y):
+			return
+		var in_pause: bool = _is_point_in_pause(local_pt)
 		if st.pressed:
 			if in_pause and _pause_touch_finger == -1:
 				_pause_touch_finger = st.index
@@ -353,44 +380,96 @@ func _input(event: InputEvent) -> void:
 			if st.index == _pause_touch_finger:
 				_pause_touch_finger = -1
 				var was_pressed: bool = _pause_pressed
-				_pause_pressed = false
+				_pause_pressed = _pause_mouse_pressed
 				queue_redraw()
 				if was_pressed and in_pause:
 					_trigger_pause()
 				_mark_viewport_handled()
+	elif event is InputEventMouseButton:
+		_handle_pause_mouse_button(event as InputEventMouseButton, false, blocked)
 
 
 func _gui_input(event: InputEvent) -> void:
 	if (event is InputEventMouseButton or event is InputEventMouseMotion) and event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
-	if not is_visible_in_tree():
-		return
 	var tree: SceneTree = get_tree()
-	if tree != null and tree.paused:
-		return
+	var blocked: bool = (not is_visible_in_tree()) or (tree != null and tree.paused)
 
-	var hit_r: float = _pause_radius + 5.0 * _ui_scale
 	if event is InputEventMouseMotion:
+		if blocked or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			if _pause_hovered:
+				_pause_hovered = false
+				queue_redraw()
+			return
 		var mm: InputEventMouseMotion = event as InputEventMouseMotion
-		var over: bool = mm.position.distance_squared_to(_pause_center) <= hit_r * hit_r
+		if not is_finite(mm.position.x) or not is_finite(mm.position.y):
+			return
+		var over: bool = _is_point_in_pause(mm.position)
 		if over != _pause_hovered:
 			_pause_hovered = over
 			queue_redraw()
 	elif event is InputEventMouseButton:
-		var mb: InputEventMouseButton = event as InputEventMouseButton
-		if mb.button_index != MOUSE_BUTTON_LEFT:
+		_handle_pause_mouse_button(event as InputEventMouseButton, true, blocked)
+
+
+func _handle_pause_mouse_button(mb: InputEventMouseButton, from_gui: bool, blocked: bool) -> void:
+	if mb.button_index != MOUSE_BUTTON_LEFT:
+		return
+	var ev_id: int = mb.get_instance_id()
+	if from_gui:
+		if ev_id != 0 and ev_id == _last_input_mouse_id and mb.pressed == _last_input_mouse_pressed:
+			_last_input_mouse_id = 0
 			return
-		var in_pause: bool = mb.position.distance_squared_to(_pause_center) <= hit_r * hit_r
-		if mb.pressed and in_pause:
-			_pause_pressed = true
+	else:
+		_last_input_mouse_id = ev_id
+		_last_input_mouse_pressed = mb.pressed
+
+	if blocked or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		if not mb.pressed and _pause_mouse_pressed:
+			_pause_mouse_pressed = false
+			_pause_pressed = (_pause_touch_finger != -1)
 			queue_redraw()
-			accept_event()
-		elif not mb.pressed and _pause_pressed:
-			_pause_pressed = false
+		return
+	if not is_finite(mb.position.x) or not is_finite(mb.position.y):
+		if not mb.pressed and _pause_mouse_pressed:
+			_pause_mouse_pressed = false
+			_pause_pressed = (_pause_touch_finger != -1)
 			queue_redraw()
-			if in_pause:
-				_trigger_pause()
+		return
+	var local_pt: Vector2 = mb.position if from_gui else _to_local_pos(mb.position)
+	if not is_finite(local_pt.x) or not is_finite(local_pt.y):
+		return
+	var in_pause: bool = _is_point_in_pause(local_pt)
+	if mb.pressed and in_pause:
+		_pause_mouse_pressed = true
+		_pause_pressed = true
+		queue_redraw()
+		if from_gui:
 			accept_event()
+		else:
+			_mark_viewport_handled()
+	elif not mb.pressed and _pause_mouse_pressed:
+		_pause_mouse_pressed = false
+		_pause_pressed = (_pause_touch_finger != -1)
+		queue_redraw()
+		if in_pause:
+			_trigger_pause()
+		if from_gui:
+			accept_event()
+		else:
+			_mark_viewport_handled()
+
+
+func _is_point_in_pause(local_pt: Vector2) -> bool:
+	var cur_size: Vector2 = _get_effective_size()
+	if _pause_rect.size.x < 1.0 or cur_size.distance_squared_to(_layout_size) > 1.0:
+		_rebuild_metrics()
+	var hit_r: float = _pause_radius + PAUSE_HIT_SLOP_BASE * _ui_scale
+	return local_pt.distance_squared_to(_pause_center) <= hit_r * hit_r
+
+
+func _to_local_pos(screen_pos: Vector2) -> Vector2:
+	return get_global_transform_with_canvas().affine_inverse() * screen_pos
 
 
 func _trigger_pause() -> void:
@@ -452,11 +531,12 @@ func _rebuild_metrics() -> void:
 		_safe_bottom = clampf(maxf(MIN_SAFE_PAD_BOTTOM, b_px + 6.0), MIN_SAFE_PAD_BOTTOM, vp.y * 0.14)
 
 	var s: float = _ui_scale
-	_pause_radius = 20.0 * s
+	_pause_radius = PAUSE_VISUAL_RADIUS_BASE * s
 	_pause_center = Vector2(vp.x - _safe_right - _pause_radius, _safe_top + _pause_radius + 2.0 * s)
+	var pause_hit_r: float = _pause_radius + PAUSE_HIT_SLOP_BASE * s
 	_pause_rect = Rect2(
-		_pause_center - Vector2(_pause_radius, _pause_radius),
-		Vector2(_pause_radius * 2.0, _pause_radius * 2.0)
+		_pause_center - Vector2(pause_hit_r, pause_hit_r),
+		Vector2(pause_hit_r * 2.0, pause_hit_r * 2.0)
 	)
 	queue_redraw()
 
@@ -1612,13 +1692,16 @@ func _on_weapon_ammo_changed(_weapon_id: String, mag_ammo: int, mag_size: int, r
 	_reserve_ammo = reserve_ammo
 
 
-func _on_weapon_fired(_weapon_id: String, muzzle_pos: Vector3, _direction: Vector3, is_player: bool) -> void:
+func _on_weapon_fired(fired_weapon_id: String, muzzle_pos: Vector3, _direction: Vector3, is_player: bool) -> void:
 	if is_player:
 		_crosshair_bloom = minf(_crosshair_bloom + 7.5, 22.0)
-	else:
-		if _gunfire_pings.size() >= 8:
-			_gunfire_pings.remove_at(0)
-		_gunfire_pings.append({"pos": muzzle_pos, "timer": GUNFIRE_PING_DURATION})
+		return
+	var wid_l: String = fired_weapon_id.to_lower()
+	if wid_l.begins_with("vn_") or wid_l.begins_with("ally_") or wid_l.begins_with("squad_"):
+		return
+	if _gunfire_pings.size() >= 8:
+		_gunfire_pings.remove_at(0)
+	_gunfire_pings.append({"pos": muzzle_pos, "timer": GUNFIRE_PING_DURATION})
 
 
 func _on_weapon_reload_started(_weapon_id: String, duration: float) -> void:

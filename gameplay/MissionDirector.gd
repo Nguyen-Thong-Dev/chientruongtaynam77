@@ -636,7 +636,13 @@ func _update_combat_intensity(delta: float) -> void:
 			continue
 		alive_count += 1
 		var st: int = en.get_ai_state()
-		if st == EnemyAIController.AIState.ENGAGE or st == EnemyAIController.AIState.FLANK or st == EnemyAIController.AIState.SUPPRESSED:
+		if (
+			st == EnemyAIController.AIState.ENGAGE
+			or st == EnemyAIController.AIState.FLANK
+			or st == EnemyAIController.AIState.SUPPRESSED
+			or st == EnemyAIController.AIState.SEEK_COVER
+			or st == EnemyAIController.AIState.IN_COVER
+		):
 			engaged_count += 1
 		elif is_instance_valid(_player) and en.global_position.distance_to(player_pos) <= 38.0:
 			engaged_count += 1
@@ -773,6 +779,8 @@ func _spawn_objective_enemy(spec: Dictionary, obj_id: String, idx: int) -> void:
 	enemy.global_position = spawn_pos
 	enemy.rotation_degrees = Vector3(0.0, yaw_deg, 0.0)
 	enemy.configure_enemy(e_id, arch_id, _ballistics, spawn_pos)
+	if is_instance_valid(_level_builder) and enemy.has_method("set_level_builder"):
+		enemy.set_level_builder(_level_builder)
 
 	_objective_enemies.append(enemy)
 	_all_enemies.append(enemy)

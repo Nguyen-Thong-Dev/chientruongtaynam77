@@ -33,7 +33,8 @@ const FOLIAGE_GRID_CELL_SIZE: float = 6.0
 const FOLIAGE_MIN_COVER_RADIUS: float = 1.6
 const COVER_MIN_SPACING: float = 3.5
 const COVER_OPPOSITE_MIN_SPACING: float = 1.75
-const COVER_MAX_NODES: int = 230
+const COVER_ORTHO_MIN_SPACING: float = 1.32
+const COVER_MAX_NODES: int = 360
 const TRENCH_COVER_STEP: float = 7.0
 
 const TERRAIN_SHADER_PATH: String = "res://assets/shaders/terrain_splat.gdshader"
@@ -76,6 +77,7 @@ var _foliage_grid: Dictionary = {}
 var _foliage_cluster_count: int = 0
 
 var _cover_nodes: Array[Dictionary] = []
+var _next_cover_id: int = 1
 var _cover_candidates_fort: Array[Dictionary] = []
 var _cover_candidates_static: Array[Dictionary] = []
 var _cover_candidates_boulders: Array[Dictionary] = []
@@ -88,15 +90,56 @@ var _shared_beacon_mat: StandardMaterial3D = null
 var _shared_bridge_plank_mat: StandardMaterial3D = null
 var _shared_bridge_log_mat: StandardMaterial3D = null
 var _soft_particle_tex: GradientTexture2D = null
+var _cached_eb: Node = null
+var _signals_connected: bool = false
+
+
+func _eb() -> Node:
+	if not is_instance_valid(_cached_eb):
+		if not is_inside_tree():
+			return null
+		var tree: SceneTree = get_tree()
+		if tree != null and tree.root != null:
+			_cached_eb = tree.root.get_node_or_null("EventBus")
+	return _cached_eb
+
+
+func _connect_event_bus() -> void:
+	if _signals_connected:
+		return
+	var eb: Node = _eb()
+	if eb == null:
+		return
+	if eb.has_signal("destructible_breached") and not eb.is_connected("destructible_breached", _on_destructible_breached):
+		eb.connect("destructible_breached", _on_destructible_breached)
+	_signals_connected = true
+
+
+func _disconnect_event_bus() -> void:
+	if not _signals_connected:
+		return
+	var eb: Node = _eb()
+	if eb != null and is_instance_valid(eb):
+		if eb.has_signal("destructible_breached") and eb.is_connected("destructible_breached", _on_destructible_breached):
+			eb.disconnect("destructible_breached", _on_destructible_breached)
+	_signals_connected = false
+
+
+func _on_destructible_breached(_prop_id: String, prop_type: String, world_pos: Vector3) -> void:
+	var rad: float = 3.2 if prop_type.strip_edges().to_lower() == "bunker_log" else 2.6
+	invalidate_cover_near(world_pos, rad)
 
 
 func _ready() -> void:
 	if not is_in_group("level_builder"):
 		add_to_group("level_builder")
+	_connect_event_bus()
 
 
 func _exit_tree() -> void:
+	_disconnect_event_bus()
 	clear_level()
+	_cached_eb = null
 
 
 func build_level(chapter_data: Dictionary, ballistics_ref: ProjectileBallistics = null) -> Dictionary:
@@ -224,6 +267,7 @@ func clear_level() -> void:
 	_foliage_grid.clear()
 	_foliage_cluster_count = 0
 	_cover_nodes.clear()
+	_next_cover_id = 1
 	_cover_candidates_fort.clear()
 	_cover_candidates_static.clear()
 	_cover_candidates_boulders.clear()
@@ -233,6 +277,12 @@ func clear_level() -> void:
 	_ammo_crates.clear()
 	_flat_pockets.clear()
 	_trench_segments.clear()
+	_mesh_extract_cache.clear()
+	_pbr_tex_cache.clear()
+	_shared_beacon_mat = null
+	_shared_bridge_plank_mat = null
+	_shared_bridge_log_mat = null
+	_soft_particle_tex = null
 	_has_river = false
 	_river_width = 0.0
 	_estimated_draw_calls = 0
@@ -319,11 +369,50 @@ func release_cover_claim(claimer_id: String) -> void:
 			node_d["occupied_by"] = ""
 
 
+func invalidate_cover_near(world_pos: Vector3, radius: float = 2.6) -> int:
+	if _cover_nodes.is_empty():
+		return 0
+	var r_sq: float = maxf(radius, 0.25) * maxf(radius, 0.25)
+	var removed: int = 0
+	for i in range(_cover_nodes.size() - 1, -1, -1):
+		var node_d: Dictionary = _cover_nodes[i]
+		if str(node_d.get("cover_type", "")) == "trench":
+			continue
+		var cpos: Vector3 = node_d.get("pos", Vector3.ZERO) as Vector3
+		var dx: float = cpos.x - world_pos.x
+		var dz: float = cpos.z - world_pos.z
+		if dx * dx + dz * dz <= r_sq:
+			node_d["occupied_by"] = ""
+			node_d["valid"] = false
+			_cover_nodes.remove_at(i)
+			removed += 1
+	return removed
+
+
+func has_valid_cover_id(cover_id: int) -> bool:
+	if cover_id < 0:
+		return false
+	for node_d in _cover_nodes:
+		if int(node_d.get("id", -1)) == cover_id and bool(node_d.get("valid", true)):
+			return true
+	return false
+
+
+func has_active_cover_claim(claimer_id: String) -> bool:
+	if claimer_id == "":
+		return false
+	for node_d in _cover_nodes:
+		if bool(node_d.get("valid", true)) and str(node_d.get("occupied_by", "")) == claimer_id:
+			return true
+	return false
+
+
 func find_best_cover_near(
 	origin: Vector3,
 	threat_pos: Vector3,
 	max_radius: float = 22.0,
-	claimer_id: String = ""
+	claimer_id: String = "",
+	ignore_id: int = -1
 ) -> Dictionary:
 	if _cover_nodes.is_empty():
 		return {}
@@ -344,6 +433,10 @@ func find_best_cover_near(
 
 	for i in range(_cover_nodes.size()):
 		var node_d: Dictionary = _cover_nodes[i]
+		if not bool(node_d.get("valid", true)):
+			continue
+		if ignore_id >= 0 and int(node_d.get("id", -1)) == ignore_id:
+			continue
 		var occ: String = str(node_d.get("occupied_by", ""))
 		if occ != "" and (claimer_id == "" or occ != claimer_id):
 			continue
@@ -411,7 +504,7 @@ func find_best_cover_near(
 				score += minf(lat_off * 0.32, 4.5)
 
 		if claimer_id != "" and occ == claimer_id:
-			score += 3.5
+			score += 22.0
 
 		if score > best_score:
 			best_score = score
@@ -425,6 +518,23 @@ func find_best_cover_near(
 		release_cover_claim(claimer_id)
 		winner["occupied_by"] = claimer_id
 	return winner
+
+
+func claim_cover_id(cover_id: int, claimer_id: String) -> bool:
+	if cover_id <= 0 or claimer_id == "":
+		return false
+	for entry_v in _cover_nodes:
+		var entry: Dictionary = entry_v as Dictionary
+		if int(entry.get("id", -1)) == cover_id:
+			if not bool(entry.get("valid", true)):
+				return false
+			var occ: String = str(entry.get("occupied_by", ""))
+			if occ != "" and occ != claimer_id:
+				return false
+			release_cover_claim(claimer_id)
+			entry["occupied_by"] = claimer_id
+			return true
+	return false
 
 
 # --- Grouped Solid Prop Colliders & Shared Collision Shapes (0 Draw Calls) ---
@@ -1845,15 +1955,18 @@ func _build_foliage(foliage_cfg: Dictionary, exclusions: Array[Vector3]) -> void
 		var extracted: Dictionary = _extract_mesh_and_local_xform(glb_path)
 		var mesh_res: Mesh = extracted.get("mesh", null) as Mesh
 		var local_xf: Transform3D = extracted.get("local_xform", Transform3D.IDENTITY) as Transform3D
-		if mesh_res == null:
+		var is_multi_node: bool = bool(extracted.get("multi_node", false))
+		var parts_raw: Variant = extracted.get("parts", [])
+		var parts: Array = parts_raw as Array if parts_raw is Array else []
+		if mesh_res == null and parts.is_empty():
 			continue
 
 		var spec_name: String = str(spec["name"])
-		var xforms: Array[Transform3D] = []
+		var base_xforms: Array[Transform3D] = []
 		var attempts: int = 0
 		var max_attempts: int = target_n * 18
 
-		while xforms.size() < target_n and attempts < max_attempts:
+		while base_xforms.size() < target_n and attempts < max_attempts:
 			attempts += 1
 			var side: float = -1.0 if rng.randf() < 0.5 else 1.0
 			var band_max: float = minf(min_x + 42.0, max_x)
@@ -1887,9 +2000,8 @@ func _build_foliage(foliage_cfg: Dictionary, exclusions: Array[Vector3]) -> void
 			var sc: float = rng.randf_range(0.85, 1.35)
 			var ry: float = rng.randf_range(0.0, TAU)
 			var b: Basis = Basis(Vector3.UP, ry).scaled(Vector3(sc, sc, sc))
-			var world_xf: Transform3D = Transform3D(b, Vector3(tx, ty, tz)) * local_xf
-			var inst_idx: int = xforms.size()
-			xforms.append(world_xf)
+			var inst_idx: int = base_xforms.size()
+			base_xforms.append(Transform3D(b, Vector3(tx, ty, tz)))
 			placed_xz.append(Vector2(tx, tz))
 
 			# Solid trunk collider (WOOD, LAYER_WORLD_STATIC) + pass-through leaf canopy collider (FOLIAGE, LAYER_FOLIAGE_HIT)
@@ -1949,25 +2061,46 @@ func _build_foliage(foliage_cfg: Dictionary, exclusions: Array[Vector3]) -> void
 					"BambooCanopy_%d" % inst_idx
 				)
 
-		if xforms.is_empty():
+		if base_xforms.is_empty():
 			continue
 
-		var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
-		mmi.name = spec_name
-		var mm: MultiMesh = MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = mesh_res
-		mm.instance_count = xforms.size()
-		for i in range(xforms.size()):
-			mm.set_instance_transform(i, xforms[i])
-		mmi.multimesh = mm
-		mmi.cast_shadow = (
+		var sh_mode: GeometryInstance3D.ShadowCastingSetting = (
 			GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			if cast_sh
 			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		)
-		container.add_child(mmi)
-		_estimated_draw_calls += maxi(mesh_res.get_surface_count(), 1)
+		if is_multi_node and parts.size() > 1:
+			for p_idx in range(parts.size()):
+				var pd: Dictionary = parts[p_idx] as Dictionary
+				var p_mesh: Mesh = pd.get("mesh", null) as Mesh
+				if p_mesh == null:
+					continue
+				var p_local: Transform3D = pd.get("local_xform", Transform3D.IDENTITY) as Transform3D
+				var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+				mmi.name = "%s_Part%d" % [spec_name, p_idx]
+				var mm: MultiMesh = MultiMesh.new()
+				mm.transform_format = MultiMesh.TRANSFORM_3D
+				mm.mesh = p_mesh
+				mm.instance_count = base_xforms.size()
+				for i in range(base_xforms.size()):
+					mm.set_instance_transform(i, base_xforms[i] * p_local)
+				mmi.multimesh = mm
+				mmi.cast_shadow = sh_mode
+				container.add_child(mmi)
+				_estimated_draw_calls += maxi(p_mesh.get_surface_count(), 1)
+		elif mesh_res != null:
+			var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+			mmi.name = spec_name
+			var mm: MultiMesh = MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = mesh_res
+			mm.instance_count = base_xforms.size()
+			for i in range(base_xforms.size()):
+				mm.set_instance_transform(i, base_xforms[i] * local_xf)
+			mmi.multimesh = mm
+			mmi.cast_shadow = sh_mode
+			container.add_child(mmi)
+			_estimated_draw_calls += maxi(mesh_res.get_surface_count(), 1)
 
 	# Dense alpha-cutout fern & elephant grass undergrowth (260 jungle/combat, 130 urban -> 1 draw call)
 	_build_fern_grass_undergrowth(container, rng, exclusions, placed_xz, clearing_x)
@@ -1983,7 +2116,10 @@ func _build_fern_grass_undergrowth(
 	var extracted: Dictionary = _extract_mesh_and_local_xform(FERN_GRASS_GLB)
 	var fern_mesh: Mesh = extracted.get("mesh", null) as Mesh
 	var local_xf: Transform3D = extracted.get("local_xform", Transform3D.IDENTITY) as Transform3D
-	if fern_mesh == null:
+	var fern_multi: bool = bool(extracted.get("multi_node", false))
+	var fern_parts_raw: Variant = extracted.get("parts", [])
+	var fern_parts: Array = fern_parts_raw as Array if fern_parts_raw is Array else []
+	if fern_mesh == null and fern_parts.is_empty():
 		return
 
 	var target_count: int = 260
@@ -2052,25 +2188,45 @@ func _build_fern_grass_undergrowth(
 		var sc_xz: float = rng.randf_range(0.95, 1.65)
 		var sc_y: float = rng.randf_range(0.88, 1.52)
 		var basis: Basis = _basis_aligned_to_normal(nrm, yaw).scaled(Vector3(sc_xz, sc_y, sc_xz))
-		xforms.append(Transform3D(basis, Vector3(fx, fy, fz)) * local_xf)
+		xforms.append(Transform3D(basis, Vector3(fx, fy, fz)))
 		# Passable undergrowth: zero solid collision, registered in O(1) stealth spatial grid
 		_register_foliage_cluster(fx, fz, maxf(1.8 * sc_xz, FOLIAGE_MIN_COVER_RADIUS))
 
 	if xforms.is_empty():
 		return
 
-	var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
-	mmi.name = "FernGrassUndergrowth"
-	var mm: MultiMesh = MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = fern_mesh
-	mm.instance_count = xforms.size()
-	for i in range(xforms.size()):
-		mm.set_instance_transform(i, xforms[i])
-	mmi.multimesh = mm
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	container.add_child(mmi)
-	_estimated_draw_calls += maxi(fern_mesh.get_surface_count(), 1)
+	if fern_multi and fern_parts.size() > 1:
+		for p_idx in range(fern_parts.size()):
+			var pd: Dictionary = fern_parts[p_idx] as Dictionary
+			var p_mesh: Mesh = pd.get("mesh", null) as Mesh
+			if p_mesh == null:
+				continue
+			var p_local: Transform3D = pd.get("local_xform", Transform3D.IDENTITY) as Transform3D
+			var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+			mmi.name = "FernGrassUndergrowth_Part%d" % p_idx
+			var mm: MultiMesh = MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = p_mesh
+			mm.instance_count = xforms.size()
+			for i in range(xforms.size()):
+				mm.set_instance_transform(i, xforms[i] * p_local)
+			mmi.multimesh = mm
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			container.add_child(mmi)
+			_estimated_draw_calls += maxi(p_mesh.get_surface_count(), 1)
+	elif fern_mesh != null:
+		var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+		mmi.name = "FernGrassUndergrowth"
+		var mm: MultiMesh = MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = fern_mesh
+		mm.instance_count = xforms.size()
+		for i in range(xforms.size()):
+			mm.set_instance_transform(i, xforms[i] * local_xf)
+		mmi.multimesh = mm
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		container.add_child(mmi)
+		_estimated_draw_calls += maxi(fern_mesh.get_surface_count(), 1)
 
 
 # --- MultiMesh Tactical Battlefield Clutter (Boulders, Barbed Wire, Artillery Craters) ---
@@ -2240,6 +2396,7 @@ func _emit_clutter_multimesh(container: Node3D, node_name: String, mesh_res: Mes
 
 func _build_tactical_cover_graph() -> void:
 	_cover_nodes.clear()
+	_next_cover_id = 1
 
 	# Priority 1: Sandbag fortifications, brick walls, bunkers & DShK emplacements
 	for cand in _cover_candidates_fort:
@@ -2291,8 +2448,10 @@ func _build_tactical_cover_graph() -> void:
 		var boff: float = brad + 0.85
 		_try_add_cover_node(bpos + Vector3(0.0, 0.0, boff), Vector3(0.0, 0.0, 1.0), "rock", 1.4)
 		_try_add_cover_node(bpos + Vector3(0.0, 0.0, -boff), Vector3(0.0, 0.0, -1.0), "rock", 1.4)
+		_try_add_cover_node(bpos + Vector3(boff, 0.0, 0.0), Vector3(1.0, 0.0, 0.0), "rock", 1.4)
+		_try_add_cover_node(bpos + Vector3(-boff, 0.0, 0.0), Vector3(-1.0, 0.0, 0.0), "rock", 1.4)
 
-	# Priority 5: Tree trunks sorted nearest combat corridor first (2 opposite sides offset 1.0m from trunk center)
+	# Priority 5: Tree trunks sorted nearest combat corridor first (4 cardinal sides offset 1.0m from trunk center)
 	_cover_candidates_trees.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		var pa: Vector3 = a.get("pos", Vector3.ZERO) as Vector3
 		var pb: Vector3 = b.get("pos", Vector3.ZERO) as Vector3
@@ -2306,6 +2465,8 @@ func _build_tactical_cover_graph() -> void:
 		var toff: float = maxf(1.0, trad + 0.55)
 		_try_add_cover_node(tpos + Vector3(0.0, 0.0, toff), Vector3(0.0, 0.0, 1.0), "tree", 2.0)
 		_try_add_cover_node(tpos + Vector3(0.0, 0.0, -toff), Vector3(0.0, 0.0, -1.0), "tree", 2.0)
+		_try_add_cover_node(tpos + Vector3(toff, 0.0, 0.0), Vector3(1.0, 0.0, 0.0), "tree", 2.0)
+		_try_add_cover_node(tpos + Vector3(-toff, 0.0, 0.0), Vector3(-1.0, 0.0, 0.0), "tree", 2.0)
 
 	# Release temporary candidate caches immediately
 	_cover_candidates_fort.clear()
@@ -2341,6 +2502,8 @@ func _try_add_cover_node(raw_pos: Vector3, raw_normal: Vector3, cover_type: Stri
 
 	var same_min_sq: float = COVER_MIN_SPACING * COVER_MIN_SPACING
 	var opp_min_sq: float = COVER_OPPOSITE_MIN_SPACING * COVER_OPPOSITE_MIN_SPACING
+	var ortho_min_sq: float = COVER_ORTHO_MIN_SPACING * COVER_ORTHO_MIN_SPACING
+	var allow_cardinal_ortho: bool = (cover_type == "rock" or cover_type == "tree")
 
 	for existing in _cover_nodes:
 		var ep: Vector3 = existing.get("pos", Vector3.ZERO) as Vector3
@@ -2349,18 +2512,26 @@ func _try_add_cover_node(raw_pos: Vector3, raw_normal: Vector3, cover_type: Stri
 		var dsq: float = dx * dx + dz * dz
 		if dsq < same_min_sq:
 			var en: Vector3 = existing.get("normal", Vector3.BACK) as Vector3
-			if en.dot(nrm) > -0.35:
+			var ndot: float = en.dot(nrm)
+			if allow_cardinal_ortho and absf(ndot) <= 0.25:
+				if dsq < ortho_min_sq:
+					return false
+			elif ndot > -0.35:
 				return false
-			if dsq < opp_min_sq:
+			elif dsq < opp_min_sq:
 				return false
 
 	var snapped_y: float = get_terrain_height(raw_pos.x, raw_pos.z)
+	var cid: int = _next_cover_id
+	_next_cover_id += 1
 	_cover_nodes.append({
+		"id": cid,
 		"pos": Vector3(raw_pos.x, snapped_y, raw_pos.z),
 		"normal": nrm,
 		"cover_type": cover_type,
 		"height": cover_height,
 		"occupied_by": "",
+		"valid": true,
 	})
 	return true
 
@@ -2624,9 +2795,77 @@ func _is_alpha_foliage_material(mat: BaseMaterial3D, is_foliage_glb: bool, glb_p
 		return true
 	if is_foliage_glb:
 		var mname: String = mat.resource_name.to_lower()
-		if mname.contains("leaf") or mname.contains("fern") or mname.contains("frond") or mname.contains("foliage"):
+		if (
+			mname.contains("leaf")
+			or mname.contains("leaves")
+			or mname.contains("fern")
+			or mname.contains("frond")
+			or mname.contains("foliage")
+			or mname.contains("canopy")
+			or mname.contains("crown")
+			or mname.contains("branch")
+		):
 			return true
 	return false
+
+
+func _is_opaque_bark_material(mat: BaseMaterial3D, is_foliage_glb: bool, glb_path: String) -> bool:
+	if _is_alpha_foliage_material(mat, is_foliage_glb, glb_path):
+		return false
+	if is_foliage_glb:
+		return true
+	var mname: String = mat.resource_name.to_lower()
+	return mname.contains("bark") or mname.contains("trunk")
+
+
+func _prepare_extracted_mesh(mi: MeshInstance3D, is_foliage: bool, glb_path: String) -> Mesh:
+	var mesh_copy: Mesh = mi.mesh
+	if mesh_copy == null:
+		return null
+	var needs_dup: bool = false
+	var surf_count: int = mesh_copy.get_surface_count()
+
+	for s in range(surf_count):
+		if mi.get_surface_override_material(s) != null:
+			needs_dup = true
+			break
+		var smat: Material = mesh_copy.surface_get_material(s)
+		if smat is BaseMaterial3D:
+			var bmat: BaseMaterial3D = smat as BaseMaterial3D
+			if _is_alpha_foliage_material(bmat, is_foliage, glb_path):
+				needs_dup = true
+				break
+			if _is_opaque_bark_material(bmat, is_foliage, glb_path) and bmat.roughness > 0.96:
+				needs_dup = true
+				break
+
+	if needs_dup:
+		var dup_mesh: Mesh = mesh_copy.duplicate() as Mesh
+		if dup_mesh != null:
+			for s in range(dup_mesh.get_surface_count()):
+				var src_mat: Material = mi.get_surface_override_material(s)
+				if src_mat == null:
+					src_mat = dup_mesh.surface_get_material(s)
+				if src_mat is BaseMaterial3D and _is_alpha_foliage_material(src_mat as BaseMaterial3D, is_foliage, glb_path):
+					var m_dup: BaseMaterial3D = (src_mat as BaseMaterial3D).duplicate() as BaseMaterial3D
+					if m_dup != null:
+						# Force sharp alpha-cutout with zero alpha-sorting artifacts on mobile
+						m_dup.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+						m_dup.alpha_scissor_threshold = 0.42
+						m_dup.cull_mode = BaseMaterial3D.CULL_DISABLED
+						if is_foliage:
+							m_dup.backlight_enabled = true
+							m_dup.backlight = Color(0.16, 0.22, 0.08)
+						dup_mesh.surface_set_material(s, m_dup)
+				elif src_mat is BaseMaterial3D and _is_opaque_bark_material(src_mat as BaseMaterial3D, is_foliage, glb_path) and (src_mat as BaseMaterial3D).roughness > 0.96:
+					var b_dup: BaseMaterial3D = (src_mat as BaseMaterial3D).duplicate() as BaseMaterial3D
+					if b_dup != null:
+						b_dup.roughness = minf(b_dup.roughness, 0.96)
+						dup_mesh.surface_set_material(s, b_dup)
+				elif mi.get_surface_override_material(s) != null:
+					dup_mesh.surface_set_material(s, src_mat)
+			mesh_copy = dup_mesh
+	return mesh_copy
 
 
 func _extract_mesh_and_local_xform(glb_path: String) -> Dictionary:
@@ -2634,7 +2873,7 @@ func _extract_mesh_and_local_xform(glb_path: String) -> Dictionary:
 	if _mesh_extract_cache.has(resolved_path):
 		return _mesh_extract_cache[resolved_path] as Dictionary
 
-	var result: Dictionary = {"mesh": null, "local_xform": Transform3D.IDENTITY, "multi_node": false}
+	var result: Dictionary = {"mesh": null, "local_xform": Transform3D.IDENTITY, "multi_node": false, "parts": []}
 	if resolved_path == "" or not ResourceLoader.exists(resolved_path):
 		_mesh_extract_cache[resolved_path] = result
 		return result
@@ -2653,48 +2892,24 @@ func _extract_mesh_and_local_xform(glb_path: String) -> Dictionary:
 	_collect_mesh_nodes_recursive(inst, Transform3D.IDENTITY, found_list)
 
 	if found_list.size() >= 1:
-		var first_d: Dictionary = found_list[0] as Dictionary
-		var mi: MeshInstance3D = first_d["node"] as MeshInstance3D
-		var mesh_copy: Mesh = mi.mesh
-		if mesh_copy != null:
-			var is_foliage: bool = _is_foliage_glb_path(glb_path)
-			var needs_dup: bool = false
-			var surf_count: int = mesh_copy.get_surface_count()
-
-			for s in range(surf_count):
-				if mi.get_surface_override_material(s) != null:
-					needs_dup = true
-					break
-				var smat: Material = mesh_copy.surface_get_material(s)
-				if smat is BaseMaterial3D and _is_alpha_foliage_material(smat as BaseMaterial3D, is_foliage, glb_path):
-					needs_dup = true
-					break
-
-			if needs_dup:
-				var dup_mesh: Mesh = mesh_copy.duplicate() as Mesh
-				if dup_mesh != null:
-					for s in range(dup_mesh.get_surface_count()):
-						var src_mat: Material = mi.get_surface_override_material(s)
-						if src_mat == null:
-							src_mat = dup_mesh.surface_get_material(s)
-						if src_mat is BaseMaterial3D and _is_alpha_foliage_material(src_mat as BaseMaterial3D, is_foliage, glb_path):
-							var m_dup: BaseMaterial3D = (src_mat as BaseMaterial3D).duplicate() as BaseMaterial3D
-							if m_dup != null:
-								# Force sharp alpha-cutout with zero alpha-sorting artifacts on mobile
-								m_dup.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-								m_dup.alpha_scissor_threshold = 0.42
-								m_dup.cull_mode = BaseMaterial3D.CULL_DISABLED
-								if is_foliage:
-									m_dup.backlight_enabled = true
-									m_dup.backlight = Color(0.16, 0.22, 0.08)
-								dup_mesh.surface_set_material(s, m_dup)
-						elif mi.get_surface_override_material(s) != null:
-							dup_mesh.surface_set_material(s, src_mat)
-					mesh_copy = dup_mesh
-
-			result["mesh"] = mesh_copy
-			result["local_xform"] = first_d["xform"] as Transform3D
-			result["multi_node"] = found_list.size() > 1
+		var is_foliage: bool = _is_foliage_glb_path(glb_path)
+		var parts: Array = []
+		for entry_v in found_list:
+			var entry_d: Dictionary = entry_v as Dictionary
+			var mi: MeshInstance3D = entry_d["node"] as MeshInstance3D
+			var prepared: Mesh = _prepare_extracted_mesh(mi, is_foliage, glb_path)
+			if prepared != null:
+				parts.append({
+					"mesh": prepared,
+					"local_xform": entry_d["xform"] as Transform3D,
+					"name": str(mi.name),
+				})
+		if not parts.is_empty():
+			var first_p: Dictionary = parts[0] as Dictionary
+			result["mesh"] = first_p["mesh"] as Mesh
+			result["local_xform"] = first_p["local_xform"] as Transform3D
+			result["multi_node"] = parts.size() > 1
+			result["parts"] = parts
 
 	# Free detached temp scene immediately to leave zero orphan nodes
 	inst.free()

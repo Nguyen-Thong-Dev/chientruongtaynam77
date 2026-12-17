@@ -52,8 +52,8 @@ try {
         throw "gltf-transform optimize failed with code $LASTEXITCODE"
     }
 
-    # 2. For godot_safe mode: sanitize embedded JPEGs (strip ICC profiles for Godot libjpeg_turbo safety)
-    #    and convert opaque oversized PNGs (> 96 KB with no alpha channel) to crisp baseline JPEG (q=85).
+    # 2. For godot_safe mode: sanitize embedded JPEGs (strip ICC profiles for Godot libjpeg_turbo safety),
+    #    preserve alpha & linear non-color (ORM/normal/roughness) maps as lossless PNG, and encode opaque sRGB albedos as baseline JPEG (q=88, 4:4:4).
     if ($Mode -eq "godot_safe") {
         $pyScript = @'
 import sys, json, struct, io
@@ -70,9 +70,29 @@ bin_len, _ = struct.unpack("<II", data[bin_off:bin_off+8])
 bin_data = data[bin_off+8:bin_off+8+bin_len]
 
 bv_to_img = {}
-for im in j.get("images", []):
+noncolor_img_indices = set()
+texs = j.get("textures", [])
+def _mark_nc(tex_info):
+    if isinstance(tex_info, dict) and "index" in tex_info:
+        ti = tex_info["index"]
+        if 0 <= ti < len(texs) and "source" in texs[ti]:
+            noncolor_img_indices.add(texs[ti]["source"])
+for mat in j.get("materials", []):
+    _mark_nc(mat.get("normalTexture"))
+    _mark_nc(mat.get("occlusionTexture"))
+    pbr = mat.get("pbrMetallicRoughness", {})
+    _mark_nc(pbr.get("metallicRoughnessTexture"))
+    ext = mat.get("extensions", {})
+    if isinstance(ext, dict):
+        for ev in ext.values():
+            if isinstance(ev, dict):
+                for ek, ei in ev.items():
+                    if "Texture" in ek and "Color" not in ek:
+                        _mark_nc(ei)
+
+for img_idx, im in enumerate(j.get("images", [])):
     if "bufferView" in im:
-        bv_to_img[im["bufferView"]] = im
+        bv_to_img[im["bufferView"]] = (img_idx, im)
 
 new_bin = bytearray()
 for bv_idx, bv in enumerate(j.get("bufferViews", [])):
@@ -80,10 +100,16 @@ for bv_idx, bv in enumerate(j.get("bufferViews", [])):
     ln = bv["byteLength"]
     chunk = bin_data[off:off+ln]
     if bv_idx in bv_to_img:
-        im_meta = bv_to_img[bv_idx]
+        img_idx, im_meta = bv_to_img[bv_idx]
         mime = im_meta.get("mimeType", "")
         if mime in ("image/jpeg", "image/png"):
             pil = Image.open(io.BytesIO(chunk))
+            # Strip ICC profiles safely by copying pixel data into a clean image
+            import re as _re
+            name_tokens = set(_re.split(r"[^a-z0-9]+", (im_meta.get("name", "") or "").lower()))
+            is_noncolor = (img_idx in noncolor_img_indices) or bool(
+                name_tokens.intersection({"normal", "rough", "roughness", "metal", "metallic", "metallicroughness", "orm", "ao", "bump", "nrm", "rgh", "occlusion"})
+            )
             has_alpha = (pil.mode in ("RGBA", "LA") or (pil.mode == "P" and "transparency" in pil.info))
             if has_alpha:
                 rgba = pil.convert("RGBA")
@@ -93,8 +119,13 @@ for bv_idx, bv in enumerate(j.get("bufferViews", [])):
             if has_alpha:
                 pil.convert("RGBA").save(out, format="PNG", optimize=True)
                 im_meta["mimeType"] = "image/png"
+            elif is_noncolor:
+                # Keep linear ORM / normal / roughness maps lossless PNG (avoid JPEG 4:2:0 smear!)
+                mode = "L" if pil.mode == "L" else "RGB"
+                pil.convert(mode).save(out, format="PNG", optimize=True)
+                im_meta["mimeType"] = "image/png"
             else:
-                pil.convert("RGB").save(out, format="JPEG", quality=85, subsampling=2, progressive=False, optimize=True)
+                pil.convert("RGB").save(out, format="JPEG", quality=88, subsampling=0, progressive=False, optimize=True)
                 im_meta["mimeType"] = "image/jpeg"
             chunk = out.getvalue()
     while len(new_bin) % 4 != 0:

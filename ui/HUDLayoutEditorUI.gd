@@ -531,6 +531,10 @@ func _screen_pos_to_norm(pos: Vector2) -> Vector2:
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree():
 		return
+	if _is_pause_cancel_event(event):
+		close_editor()
+		_mark_viewport_handled()
+		return
 	if (event is InputEventMouseButton or event is InputEventMouseMotion) and event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
 
@@ -644,6 +648,20 @@ func _is_point_in_inspector(local_pt: Vector2) -> bool:
 
 func _to_local_pos(screen_pos: Vector2) -> Vector2:
 	return get_global_transform_with_canvas().affine_inverse() * screen_pos
+
+
+func _is_pause_cancel_event(event: InputEvent) -> bool:
+	if event.is_echo():
+		return false
+	if InputMap.has_action(&"pause_menu") and event.is_action_pressed(&"pause_menu"):
+		return true
+	if InputMap.has_action(&"ui_cancel") and event.is_action_pressed(&"ui_cancel"):
+		return true
+	if event is InputEventKey:
+		var ke: InputEventKey = event as InputEventKey
+		if ke.pressed and not ke.echo and (ke.keycode == KEY_ESCAPE or ke.physical_keycode == KEY_ESCAPE):
+			return true
+	return false
 
 
 func _mark_viewport_handled() -> void:

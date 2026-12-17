@@ -15,6 +15,8 @@ enum AIState {
 	FLANK = 3,
 	SUPPRESSED = 4,
 	DEAD = 5,
+	SEEK_COVER = 6,
+	IN_COVER = 7,
 }
 
 const GRAVITY: float = 20.0
@@ -39,6 +41,12 @@ const DEATH_FADE_DURATION: float = 1.5
 const NEAR_MISS_WHIZ_DIST: float = 3.2
 const NEAR_MISS_SUPPRESS_RADIUS: float = 4.2
 const RELOAD_DURATION: float = 1.85
+const COVER_SEARCH_RADIUS: float = 24.0
+const COVER_ARRIVE_DIST: float = 1.25
+const COVER_MAX_HOLD_DIST: float = 2.0
+const MAX_FIRE_MOVE_SPEED: float = 1.8
+const MUZZLE_CLEARANCE_DIST: float = 1.4
+const MUZZLE_PEEK_RAISE_Y: float = 0.42
 
 const DEFAULT_MODEL_PATH: String = "res://assets/models/characters/enemy_kr_body.glb"
 const CharacterRigAnimatorClass = preload("res://gameplay/CharacterRigAnimator.gd")
@@ -111,8 +119,27 @@ var _flank_target_pos: Vector3 = Vector3.ZERO
 var _flank_timer: float = 0.0
 var _flank_cooldown: float = 3.5
 var _flank_side: float = 1.0
+var _flank_has_cover: bool = false
+
+# Tactical Cover & Peek Cadence State
+var _level_builder: Node = null
+var _has_claimed_cover: bool = false
+var _claimed_cover_id: int = -1
+var _claimed_cover_pos: Vector3 = Vector3.ZERO
+var _claimed_cover_normal: Vector3 = Vector3.ZERO
+var _claimed_cover_height: float = 1.2
+var _claimed_cover_type: String = ""
+var _cover_hold_timer: float = 0.0
+var _cover_seek_cooldown: float = 0.0
+var _cover_seek_timer: float = 0.0
+var _peek_active: bool = false
+var _peek_timer: float = 1.0
+var _peek_burst_fired: bool = false
+var _blocked_shot_streak: int = 0
 
 var _suppression_hold_timer: float = 0.0
+var _suppressed_pin_timer: float = 0.0
+var _suppress_immune_timer: float = 0.0
 var _fire_cooldown: float = 0.0
 var _burst_shots_left: int = 0
 var _burst_pause_timer: float = 0.0
@@ -215,6 +242,7 @@ func _ready() -> void:
 	_flank_cooldown = randf_range(2.8, 5.0)
 	_flank_side = 1.0 if randf() > 0.5 else -1.0
 	_patrol_sweep_phase = randf() * TAU
+	_peek_timer = randf_range(0.6, 1.4)
 	_mag_ammo = maxi(mag_size, 1)
 
 	_ensure_components_and_rig()
@@ -222,12 +250,14 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	_release_enemy_cover()
 	_disconnect_event_bus()
 	if is_instance_valid(damageable):
 		if damageable.damaged.is_connected(_on_damaged):
 			damageable.damaged.disconnect(_on_damaged)
 		if damageable.died.is_connected(_on_died):
 			damageable.died.disconnect(_on_died)
+	_level_builder = null
 	_ballistics = null
 	_current_target = null
 	_spotted_candidate = null
@@ -252,6 +282,7 @@ func configure_enemy(
 
 	_apply_archetype_stats(archetype_id)
 	_configured = true
+	_release_enemy_cover()
 
 	is_dead = false
 	_ai_state = AIState.PATROL
@@ -263,6 +294,10 @@ func configure_enemy(
 	_target_exposure_time = 0.0
 	_blind_suppress_shots_left = 0
 	_suppression_hold_timer = 0.0
+	_cover_seek_cooldown = 0.0
+	_cover_seek_timer = 0.0
+	_peek_timer = randf_range(0.6, 1.4)
+	_flank_has_cover = false
 	_burst_shots_left = burst_len
 	_burst_pause_timer = 0.0
 	_fire_cooldown = randf_range(0.12, 0.35)
@@ -283,6 +318,53 @@ func configure_enemy(
 
 
 # --- Public Query, Fair Perception QA & Tactical Interface ---
+
+func set_level_builder(lb: Node = null) -> void:
+	if _level_builder != lb:
+		_release_enemy_cover()
+		_level_builder = lb
+
+
+func _get_cover_claimer_id() -> String:
+	return "enemy_" + str(get_instance_id())
+
+
+func _release_enemy_cover() -> void:
+	if is_instance_valid(_level_builder) and _level_builder.has_method("release_cover_claim"):
+		_level_builder.call("release_cover_claim", _get_cover_claimer_id())
+	_has_claimed_cover = false
+	_claimed_cover_id = -1
+	_claimed_cover_pos = Vector3.ZERO
+	_claimed_cover_normal = Vector3.ZERO
+	_claimed_cover_height = 1.2
+	_claimed_cover_type = ""
+	_cover_hold_timer = 0.0
+	_peek_active = false
+	_peek_burst_fired = false
+	_blocked_shot_streak = 0
+
+
+func _is_at_claimed_cover(max_dist: float = COVER_MAX_HOLD_DIST) -> bool:
+	if not _has_claimed_cover:
+		return false
+	return Vector2(global_position.x - _claimed_cover_pos.x, global_position.z - _claimed_cover_pos.z).length() <= max_dist
+
+
+func is_in_cover() -> bool:
+	return not is_dead and (_ai_state == AIState.IN_COVER or (_ai_state == AIState.SUPPRESSED and _is_at_claimed_cover()))
+
+
+func has_claimed_cover() -> bool:
+	return _has_claimed_cover
+
+
+func is_peeking() -> bool:
+	return not is_dead and _ai_state == AIState.IN_COVER and _peek_active and _reload_timer <= 0.0
+
+
+func get_claimed_cover_pos() -> Vector3:
+	return _claimed_cover_pos
+
 
 func is_alive() -> bool:
 	if is_dead:
@@ -340,11 +422,32 @@ func can_see_point(world_pos: Vector3, stealth_factor: float = 1.0) -> bool:
 func add_suppression(amount: float) -> void:
 	if is_dead or amount <= 0.0:
 		return
-	suppression = clampf(suppression + amount, 0.0, 1.0)
-	_suppression_hold_timer = 1.45
-	if suppression >= SUPPRESSION_THRESHOLD and _ai_state != AIState.SUPPRESSED:
-		_ai_state = AIState.SUPPRESSED
-		_flank_timer = 0.0
+	var in_safe_cover: bool = _is_at_claimed_cover() and not _peek_active
+	var eff_amount: float = amount * 0.45 if in_safe_cover else amount
+	if _suppress_immune_timer > 0.0:
+		eff_amount *= 0.20
+	suppression = clampf(suppression + eff_amount, 0.0, 1.0)
+	if _ai_state == AIState.IN_COVER and _peek_active and suppression >= SUPPRESSION_THRESHOLD * 0.85 and _suppress_immune_timer <= 0.0:
+		_peek_active = false
+		_peek_burst_fired = false
+		_peek_timer = randf_range(1.0, 1.7)
+	# Never yank an enemy mid-scramble (SEEK_COVER) back onto open dirt in SUPPRESSED
+	if _ai_state == AIState.SEEK_COVER:
+		return
+	if suppression >= SUPPRESSION_THRESHOLD and _suppress_immune_timer <= 0.0:
+		if _ai_state != AIState.SUPPRESSED:
+			_ai_state = AIState.SUPPRESSED
+			_suppressed_pin_timer = 0.0
+			_flank_timer = 0.0
+			_flank_has_cover = false
+			_peek_active = false
+			_peek_burst_fired = false
+			_suppression_hold_timer = 0.85 if in_safe_cover else 1.25
+		else:
+			# Cap refresh while already suppressed so enemies stay ducked briefly then fight back
+			_suppression_hold_timer = maxf(_suppression_hold_timer, 0.36 if in_safe_cover else 0.58)
+	else:
+		_suppression_hold_timer = maxf(_suppression_hold_timer, 0.65 if in_safe_cover else 0.95)
 
 
 func alert_to(world_pos: Vector3) -> void:
@@ -410,13 +513,16 @@ func _update_timers_and_suppression(delta: float) -> void:
 		_burst_pause_timer = maxf(_burst_pause_timer - delta, 0.0)
 	if _flank_cooldown > 0.0:
 		_flank_cooldown = maxf(_flank_cooldown - delta, 0.0)
+	if _cover_seek_cooldown > 0.0:
+		_cover_seek_cooldown = maxf(_cover_seek_cooldown - delta, 0.0)
 	if _whiz_cooldown > 0.0:
 		_whiz_cooldown = maxf(_whiz_cooldown - delta, 0.0)
 	if _flinch_timer > 0.0:
 		_flinch_timer = maxf(_flinch_timer - delta, 0.0)
 	if _fire_anim_timer > 0.0:
 		_fire_anim_timer = maxf(_fire_anim_timer - delta, 0.0)
-	if _aim_acquire_timer > 0.0 and _has_target_los and _ai_state == AIState.ENGAGE:
+	var in_firing_posture: bool = (_ai_state == AIState.ENGAGE or (_ai_state == AIState.IN_COVER and _peek_active))
+	if _aim_acquire_timer > 0.0 and _has_target_los and in_firing_posture:
 		_aim_acquire_timer = maxf(_aim_acquire_timer - delta, 0.0)
 
 	if _reload_timer > 0.0:
@@ -424,17 +530,46 @@ func _update_timers_and_suppression(delta: float) -> void:
 		if _reload_timer <= 0.0:
 			_mag_ammo = maxi(mag_size, 1)
 
+	if _suppress_immune_timer > 0.0:
+		_suppress_immune_timer = maxf(_suppress_immune_timer - delta, 0.0)
+	if _ai_state == AIState.SUPPRESSED:
+		_suppressed_pin_timer += delta
+		# Prevent permanent freeze under continuous squad RPD suppression: break out after 2.3s with brief grit window
+		if _suppressed_pin_timer >= 2.3:
+			_suppressed_pin_timer = 0.0
+			_suppress_immune_timer = 2.0
+			_suppression_hold_timer = 0.0
+			suppression = minf(suppression, SUPPRESSION_RECOVER_THRESHOLD - 0.12)
+	else:
+		_suppressed_pin_timer = 0.0
+
+	var in_safe_cover: bool = _is_at_claimed_cover() and (_ai_state == AIState.IN_COVER or _ai_state == AIState.SUPPRESSED) and not _peek_active
+	var hold_drain_mult: float = 1.45 if in_safe_cover else 1.0
+	var decay_rate: float = 0.46 if in_safe_cover else SUPPRESSION_DECAY_RATE
 	if _suppression_hold_timer > 0.0:
-		_suppression_hold_timer = maxf(_suppression_hold_timer - delta, 0.0)
+		_suppression_hold_timer = maxf(_suppression_hold_timer - delta * hold_drain_mult, 0.0)
 	elif suppression > 0.0:
-		suppression = maxf(suppression - SUPPRESSION_DECAY_RATE * delta, 0.0)
+		suppression = maxf(suppression - decay_rate * delta, 0.0)
 
 	if _ai_state == AIState.SUPPRESSED and suppression < SUPPRESSION_RECOVER_THRESHOLD:
-		if is_instance_valid(_current_target) and _has_target_los and detection_meter >= 1.0:
-			_ai_state = AIState.ENGAGE
+		var has_t: bool = _has_last_known_pos or (is_instance_valid(_current_target) and _has_target_los)
+		var t_pos: Vector3 = _current_target.global_position if (is_instance_valid(_current_target) and _has_target_los) else _last_known_target_pos
+		if _has_claimed_cover and _is_at_claimed_cover():
+			if has_t and _is_claimed_cover_still_valid(t_pos, true):
+				suppression = minf(suppression, 0.20)
+				_enter_in_cover(randf_range(0.35, 0.85))
+			elif not has_t:
+				_release_enemy_cover()
+				_ai_state = AIState.PATROL
+			else:
+				_release_enemy_cover()
+				_enter_combat_or_cover(t_pos)
+		elif is_instance_valid(_current_target) and _has_target_los and detection_meter >= 1.0:
+			_enter_combat_or_cover(_current_target.global_position)
 		elif _has_last_known_pos and _alert_timer > 0.0:
 			_ai_state = AIState.ALERT
 		else:
+			_release_enemy_cover()
 			_ai_state = AIState.PATROL
 
 
@@ -524,17 +659,19 @@ func _scan_for_targets(delta: float) -> void:
 			if was_unengaged:
 				_aim_acquire_timer = maxf(_aim_acquire_timer, aim_acquire_sec)
 			if _ai_state == AIState.PATROL or _ai_state == AIState.ALERT:
-				_ai_state = AIState.ENGAGE
+				_enter_combat_or_cover(_last_known_target_pos)
 		elif detection_meter >= 0.35 and _ai_state == AIState.PATROL:
 			# Curious glance toward unconfirmed sighting without wallhack firing
 			_last_known_target_pos = _spotted_candidate.global_position
 			_has_last_known_pos = true
 	else:
-		detection_meter = maxf(detection_meter - DETECTION_DECAY_RATE * delta, 0.0)
+		var ducking_in_cover: bool = (_ai_state == AIState.IN_COVER and not _peek_active) or (_ai_state == AIState.SUPPRESSED and _is_at_claimed_cover())
+		var det_decay: float = DETECTION_DECAY_RATE * 0.15 if ducking_in_cover else DETECTION_DECAY_RATE
+		detection_meter = maxf(detection_meter - det_decay * delta, 0.0)
 		_has_target_los = false
 		_target_exposure_time = maxf(_target_exposure_time - delta * 1.4, 0.0)
 
-	if _has_target_los and is_instance_valid(_current_target) and _ai_state == AIState.ENGAGE:
+	if _has_target_los and is_instance_valid(_current_target) and (_ai_state == AIState.ENGAGE or (_ai_state == AIState.IN_COVER and _peek_active)):
 		_target_exposure_time = minf(_target_exposure_time + delta, 3.0)
 
 	_scan_timer -= delta
@@ -628,7 +765,7 @@ func _scan_for_targets(delta: float) -> void:
 			if lost_los_long:
 				_aim_acquire_timer = maxf(_aim_acquire_timer, aim_acquire_sec)
 			if _ai_state == AIState.PATROL or _ai_state == AIState.ALERT:
-				_ai_state = AIState.ENGAGE
+				_enter_combat_or_cover(_last_known_target_pos)
 	else:
 		_spotted_candidate = null
 		_best_sight_rate = 0.0
@@ -638,7 +775,8 @@ func _scan_for_targets(delta: float) -> void:
 
 func _step_ai_fsm(delta: float) -> void:
 	if not _has_target_los:
-		_time_without_los += delta
+		var ducking_in_cover: bool = (_ai_state == AIState.IN_COVER and not _peek_active) or (_ai_state == AIState.SUPPRESSED and _is_at_claimed_cover())
+		_time_without_los += delta * (0.20 if ducking_in_cover else 1.0)
 
 	match _ai_state:
 		AIState.PATROL:
@@ -651,6 +789,10 @@ func _step_ai_fsm(delta: float) -> void:
 			_process_flank_state(delta)
 		AIState.SUPPRESSED:
 			_process_suppressed_state(delta)
+		AIState.SEEK_COVER:
+			_process_seek_cover_state(delta)
+		AIState.IN_COVER:
+			_process_in_cover_state(delta)
 		_:
 			velocity.x = 0.0
 			velocity.z = 0.0
@@ -705,11 +847,18 @@ func _process_alert_state(delta: float) -> void:
 	_is_prone = false
 
 	if _has_target_los and detection_meter >= 1.0 and is_instance_valid(_current_target):
-		_ai_state = AIState.ENGAGE
+		_enter_combat_or_cover(_current_target.global_position)
 		return
 	if _alert_timer <= 0.0 or not _has_last_known_pos:
+		_release_enemy_cover()
 		_ai_state = AIState.PATROL
 		return
+
+	# Take cover when exposed in ALERT with LOS, incoming suppression, or while reloading
+	if not _is_at_claimed_cover() and (_has_target_los or _saw_any_candidate_last_scan or _reload_timer > 0.0 or suppression >= 0.25):
+		if _cover_seek_cooldown <= 0.0 and _try_seek_cover(_last_known_target_pos, global_position, COVER_SEARCH_RADIUS, -1, true):
+			_cover_seek_cooldown = randf_range(1.6, 2.6)
+			return
 
 	# ZERO WALLHACK: only looks toward & investigates _last_known_target_pos (heard gunfire / last visual spot)
 	var to_last: Vector3 = _last_known_target_pos - global_position
@@ -732,13 +881,28 @@ func _process_engage_state(delta: float) -> void:
 	if not is_instance_valid(_current_target) or not _is_valid_hostile(_current_target):
 		_current_target = null
 		_has_target_los = false
+		if not _has_last_known_pos:
+			_release_enemy_cover()
 		_ai_state = AIState.ALERT if _has_last_known_pos else AIState.PATROL
+		return
+
+	# If exposed in ENGAGE (or reloading while exposed), prioritize seeking tactical cover within 24m
+	var threat_ref: Vector3 = _current_target.global_position if _has_target_los else _last_known_target_pos
+	if not _is_at_claimed_cover() and (not is_static) and move_speed > 0.05:
+		var want_cover_now: bool = (_reload_timer > 0.0) or (_cover_seek_cooldown <= 0.0)
+		if want_cover_now:
+			if _try_seek_cover(threat_ref, global_position, COVER_SEARCH_RADIUS, -1, true):
+				_cover_seek_cooldown = randf_range(1.6, 2.6)
+				return
+			_cover_seek_cooldown = 2.2
+	elif _is_at_claimed_cover() and _is_claimed_cover_still_valid(threat_ref, true):
+		_enter_in_cover()
 		return
 
 	# ZERO WALLHACK MEMORY: When LOS breaks behind cover/smoke, NEVER read live target position!
 	if not _has_target_los:
 		if _time_without_los > 1.85:
-			if not is_static and flank_bias > 0.2 and _has_last_known_pos and _try_begin_flank(_last_known_target_pos):
+			if not is_static and _cover_hold_timer <= 0.0 and randf() < flank_bias * 0.45 and _has_last_known_pos and _try_begin_flank(_last_known_target_pos):
 				return
 			_ai_state = AIState.ALERT
 			return
@@ -767,10 +931,10 @@ func _process_engage_state(delta: float) -> void:
 	if dist > 0.1:
 		_face_direction(flat_to.normalized(), delta, 8.5)
 
-	# Periodically launch lateral flanking maneuver using confirmed position
-	if not is_static and move_speed > 0.05 and _flank_cooldown <= 0.0 and dist > 9.0 and dist < sight_range * 0.9:
-		_flank_cooldown = randf_range(3.8, 6.0)
-		if randf() < flank_bias:
+	# Periodically launch lateral flanking maneuver only when cover hold expired & disciplined flank roll passes
+	if not is_static and move_speed > 0.05 and _cover_hold_timer <= 0.0 and _flank_cooldown <= 0.0 and dist > 9.0 and dist < sight_range * 0.9:
+		_flank_cooldown = randf_range(4.5, 7.2)
+		if randf() < flank_bias * 0.45:
 			if _try_begin_flank(_last_known_target_pos):
 				return
 
@@ -789,9 +953,294 @@ func _process_engage_state(delta: float) -> void:
 	_is_crouching = calls_mortar or (desired_vel.length_squared() < 0.04 and archetype_id == "kr_rpd")
 	_is_prone = false
 
-	# First-shot aim-acquire window (0.35s): enemy raises rifle visibly before firing!
-	if _aim_acquire_timer <= 0.0:
+	# First-shot aim-acquire window (0.35s): strict no run-and-gun (must be moving <= 1.8 m/s)
+	if _aim_acquire_timer <= 0.0 and Vector2(velocity.x, velocity.z).length() <= MAX_FIRE_MOVE_SPEED:
 		_try_fire_burst(false, false)
+
+
+func _enter_combat_or_cover(threat_pos: Vector3) -> void:
+	if _has_claimed_cover and _is_at_claimed_cover() and _is_claimed_cover_still_valid(threat_pos, true):
+		_enter_in_cover()
+		return
+	if _cover_seek_cooldown <= 0.0 and _try_seek_cover(threat_pos, global_position, COVER_SEARCH_RADIUS, -1, true):
+		_cover_seek_cooldown = randf_range(1.6, 2.6)
+		return
+	_cover_seek_cooldown = maxf(_cover_seek_cooldown, 2.0)
+	_ai_state = AIState.ENGAGE
+
+
+func _enter_in_cover(initial_peek_delay: float = -1.0) -> void:
+	_ai_state = AIState.IN_COVER
+	_flank_has_cover = false
+	_cover_hold_timer = randf_range(4.8, 8.8)
+	_peek_active = false
+	_peek_burst_fired = false
+	_blocked_shot_streak = 0
+	_peek_timer = initial_peek_delay if initial_peek_delay >= 0.0 else randf_range(0.6, 1.4)
+	_is_crouching = true
+	_is_prone = false
+
+
+func _is_claimed_cover_still_valid(threat_pos: Vector3, has_threat: bool) -> bool:
+	if not _has_claimed_cover:
+		return false
+	if is_instance_valid(_level_builder) and _claimed_cover_id >= 0 and _level_builder.has_method("has_valid_cover_id"):
+		if not bool(_level_builder.call("has_valid_cover_id", _claimed_cover_id)):
+			return false
+	if has_threat:
+		var away: Vector3 = Vector3(_claimed_cover_pos.x - threat_pos.x, 0.0, _claimed_cover_pos.z - threat_pos.z)
+		var dist_t: float = away.length()
+		if dist_t < 3.5:
+			return false
+		if _claimed_cover_type != "trench" and dist_t > 0.5 and _claimed_cover_normal.length_squared() > 0.01:
+			if _claimed_cover_normal.normalized().dot(away / dist_t) < -0.10:
+				return false
+	return true
+
+
+func _try_seek_cover(
+	threat_pos: Vector3,
+	search_origin: Vector3 = Vector3.INF,
+	radius: float = COVER_SEARCH_RADIUS,
+	ignore_id: int = -1,
+	enter_seek_state: bool = true,
+	min_hop_dist: float = 0.0
+) -> bool:
+	if is_static or move_speed <= 0.05 or not is_instance_valid(_level_builder):
+		return false
+	if not _level_builder.has_method("find_best_cover_near"):
+		return false
+	var origin: Vector3 = global_position if not search_origin.is_finite() else search_origin
+	var use_probe: bool = min_hop_dist > 0.0 and _level_builder.has_method("claim_cover_id")
+	var query_claimer: String = "" if use_probe else _get_cover_claimer_id()
+	var raw: Variant = _level_builder.call("find_best_cover_near", origin, threat_pos, radius, query_claimer, ignore_id)
+	if not (raw is Dictionary) or (raw as Dictionary).is_empty():
+		return false
+	var d: Dictionary = raw as Dictionary
+	var pos_v: Variant = d.get("pos", null)
+	if not (pos_v is Vector3):
+		return false
+	var cpos: Vector3 = pos_v as Vector3
+	if not cpos.is_finite():
+		return false
+	var cid: int = int(d.get("id", -1))
+	if min_hop_dist > 0.0:
+		var hop_d: float = Vector2(cpos.x - global_position.x, cpos.z - global_position.z).length()
+		if hop_d < min_hop_dist:
+			return false
+	if use_probe and cid > 0:
+		if not bool(_level_builder.call("claim_cover_id", cid, _get_cover_claimer_id())):
+			return false
+	var cnrm_v: Variant = d.get("normal", Vector3.BACK)
+	var cnrm: Vector3 = cnrm_v as Vector3 if cnrm_v is Vector3 else Vector3.BACK
+	_has_claimed_cover = true
+	_claimed_cover_id = cid
+	_claimed_cover_pos = cpos
+	_claimed_cover_normal = Vector3(cnrm.x, 0.0, cnrm.z)
+	if _claimed_cover_normal.length_squared() > 0.001:
+		_claimed_cover_normal = _claimed_cover_normal.normalized()
+	_claimed_cover_height = float(d.get("height", 1.2))
+	_claimed_cover_type = str(d.get("cover_type", ""))
+	_blocked_shot_streak = 0
+
+	if enter_seek_state:
+		var dist: float = Vector2(cpos.x - global_position.x, cpos.z - global_position.z).length()
+		if dist <= COVER_ARRIVE_DIST:
+			_enter_in_cover()
+		else:
+			_ai_state = AIState.SEEK_COVER
+			_flank_has_cover = false
+			_cover_seek_timer = clampf(dist / maxf(move_speed, 2.0) + 3.0, 3.5, 9.0)
+			_peek_active = false
+			_peek_burst_fired = false
+			_is_crouching = false
+			_is_prone = false
+	return true
+
+
+func _process_seek_cover_state(delta: float) -> void:
+	_is_prone = false
+	_peek_active = false
+	if is_static or not _has_claimed_cover:
+		_release_enemy_cover()
+		_ai_state = AIState.ENGAGE if (is_instance_valid(_current_target) and _has_target_los and detection_meter >= 1.0) else (AIState.ALERT if _has_last_known_pos else AIState.PATROL)
+		return
+
+	var has_t: bool = _has_last_known_pos or (is_instance_valid(_current_target) and _has_target_los)
+	var t_pos: Vector3 = _current_target.global_position if (is_instance_valid(_current_target) and _has_target_los) else _last_known_target_pos
+	if not _is_claimed_cover_still_valid(t_pos, has_t):
+		_release_enemy_cover()
+		_cover_seek_cooldown = 1.4
+		_ai_state = AIState.ENGAGE if (is_instance_valid(_current_target) and _has_target_los and detection_meter >= 1.0) else (AIState.ALERT if _has_last_known_pos else AIState.PATROL)
+		return
+
+	_cover_seek_timer -= delta
+	var to_cov: Vector3 = _claimed_cover_pos - global_position
+	to_cov.y = 0.0
+	var dist: float = to_cov.length()
+	if dist <= COVER_ARRIVE_DIST:
+		_enter_in_cover()
+		velocity.x = lerpf(velocity.x, 0.0, minf(delta * 12.0, 1.0))
+		velocity.z = lerpf(velocity.z, 0.0, minf(delta * 12.0, 1.0))
+		return
+
+	if _cover_seek_timer <= 0.0:
+		_release_enemy_cover()
+		_cover_seek_cooldown = 2.6
+		_ai_state = AIState.ENGAGE if (is_instance_valid(_current_target) and _has_target_los and detection_meter >= 1.0) else (AIState.ALERT if _has_last_known_pos else AIState.PATROL)
+		return
+
+	var move_dir: Vector3 = _avoid_immediate_obstacle(to_cov.normalized())
+	_face_direction(move_dir, delta, 9.0)
+	var run_spd: float = move_speed * (1.12 if dist > 3.8 else 0.88)
+	_is_crouching = (_reload_timer > 0.0 or suppression >= 0.40) and dist < 3.6
+	if _is_crouching:
+		run_spd = minf(run_spd, move_speed * 0.65)
+	velocity.x = lerpf(velocity.x, move_dir.x * run_spd, minf(delta * 8.5, 1.0))
+	velocity.z = lerpf(velocity.z, move_dir.z * run_spd, minf(delta * 8.5, 1.0))
+
+
+func _process_in_cover_state(delta: float) -> void:
+	_is_prone = false
+	if is_instance_valid(_current_target) and not _is_valid_hostile(_current_target):
+		_current_target = null
+		_has_target_los = false
+
+	var has_threat: bool = false
+	var threat_pos: Vector3 = _last_known_target_pos
+	if is_instance_valid(_current_target) and _has_target_los:
+		threat_pos = _current_target.global_position
+		_last_known_target_pos = threat_pos
+		_has_last_known_pos = true
+		has_threat = true
+	elif _has_last_known_pos:
+		has_threat = true
+
+	if not has_threat:
+		_release_enemy_cover()
+		_ai_state = AIState.PATROL
+		return
+
+	if not _is_claimed_cover_still_valid(threat_pos, true):
+		var old_id: int = _claimed_cover_id
+		_release_enemy_cover()
+		if _try_seek_cover(threat_pos, global_position, COVER_SEARCH_RADIUS, old_id, true):
+			_cover_seek_cooldown = 1.8
+			return
+		_ai_state = AIState.ENGAGE if (is_instance_valid(_current_target) and _has_target_los) else AIState.ALERT
+		return
+
+	# Stay firmly anchored behind claimed cover instead of pacing in the open
+	var to_cov: Vector3 = _claimed_cover_pos - global_position
+	to_cov.y = 0.0
+	var cov_dist: float = to_cov.length()
+	if cov_dist > 1.8:
+		_ai_state = AIState.SEEK_COVER
+		_cover_seek_timer = 4.0
+		_peek_active = false
+		return
+	elif cov_dist > 0.45:
+		var pull_spd: float = minf(move_speed * 0.42, cov_dist * 2.8)
+		var pull_dir: Vector3 = to_cov / cov_dist
+		velocity.x = lerpf(velocity.x, pull_dir.x * pull_spd, minf(delta * 8.0, 1.0))
+		velocity.z = lerpf(velocity.z, pull_dir.z * pull_spd, minf(delta * 8.0, 1.0))
+	else:
+		velocity.x = lerpf(velocity.x, 0.0, minf(delta * 12.0, 1.0))
+		velocity.z = lerpf(velocity.z, 0.0, minf(delta * 12.0, 1.0))
+
+	var flat_to: Vector3 = threat_pos - global_position
+	flat_to.y = 0.0
+	if flat_to.length_squared() > 0.05:
+		_face_direction(flat_to.normalized(), delta, 7.5)
+
+	if _reload_timer > 0.0 or suppression >= SUPPRESSION_THRESHOLD:
+		_peek_active = false
+		_peek_burst_fired = false
+		_peek_timer = maxf(_peek_timer, randf_range(0.8, 1.4))
+		_is_crouching = true
+		return
+
+	if _cover_hold_timer > 0.0:
+		_cover_hold_timer = maxf(_cover_hold_timer - delta, 0.0)
+	else:
+		if not is_static and move_speed > 0.05 and _flank_cooldown <= 0.0:
+			_flank_cooldown = randf_range(4.8, 7.6)
+			if randf() < flank_bias * 0.45:
+				if _try_begin_flank(threat_pos):
+					return
+		if _time_without_los > 6.5:
+			_release_enemy_cover()
+			_ai_state = AIState.ALERT
+			_alert_timer = maxf(_alert_timer, 6.0)
+			return
+		_cover_hold_timer = randf_range(4.8, 8.8)
+
+	# Explicit duck -> peek -> short burst -> duck cadence
+	if not _peek_active:
+		_is_crouching = true
+		_peek_timer -= delta
+		if _peek_timer <= 0.0:
+			var can_peek: bool = false
+			var stand_eye: Vector3 = global_position + Vector3(0.0, 1.54, 0.0)
+			var eff_range: float = _get_effective_vision_range()
+			if is_instance_valid(_current_target) and _is_valid_hostile(_current_target):
+				if global_position.distance_to(_current_target.global_position) <= eff_range and _compute_vision_cone_mult(_current_target.global_position) > 0.0:
+					var aim_pt: Vector3 = _get_target_aim_point(_current_target)
+					if _has_los_from_point(stand_eye, _current_target, aim_pt):
+						can_peek = true
+						_has_target_los = true
+						detection_meter = 1.0
+						_last_known_target_pos = _current_target.global_position
+						_has_last_known_pos = true
+						_time_without_los = 0.0
+			if not can_peek and _has_last_known_pos and global_position.distance_to(_last_known_target_pos) <= eff_range and _time_without_los < 5.0:
+				can_peek = true
+			if can_peek:
+				_peek_active = true
+				_peek_timer = randf_range(1.1, 1.8)
+				_peek_burst_fired = false
+				_is_crouching = false
+				_burst_pause_timer = 0.0
+				if fires_rockets:
+					_burst_shots_left = 1
+				elif weapon_id == GameConstants.WEAPON_RPD:
+					_burst_shots_left = randi_range(4, 6)
+				else:
+					_burst_shots_left = randi_range(2, 4)
+				_aim_acquire_timer = maxf(_aim_acquire_timer, minf(aim_acquire_sec, 0.24))
+				_scan_timer = minf(_scan_timer, 0.04)
+			else:
+				_peek_timer = randf_range(1.4, 2.6)
+	else:
+		_is_crouching = false
+		_peek_timer -= delta
+		var h_spd: float = Vector2(velocity.x, velocity.z).length()
+		if _crouch_blend < 0.42 and h_spd <= MAX_FIRE_MOVE_SPEED and _aim_acquire_timer <= 0.0 and not _peek_burst_fired:
+			var fired: bool = false
+			if is_instance_valid(_current_target) and _is_valid_hostile(_current_target) and _has_target_los and detection_meter >= 0.55:
+				fired = _try_fire_at_point(_get_target_aim_point(_current_target), false, false, false)
+			elif _has_last_known_pos and _blind_suppress_shots_left > 0 and _time_without_los < 2.2 and not fires_rockets:
+				fired = _try_fire_at_point(_last_known_target_pos + Vector3(0.0, 1.0, 0.0), false, false, true)
+				if fired:
+					_blind_suppress_shots_left -= 1
+			if fired and (_burst_pause_timer > 0.0 or _reload_timer > 0.0):
+				_peek_burst_fired = true
+		if _peek_burst_fired or _peek_timer <= 0.0 or _blocked_shot_streak >= 3:
+			var was_blocked: bool = _blocked_shot_streak >= 3
+			_peek_active = false
+			_peek_burst_fired = false
+			_peek_timer = randf_range(1.5, 2.7)
+			_is_crouching = true
+			if was_blocked:
+				_blocked_shot_streak = 0
+				_cover_hold_timer = 0.0
+				_flank_cooldown = 0.0
+				var bad_id: int = _claimed_cover_id
+				if not _try_seek_cover(threat_pos, global_position, COVER_SEARCH_RADIUS, bad_id, true):
+					_release_enemy_cover()
+					_cover_seek_cooldown = 2.6
+					_ai_state = AIState.ENGAGE if (is_instance_valid(_current_target) and _has_target_los) else AIState.ALERT
+				return
 
 
 func _process_flank_state(delta: float) -> void:
@@ -802,28 +1251,41 @@ func _process_flank_state(delta: float) -> void:
 	to_flank.y = 0.0
 	var dist_to_pt: float = to_flank.length()
 
-	if is_static or _flank_timer <= 0.0 or dist_to_pt < 1.6:
-		_ai_state = AIState.ENGAGE if (is_instance_valid(_current_target) and _has_target_los and detection_meter >= 1.0) else AIState.ALERT
+	if is_static or _flank_timer <= 0.0 or dist_to_pt < 1.5:
+		if _flank_has_cover and _has_claimed_cover and dist_to_pt <= 1.8:
+			_enter_in_cover()
+		elif is_instance_valid(_current_target) and _has_target_los and detection_meter >= 1.0:
+			_enter_combat_or_cover(_current_target.global_position)
+		else:
+			if _flank_has_cover and dist_to_pt > 1.8:
+				_release_enemy_cover()
+			_flank_has_cover = false
+			_ai_state = AIState.ALERT
 		return
 
 	var move_dir: Vector3 = _avoid_immediate_obstacle(to_flank.normalized())
 	_face_direction(move_dir, delta, 9.0)
-	var sprint_spd: float = move_speed * 1.22
+	var sprint_spd: float = move_speed * 1.18
 	velocity.x = lerpf(velocity.x, move_dir.x * sprint_spd, minf(delta * 8.5, 1.0))
 	velocity.z = lerpf(velocity.z, move_dir.z * sprint_spd, minf(delta * 8.5, 1.0))
-
-	# Snap-shot while flanking ONLY if physical LOS is currently confirmed & aim acquired
-	if _has_target_los and detection_meter >= 1.0 and _aim_acquire_timer <= 0.0 and is_instance_valid(_current_target):
-		_try_fire_burst(false, true)
+	# Strict no run-and-gun: never fire while sprinting to a flank position
 
 
 func _process_suppressed_state(delta: float) -> void:
 	_is_crouching = true
 	_is_prone = false
+	_peek_active = false
 	velocity.x = lerpf(velocity.x, 0.0, minf(delta * 10.0, 1.0))
 	velocity.z = lerpf(velocity.z, 0.0, minf(delta * 10.0, 1.0))
 
-	# ZERO WALLHACK: face last known position (or visible target), only blind-fire if LOS confirmed
+	# If suppressed while caught in the open (after brief initial flinch), scramble to nearest cover
+	if not is_static and not _is_at_claimed_cover() and _suppression_hold_timer < 1.05 and _cover_seek_cooldown <= 0.0 and _has_last_known_pos:
+		if _try_seek_cover(_last_known_target_pos, global_position, COVER_SEARCH_RADIUS, -1, true):
+			_cover_seek_cooldown = 2.2
+			return
+		_cover_seek_cooldown = 1.6
+
+	# ZERO WALLHACK: face last known position (or visible target); stay pinned and do NOT fire while suppressed
 	var look_pos: Vector3 = _last_known_target_pos
 	if _has_target_los and is_instance_valid(_current_target):
 		look_pos = _current_target.global_position
@@ -832,8 +1294,6 @@ func _process_suppressed_state(delta: float) -> void:
 		flat_to.y = 0.0
 		if flat_to.length() > 0.1:
 			_face_direction(flat_to.normalized(), delta, 4.5)
-	if _has_target_los and detection_meter >= 1.0 and _aim_acquire_timer <= 0.0 and is_instance_valid(_current_target):
-		_try_fire_burst(true, false)
 
 
 func _try_begin_flank(anchor_pos: Vector3) -> bool:
@@ -846,6 +1306,21 @@ func _try_begin_flank(anchor_pos: Vector3) -> bool:
 
 	_flank_side = -_flank_side
 	var side_order: Array[float] = [_flank_side, -_flank_side]
+	var prev_cover_id: int = _claimed_cover_id
+
+	# Prefer a real cover node offset laterally from the target instead of random open dirt
+	if is_instance_valid(_level_builder) and _level_builder.has_method("find_best_cover_near"):
+		for s in side_order:
+			var lat_anchor: Vector3 = global_position + right * (FLANK_LATERAL_DIST * s) + fwd * randf_range(1.5, 5.0)
+			if _try_seek_cover(anchor_pos, lat_anchor, 12.0, prev_cover_id, false, 3.5):
+				var hop_dist: float = Vector2(_claimed_cover_pos.x - global_position.x, _claimed_cover_pos.z - global_position.z).length()
+				_flank_target_pos = _claimed_cover_pos
+				_flank_has_cover = true
+				_flank_timer = clampf(hop_dist / maxf(move_speed, 2.0) + 2.8, 3.8, 7.5)
+				_peek_active = false
+				_ai_state = AIState.FLANK
+				return true
+
 	var world: World3D = get_world_3d()
 	var space: PhysicsDirectSpaceState3D = world.direct_space_state if world != null else null
 
@@ -866,8 +1341,11 @@ func _try_begin_flank(anchor_pos: Vector3) -> bool:
 				if hp.distance_to(probe_from) < 3.5:
 					continue
 				cand = Vector3(hp.x, global_position.y, hp.z) - (cand - global_position).normalized() * 1.1
+		_release_enemy_cover()
 		_flank_target_pos = cand
+		_flank_has_cover = false
 		_flank_timer = 4.0
+		_peek_active = false
 		_ai_state = AIState.FLANK
 		return true
 
@@ -894,6 +1372,16 @@ func _avoid_immediate_obstacle(desired_dir: Vector3) -> Vector3:
 # --- Realistic Physical Ballistic Burst Fire, Rockets & Mortar Crew ---
 
 func _try_fire_burst(is_suppressed: bool, is_flanking: bool) -> void:
+	var h_spd: float = Vector2(velocity.x, velocity.z).length()
+	if (
+		h_spd > MAX_FIRE_MOVE_SPEED
+		or _reload_timer > 0.0
+		or _ai_state == AIState.SEEK_COVER
+		or _ai_state == AIState.FLANK
+		or _ai_state == AIState.SUPPRESSED
+		or (_ai_state == AIState.IN_COVER and not _peek_active)
+	):
+		return
 	if not is_instance_valid(_current_target):
 		return
 	var target_aim: Vector3 = _get_target_aim_point(_current_target)
@@ -901,16 +1389,53 @@ func _try_fire_burst(is_suppressed: bool, is_flanking: bool) -> void:
 
 
 func _try_fire_at_point(target_aim: Vector3, is_suppressed: bool, is_flanking: bool, is_blind_lkp: bool) -> bool:
-	if _reload_timer > 0.0 or _fire_cooldown > 0.0 or _burst_pause_timer > 0.0:
+	var h_spd: float = Vector2(velocity.x, velocity.z).length()
+	if (
+		h_spd > MAX_FIRE_MOVE_SPEED
+		or _reload_timer > 0.0
+		or _ai_state == AIState.SEEK_COVER
+		or _ai_state == AIState.FLANK
+		or _ai_state == AIState.SUPPRESSED
+		or (_ai_state == AIState.IN_COVER and not _peek_active)
+	):
+		return false
+	if _fire_cooldown > 0.0 or _burst_pause_timer > 0.0:
 		return false
 
 	if _burst_shots_left <= 0:
-		_burst_shots_left = maxi(burst_len, 1)
+		if fires_rockets:
+			_burst_shots_left = 1
+		elif weapon_id == GameConstants.WEAPON_RPD:
+			_burst_shots_left = clampi(burst_len, 4, 6)
+		else:
+			_burst_shots_left = clampi(burst_len, 1, 4)
 
 	var muzzle_pos: Vector3 = _get_muzzle_world_pos()
-	var base_dir: Vector3 = (target_aim - muzzle_pos).normalized()
-	if base_dir.length_squared() < 0.001:
-		base_dir = -global_transform.basis.z.normalized()
+	var to_aim: Vector3 = target_aim - muzzle_pos
+	var aim_dist: float = to_aim.length()
+	var base_dir: Vector3 = to_aim / aim_dist if aim_dist > 0.03 else -global_transform.basis.z.normalized()
+
+	# Muzzle-clearance raycast: do not shoot into own sandbag/cover!
+	var world: World3D = get_world_3d()
+	if world != null and world.direct_space_state != null:
+		var check_dist: float = minf(MUZZLE_CLEARANCE_DIST, maxf(aim_dist - 0.15, 0.12))
+		var clear_mask: int = GameConstants.LAYER_WORLD_STATIC | GameConstants.LAYER_DESTRUCTIBLE
+		var cq: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(muzzle_pos, muzzle_pos + base_dir * check_dist, clear_mask)
+		cq.exclude = [get_rid()]
+		if not world.direct_space_state.intersect_ray(cq).is_empty():
+			var raised_muzzle: Vector3 = muzzle_pos + Vector3(0.0, MUZZLE_PEEK_RAISE_Y, 0.0)
+			var raised_to: Vector3 = target_aim - raised_muzzle
+			var raised_dir: Vector3 = raised_to.normalized() if raised_to.length_squared() > 0.001 else base_dir
+			var rq: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(raised_muzzle, raised_muzzle + raised_dir * check_dist, clear_mask)
+			rq.exclude = [get_rid()]
+			if not world.direct_space_state.intersect_ray(rq).is_empty():
+				_blocked_shot_streak += 1
+				_fire_cooldown = maxf(_fire_cooldown, 0.25)
+				return false
+			muzzle_pos = raised_muzzle
+			base_dir = raised_dir
+			_is_crouching = false
+	_blocked_shot_streak = 0
 
 	# Realistic spread: slightly wider on first exposure, tightens over 2.5s if target stays exposed in open!
 	var exposure_t: float = clampf(_target_exposure_time / 2.5, 0.0, 1.0)
@@ -1142,7 +1667,13 @@ func _apply_movement_and_gravity(delta: float) -> void:
 
 
 func _sync_hitboxes_and_animate(delta: float) -> void:
-	var want_crouch: bool = (_ai_state == AIState.SUPPRESSED or _is_crouching or (calls_mortar and _ai_state != AIState.FLANK))
+	var want_crouch: bool = (
+		_ai_state == AIState.SUPPRESSED
+		or (_ai_state == AIState.IN_COVER and not _peek_active)
+		or _is_crouching
+		or _reload_timer > 0.0
+		or (calls_mortar and _ai_state != AIState.FLANK and _ai_state != AIState.SEEK_COVER)
+	)
 	var target_crouch: float = 1.0 if want_crouch else 0.0
 	_crouch_blend = move_toward(_crouch_blend, target_crouch, delta * 5.2)
 
@@ -1168,13 +1699,13 @@ func _sync_hitboxes_and_animate(delta: float) -> void:
 		elif horiz_speed > 0.30:
 			if want_crouch:
 				rig_animator.play_state("crouch_walk", 0.14)
-			elif _ai_state == AIState.FLANK or horiz_speed > maxf(move_speed * 0.85, 3.8):
+			elif _ai_state == AIState.FLANK or _ai_state == AIState.SEEK_COVER or horiz_speed > maxf(move_speed * 0.85, 3.8):
 				rig_animator.play_state("run_combat", 0.14)
 			else:
 				rig_animator.play_state("walk_tactical", 0.16)
 		elif want_crouch:
 			rig_animator.play_state("crouch_idle", 0.16)
-		elif _ai_state == AIState.ENGAGE and (_has_target_los or _aim_acquire_timer > 0.0):
+		elif (_ai_state == AIState.ENGAGE or (_ai_state == AIState.IN_COVER and _peek_active)) and (_has_target_los or _aim_acquire_timer > 0.0):
 			rig_animator.play_state("aim_fire", 0.14)
 		else:
 			rig_animator.play_state("idle_ready", 0.18)
@@ -1226,6 +1757,7 @@ func _on_died(attacker_name: String, killer_weapon_name: String, is_headshot: bo
 		return
 	is_dead = true
 	_ai_state = AIState.DEAD
+	_release_enemy_cover()
 	velocity = Vector3.ZERO
 	_has_target_los = false
 	detection_meter = 0.0
@@ -1350,6 +1882,8 @@ func _on_global_weapon_fired(fired_weapon_id: String, muzzle_pos: Vector3, direc
 			var sup_val: float = 0.22 if wid_l.contains("rpd") or wid_l.contains("dshk") else 0.13
 			if wid_l.contains("b41") or wid_l.contains("cannon"):
 				sup_val = 0.45
+			if not is_player:
+				sup_val *= 0.38
 			add_suppression(sup_val)
 			alert_to(muzzle_pos)
 
@@ -1562,10 +2096,16 @@ func _is_valid_hostile(node: Node3D) -> bool:
 
 
 func _has_los_to_node(target: Node3D, target_pos: Vector3) -> bool:
+	var eye_origin: Vector3 = get_eye_world_pos()
+	if _ai_state == AIState.IN_COVER and _peek_active:
+		eye_origin.y = maxf(eye_origin.y, global_position.y + 1.50)
+	return _has_los_from_point(eye_origin, target, target_pos)
+
+
+func _has_los_from_point(eye_origin: Vector3, target: Node3D, target_pos: Vector3) -> bool:
 	var world: World3D = get_world_3d()
 	if world == null or world.direct_space_state == null:
 		return false
-	var eye_origin: Vector3 = get_eye_world_pos()
 	if eye_origin.distance_squared_to(target_pos) < 0.04:
 		return true
 
@@ -1732,7 +2272,7 @@ static func _init_fallback_archetypes() -> void:
 			"weapon": "akm", "weapon_display_name": "AKM 7.62mm",
 			"max_hp": 85.0, "speed": 4.2, "fire_rate": 0.22, "burst_len": 3, "burst_pause": 1.25, "mag_size": 30,
 			"damage": 12.0, "accuracy": 0.72, "sight_range": 66.0, "vision_cone_deg": 110.0, "aim_acquire_sec": 0.35, "detection_rate": 1.95,
-			"preferred_range": 24.0, "flank_bias": 0.45, "suppression_power": 0.11, "is_static": false,
+			"preferred_range": 24.0, "flank_bias": 0.34, "suppression_power": 0.11, "is_static": false,
 			"fires_rockets": false, "calls_mortar": false, "model_path": DEFAULT_MODEL_PATH,
 		},
 		"kr_rpd": {
@@ -1748,7 +2288,7 @@ static func _init_fallback_archetypes() -> void:
 			"weapon": "b41", "weapon_display_name": "B40 chống tăng",
 			"max_hp": 105.0, "speed": 3.6, "fire_rate": 4.8, "burst_len": 1, "burst_pause": 3.6, "mag_size": 1,
 			"damage": 80.0, "accuracy": 0.78, "sight_range": 70.0, "vision_cone_deg": 110.0, "aim_acquire_sec": 0.45, "detection_rate": 1.80,
-			"preferred_range": 38.0, "flank_bias": 0.25, "suppression_power": 0.22, "is_static": false,
+			"preferred_range": 38.0, "flank_bias": 0.28, "suppression_power": 0.22, "is_static": false,
 			"fires_rockets": true, "calls_mortar": false, "model_path": DEFAULT_MODEL_PATH,
 		},
 		"kr_officer": {
@@ -1756,13 +2296,13 @@ static func _init_fallback_archetypes() -> void:
 			"weapon": "akm", "weapon_display_name": "AKM 7.62mm",
 			"max_hp": 130.0, "speed": 4.6, "fire_rate": 0.19, "burst_len": 4, "burst_pause": 1.05, "mag_size": 30,
 			"damage": 13.5, "accuracy": 0.79, "sight_range": 68.0, "vision_cone_deg": 110.0, "aim_acquire_sec": 0.30, "detection_rate": 2.20,
-			"preferred_range": 22.0, "flank_bias": 0.65, "suppression_power": 0.13, "is_static": false,
+			"preferred_range": 22.0, "flank_bias": 0.42, "suppression_power": 0.13, "is_static": false,
 			"fires_rockets": false, "calls_mortar": false, "model_path": DEFAULT_MODEL_PATH,
 		},
 		"kr_dshk_gunner": {
 			"display_name": "Xạ thủ đại liên DShK 12.7mm",
 			"weapon": "rpd", "weapon_display_name": "DShK 12.7mm",
-			"max_hp": 140.0, "speed": 0.0, "fire_rate": 0.16, "burst_len": 7, "burst_pause": 1.95, "mag_size": 100,
+			"max_hp": 140.0, "speed": 0.0, "fire_rate": 0.16, "burst_len": 6, "burst_pause": 1.95, "mag_size": 100,
 			"damage": 15.0, "accuracy": 0.68, "sight_range": 82.0, "vision_cone_deg": 100.0, "aim_acquire_sec": 0.35, "detection_rate": 2.10,
 			"preferred_range": 48.0, "flank_bias": 0.0, "suppression_power": 0.30, "is_static": true,
 			"fires_rockets": false, "calls_mortar": false, "model_path": DEFAULT_MODEL_PATH,

@@ -39,6 +39,7 @@ var _ammo_crates: Array[Dictionary] = []
 var _chapter_id: String = ""
 var _chapter_data: Dictionary = {}
 var _is_loaded: bool = false
+var _cleaned_up: bool = false
 var _is_paused: bool = false
 var _after_action_showing: bool = false
 var _hud_editor_open: bool = false
@@ -129,7 +130,7 @@ func _audio() -> Node:
 
 func _ready() -> void:
 	name = "BattleLevel"
-	process_mode = Node.PROCESS_MODE_INHERIT
+	process_mode = Node.PROCESS_MODE_PAUSABLE
 	_ensure_systems_and_ui()
 	_connect_event_bus()
 
@@ -181,6 +182,7 @@ func load_chapter(chapter_id: String) -> bool:
 	_chapter_id = chapter_id
 	_chapter_data = ch_data.duplicate(true)
 	_is_loaded = true
+	_cleaned_up = false
 	_is_paused = false
 	_after_action_showing = false
 	_hud_editor_open = false
@@ -275,6 +277,9 @@ func load_chapter(chapter_id: String) -> bool:
 
 
 func cleanup_level() -> void:
+	if _cleaned_up and not _is_loaded and not is_instance_valid(_player) and _squad.is_empty():
+		return
+	_cleaned_up = true
 	_is_loaded = false
 	_is_paused = false
 	_after_action_showing = false
@@ -343,8 +348,8 @@ func cleanup_level() -> void:
 
 	if is_instance_valid(_hud) and _hud.has_method("reset_hud_state"):
 		_hud.call("reset_hud_state")
-	if is_instance_valid(_pause_ui) and _pause_ui.has_method("close_panel"):
-		_pause_ui.call("close_panel")
+	if is_instance_valid(_pause_ui):
+		_pause_ui.visible = false
 	if is_instance_valid(_after_action_ui) and _after_action_ui.has_method("hide_overlay"):
 		_after_action_ui.call("hide_overlay")
 
@@ -429,6 +434,8 @@ func toggle_pause() -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		if is_instance_valid(_touch_overlay) and _touch_overlay.has_method("reset_all_touches"):
 			_touch_overlay.call("reset_all_touches")
+		if is_instance_valid(_hud) and _hud.has_method("reset_pause_input"):
+			_hud.call("reset_pause_input")
 		if is_instance_valid(_pause_ui) and _pause_ui.has_method("open_pause"):
 			_pause_ui.call("open_pause", true)
 
@@ -536,6 +543,8 @@ func _build_ui_stack() -> void:
 	_touch_overlay = _instantiate_control_script(TOUCH_CONTROLS_PATH, "TouchControlsOverlay")
 	if is_instance_valid(_touch_overlay):
 		_layer_touch.add_child(_touch_overlay)
+		if is_instance_valid(_hud) and _touch_overlay.has_method("set_excluded_rect_provider") and _hud.has_method("get_pause_button_rect"):
+			_touch_overlay.call("set_excluded_rect_provider", Callable(_hud, "get_pause_button_rect"))
 
 	# Layer 4: Harmless Disabled SquadWheel Stub (SquadCommandWheel replaced by 1-Tap Tactical Ping)
 	_layer_wheel = CanvasLayer.new()
@@ -854,10 +863,16 @@ func _register_ammo_crates(built_crates: Variant, chapter_crates: Variant) -> vo
 func _unhandled_input(event: InputEvent) -> void:
 	if not _is_loaded or _after_action_showing:
 		return
+	var vp: Viewport = get_viewport()
+	if vp != null and vp.is_input_handled():
+		return
 
-	if event.is_action_pressed("pause_menu"):
+	var is_pause_press: bool = InputMap.has_action(&"pause_menu") and event.is_action_pressed(&"pause_menu")
+	if not is_pause_press and event is InputEventKey:
+		var ke: InputEventKey = event as InputEventKey
+		is_pause_press = ke.pressed and not ke.echo and (ke.keycode == KEY_ESCAPE or ke.physical_keycode == KEY_ESCAPE)
+	if is_pause_press:
 		toggle_pause()
-		var vp: Viewport = get_viewport()
 		if vp != null:
 			vp.set_input_as_handled()
 		return
@@ -1196,7 +1211,8 @@ func _on_pause_ui_closed() -> void:
 		var tree: SceneTree = get_tree()
 		if tree != null:
 			tree.paused = false
-	_restore_touch_controls_visibility()
+	if _is_loaded and not _after_action_showing:
+		_restore_touch_controls_visibility()
 
 
 func _on_mission_completed(_chapter_id_done: String, stats: Dictionary) -> void:

@@ -566,12 +566,18 @@ func set_firing(active: bool) -> void:
 
 func set_ads(active: bool) -> void:
 	_ads_requested = active
+	if not active:
+		_hold_ads_active = false
 	var effective: bool = _compute_effective_ads_request()
 	if effective != _last_emitted_ads:
 		_last_emitted_ads = effective
 		var eb: Node = _eb()
 		if eb != null:
 			eb.emit_signal("weapon_ads_changed", effective, get_current_weapon_id())
+
+
+func is_actions_blocked() -> bool:
+	return _actions_blocked
 
 
 func set_actions_blocked(blocked: bool) -> void:
@@ -1001,25 +1007,24 @@ func _try_fire() -> void:
 	# Compute stance, bipod, mount & fire-mode recoil modifiers
 	var recoil_scale: float = 1.0
 	if bipod_deployed:
-		recoil_scale = float(st.get("bipod_recoil_mult", 0.25)) # -75% RPD bipod recoil
+		recoil_scale = float(st.get("bipod_recoil_mult", 0.28)) # -72% RPD bipod recoil
 	elif is_prone:
-		recoil_scale = 0.35 # -65% prone recoil
+		recoil_scale = 0.38 # -62% prone recoil
 	elif is_cover_mounted:
 		recoil_scale = 0.45 # -55% cover-mount recoil
 	elif is_crouching:
-		recoil_scale = 0.82
-	if ads_weight > 0.5:
-		recoil_scale *= 0.80
+		recoil_scale = 0.80
+	recoil_scale *= lerpf(1.0, 0.56, ads_weight)
 	if is_semi_precision:
-		recoil_scale *= 0.80 # -20% recoil in SEMI mode
+		recoil_scale *= 0.78 # -22% recoil in SEMI mode
 
-	var kick_z: float = float(st.get("kick_z", st.get("recoil_kick_z", 0.042))) * recoil_scale
-	var pitch_deg: float = float(st.get("recoil_pitch", 2.0)) * recoil_scale
-	var yaw_range: float = float(st.get("recoil_yaw", 0.6)) * recoil_scale
+	var kick_z: float = minf(float(st.get("kick_z", st.get("recoil_kick_z", 0.018))) * recoil_scale, 0.042)
+	var pitch_deg: float = float(st.get("recoil_pitch", 0.72)) * recoil_scale
+	var yaw_range: float = float(st.get("recoil_yaw", 0.34)) * recoil_scale
 	var right_bias: float = float(st.get("recoil_right_bias", 0.0)) * recoil_scale
 	# Negative yaw rotates clockwise (right) in Godot right-handed Y-up space
 	var yaw_deg: float = randf_range(-yaw_range, yaw_range) - right_bias
-	var roll_kick_deg: float = float(st.get("camera_roll_kick", 0.85)) * recoil_scale * (1.0 if randf() > 0.35 else -1.0)
+	var roll_kick_deg: float = float(st.get("camera_roll_kick", 0.42)) * recoil_scale * (1.0 if randf() > 0.35 else -1.0)
 
 	if is_instance_valid(fp_animator):
 		fp_animator.notify_shot_fired(w_id, mag, kick_z, pitch_deg, roll_kick_deg)
@@ -1321,7 +1326,7 @@ func _update_viewmodel_kinesthetics(delta: float) -> void:
 
 	# Smooth camera-aligned ADS interpolation from exact weapons.json hip_pos -> ads_pos
 	var hip_pos: Vector3 = _arr_to_vec3(st.get("hip_pos", [0.145, -0.155, -0.34]), Vector3(0.145, -0.155, -0.34))
-	var ads_pos: Vector3 = _arr_to_vec3(st.get("ads_pos", [0.0, -0.0575, -0.19]), Vector3(0.0, -0.0575, -0.19))
+	var ads_pos: Vector3 = _arr_to_vec3(st.get("ads_pos", [0.0, -0.0655, -0.225]), Vector3(0.0, -0.0655, -0.225))
 	var ads_smooth: float = ads_weight * ads_weight * (3.0 - 2.0 * ads_weight)
 	var base_pos: Vector3 = hip_pos.lerp(ads_pos, ads_smooth)
 
@@ -1374,8 +1379,16 @@ func _on_touch_grenade_cycle_pressed() -> void:
 
 
 func _on_touch_ads_state(is_holding: bool) -> void:
-	_hold_ads_active = is_holding
-	set_ads(is_holding)
+	if not is_holding:
+		_hold_ads_active = false
+		set_ads(false)
+		return
+	if is_reloading or _actions_blocked or _is_player_bandaging_live() or _is_mortar_active_live():
+		_hold_ads_active = false
+		set_ads(false)
+		return
+	_hold_ads_active = true
+	set_ads(true)
 
 
 func _on_touch_ads_toggled() -> void:
@@ -1768,11 +1781,11 @@ func _build_fallback_stats() -> void:
 			"damage": 42.0, "headshot_mult": 2.5, "rpm": 600.0, "fire_rate_rpm": 600.0,
 			"automatic": true, "supports_fire_mode": true, "default_fire_mode": "auto",
 			"mag_size": 30, "reserve_max": 180, "reload_time": 2.35,
-			"spread_hip": 2.5, "spread_ads": 0.30, "recoil_pitch": 2.45, "recoil_yaw": 0.72,
-			"recoil_right_bias": 0.35, "kick_z": 0.042, "recoil_kick_z": 0.042,
-			"camera_roll_kick": 0.9, "ads_fov": 54.0,
+			"spread_hip": 2.5, "spread_ads": 0.30, "recoil_pitch": 0.72, "recoil_yaw": 0.34,
+			"recoil_right_bias": 0.14, "kick_z": 0.018, "recoil_kick_z": 0.018,
+			"camera_roll_kick": 0.42, "ads_fov": 54.0,
 			"muzzle_offset": [0.0, 0.0064, -0.5454], "hip_pos": [0.145, -0.155, -0.34],
-			"ads_pos": [0.0, -0.0575, -0.19], "eject_offset": [0.028, 0.018, -0.06],
+			"ads_pos": [0.0, -0.0655, -0.225], "eject_offset": [0.028, 0.018, -0.06],
 			"arms_offset": [0.0, 0.0, 0.0], "is_projectile": false,
 			"projectile_speed": 295.0, "tracer_every_n": 4, "blast_radius": 0.0,
 			"blast_damage": 0.0, "penetration_power": 1.25, "range_max": 260.0, "damage_type": 0,
@@ -1782,13 +1795,13 @@ func _build_fallback_stats() -> void:
 			"model_path": "res://assets/models/weapons/rpd_lmg.glb",
 			"damage": 40.0, "headshot_mult": 2.3, "rpm": 650.0, "fire_rate_rpm": 650.0,
 			"automatic": true, "supports_fire_mode": false, "default_fire_mode": "auto",
-			"has_bipod": true, "bipod_recoil_mult": 0.25,
+			"has_bipod": true, "bipod_recoil_mult": 0.28,
 			"mag_size": 100, "reserve_max": 300, "reload_time": 3.9,
-			"spread_hip": 3.6, "spread_ads": 0.58, "recoil_pitch": 2.85, "recoil_yaw": 1.05,
-			"recoil_right_bias": 0.20, "kick_z": 0.034, "recoil_kick_z": 0.034,
-			"camera_roll_kick": 1.1, "ads_fov": 56.0,
+			"spread_hip": 3.6, "spread_ads": 0.58, "recoil_pitch": 0.78, "recoil_yaw": 0.42,
+			"recoil_right_bias": 0.10, "kick_z": 0.016, "recoil_kick_z": 0.016,
+			"camera_roll_kick": 0.48, "ads_fov": 56.0,
 			"muzzle_offset": [0.0, 0.015, -0.7351], "hip_pos": [0.16, -0.175, -0.36],
-			"ads_pos": [0.0, -0.065, -0.24], "eject_offset": [0.032, -0.012, -0.10],
+			"ads_pos": [0.0, -0.075, -0.26], "eject_offset": [0.032, -0.012, -0.10],
 			"arms_offset": [0.0, 0.0, 0.0], "is_projectile": false,
 			"projectile_speed": 300.0, "tracer_every_n": 3, "blast_radius": 0.0,
 			"blast_damage": 0.0, "penetration_power": 1.45, "range_max": 290.0, "damage_type": 0,
@@ -1799,9 +1812,9 @@ func _build_fallback_stats() -> void:
 			"damage": 340.0, "headshot_mult": 1.0, "rpm": 24.0, "fire_rate_rpm": 24.0,
 			"automatic": false, "supports_fire_mode": false, "default_fire_mode": "semi",
 			"mag_size": 1, "reserve_max": 5, "reload_time": 3.4,
-			"spread_hip": 1.8, "spread_ads": 0.25, "recoil_pitch": 5.2, "recoil_yaw": 0.75,
-			"recoil_right_bias": 0.0, "kick_z": 0.075, "recoil_kick_z": 0.075,
-			"camera_roll_kick": 1.8, "ads_fov": 50.0,
+			"spread_hip": 1.8, "spread_ads": 0.25, "recoil_pitch": 2.8, "recoil_yaw": 0.45,
+			"recoil_right_bias": 0.0, "kick_z": 0.042, "recoil_kick_z": 0.042,
+			"camera_roll_kick": 1.05, "ads_fov": 50.0,
 			"muzzle_offset": [0.0, 0.0, -0.8015], "hip_pos": [0.17, -0.18, -0.28],
 			"ads_pos": [0.0, -0.124, -0.18], "rear_vent_offset": [0.0, 0.0, 0.48],
 			"arms_offset": [0.0, 0.0, 0.0], "is_projectile": true,
@@ -1815,9 +1828,9 @@ func _build_fallback_stats() -> void:
 			"damage": 145.0, "headshot_mult": 1.2, "rpm": 35.0, "fire_rate_rpm": 35.0,
 			"automatic": false, "supports_fire_mode": false, "default_fire_mode": "semi",
 			"mag_size": 1, "reserve_max": 12, "reload_time": 2.25,
-			"spread_hip": 2.1, "spread_ads": 0.42, "recoil_pitch": 3.6, "recoil_yaw": 0.48,
-			"recoil_right_bias": 0.0, "kick_z": 0.055, "recoil_kick_z": 0.055,
-			"camera_roll_kick": 1.35, "ads_fov": 56.0,
+			"spread_hip": 2.1, "spread_ads": 0.42, "recoil_pitch": 2.2, "recoil_yaw": 0.35,
+			"recoil_right_bias": 0.0, "kick_z": 0.032, "recoil_kick_z": 0.032,
+			"camera_roll_kick": 0.80, "ads_fov": 56.0,
 			"muzzle_offset": [0.0, 0.004, -0.382], "hip_pos": [0.15, -0.165, -0.31],
 			"ads_pos": [0.0, -0.120, -0.18], "arms_offset": [0.0, 0.0, 0.0],
 			"is_projectile": true, "projectile_speed": 58.0, "gravity": 13.5,
@@ -1830,9 +1843,9 @@ func _build_fallback_stats() -> void:
 			"damage": 36.0, "headshot_mult": 2.4, "rpm": 360.0, "fire_rate_rpm": 360.0,
 			"automatic": false, "supports_fire_mode": false, "default_fire_mode": "semi",
 			"mag_size": 8, "reserve_max": 48, "reload_time": 1.55,
-			"spread_hip": 1.9, "spread_ads": 0.36, "recoil_pitch": 1.85, "recoil_yaw": 0.45,
-			"recoil_right_bias": 0.15, "kick_z": 0.032, "recoil_kick_z": 0.032,
-			"camera_roll_kick": 0.65, "ads_fov": 62.0,
+			"spread_hip": 1.9, "spread_ads": 0.36, "recoil_pitch": 1.05, "recoil_yaw": 0.28,
+			"recoil_right_bias": 0.15, "kick_z": 0.020, "recoil_kick_z": 0.020,
+			"camera_roll_kick": 0.35, "ads_fov": 62.0,
 			"muzzle_offset": [0.0, 0.028, -0.152], "hip_pos": [0.135, -0.145, -0.32],
 			"ads_pos": [0.0, -0.044, -0.22], "eject_offset": [0.018, 0.030, -0.04],
 			"arms_offset": [0.0, 0.0, 0.0], "is_projectile": false,

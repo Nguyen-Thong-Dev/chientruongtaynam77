@@ -11,9 +11,9 @@ const CROUCH_HEIGHT: float = 1.18
 const DOWNED_HEIGHT: float = 0.72
 
 const GRAVITY: float = 20.0
-const WALK_SPEED: float = 4.6
-const SPRINT_SPEED: float = 6.7
-const CROUCH_SPEED: float = 2.6
+const WALK_SPEED: float = 3.8
+const SPRINT_SPEED: float = 5.0
+const CROUCH_SPEED: float = 2.4
 const ACCEL_RATE: float = 12.0
 const TURN_SPEED: float = 10.5
 
@@ -35,6 +35,11 @@ const KILL_RADIO_COOLDOWN: float = 9.0
 const PING_RADIO_COOLDOWN: float = 4.5
 const PING_ACTIVE_DURATION: float = 12.0
 const RELOAD_DURATION: float = 1.65
+const COVER_ARRIVE_DIST: float = 1.35
+const MAX_FIRE_MOVE_SPEED: float = 1.8
+const MUZZLE_CLEARANCE_DIST: float = 1.5
+const MUZZLE_PEEK_RAISE_Y: float = 0.42
+const B41_VISUAL_HOLD_SEC: float = 1.95
 
 const DEFAULT_SOLDIER_MODEL: String = "res://assets/models/characters/soldier_vn_body.glb"
 const CharacterRigAnimatorClass = preload("res://gameplay/CharacterRigAnimator.gd")
@@ -46,6 +51,7 @@ var full_name: String = "Trung sĩ Lê Văn Hùng"
 var role: String = GameConstants.ROLE_LEADER
 var autonomous_role: String = "pointman"
 var weapon_id: String = GameConstants.WEAPON_AKM
+var primary_rifle_id: String = GameConstants.WEAPON_AKM
 var model_path: String = DEFAULT_SOLDIER_MODEL
 var max_hp: float = 155.0
 var formation_offset: Vector3 = Vector3(-5.2, 0.0, 3.8)
@@ -82,13 +88,30 @@ var _rig_built: bool = false
 var _active_objective_pos: Vector3 = Vector3.ZERO
 var _has_objective_pos: bool = false
 var _claimed_cover_pos: Vector3 = Vector3.ZERO
+var _claimed_cover_id: int = -1
+var _claimed_cover_normal: Vector3 = Vector3.ZERO
+var _claimed_cover_type: String = ""
+var _claimed_cover_height: float = 1.2
+var _claimed_cover_from_lb: bool = false
 var _has_claimed_cover: bool = false
+var _was_in_cover: bool = false
 var _cover_is_crouch: bool = true
 var _cover_refresh_timer: float = 0.0
+var _cover_hold_timer: float = 0.0
 var _overwatch_hold_timer: float = 0.0
 var _is_bounding: bool = false
+var _is_bounding_active: bool = false
+var _bound_travel_timer: float = 0.0
 var _is_overwatch_firing: bool = false
-var _bound_cooldown: float = 0.0
+var _bound_cooldown: float = 4.5
+var _peek_active: bool = false
+var _peek_timer: float = 0.8
+var _peek_fired_any: bool = false
+var _force_stand_peek_timer: float = 0.0
+var _blocked_shot_streak: int = 0
+var _blocked_cover_ignore_id: int = -1
+var _b41_visual_timer: float = 0.0
+var _spawn_clearance_checked: bool = false
 
 # 1-Tap Tactical Ping State
 var _ping_active: bool = false
@@ -212,6 +235,7 @@ func _arr_to_vec3(raw: Variant, fallback: Vector3) -> Vector3:
 
 
 func configure_member(profile: Dictionary, player_ref: Node3D, ballistics_ref: ProjectileBallistics) -> void:
+	_release_claimed_cover()
 	_configured = true
 	if is_instance_valid(player_ref):
 		_player_ref = player_ref
@@ -240,7 +264,19 @@ func configure_member(profile: Dictionary, player_ref: Node3D, ballistics_ref: P
 		mag_size = 100 if weapon_id == GameConstants.WEAPON_RPD else 30
 		engage_range = ENGAGE_RANGE_RPD if weapon_id == GameConstants.WEAPON_RPD else ENGAGE_RANGE_DEFAULT
 
+	var default_rifle: String = GameConstants.WEAPON_AKM if weapon_id == GameConstants.WEAPON_B41 else weapon_id
+	if not profile.is_empty():
+		primary_rifle_id = str(profile.get("primary_rifle_id", default_rifle))
+		if primary_rifle_id == "":
+			primary_rifle_id = default_rifle
+	else:
+		primary_rifle_id = default_rifle
+
 	_mag_ammo = mag_size
+	_b41_visual_timer = 0.0
+	_bound_cooldown = randf_range(3.5, 6.0)
+	_peek_timer = randf_range(0.5, 1.2)
+	_spawn_clearance_checked = false
 	name = "Squad_" + callsign
 	if _rig_built:
 		_apply_profile_to_rig()
@@ -294,6 +330,8 @@ func _ready() -> void:
 
 	_scan_timer = randf_range(0.02, SCAN_INTERVAL)
 	_cover_refresh_timer = randf_range(0.10, 0.55)
+	_bound_cooldown = randf_range(3.5, 6.0)
+	_peek_timer = randf_range(0.5, 1.2)
 	_mag_ammo = maxi(mag_size, 8)
 	_ensure_rig()
 	_apply_profile_to_rig()
@@ -369,15 +407,31 @@ func _apply_profile_to_rig() -> void:
 			damageable.max_hp = max_hp
 
 	var desired_model: String = model_path if model_path != "" else DEFAULT_SOLDIER_MODEL
-	var weapon_glb: String = _resolve_weapon_model_path(weapon_id)
+	var vis_wid: String = _get_visual_weapon_id()
+	var weapon_glb: String = _resolve_weapon_model_path(vis_wid)
 	if is_instance_valid(rig_animator):
 		if _loaded_model_path != desired_model or not rig_animator.has_skeleton():
 			_loaded_model_path = desired_model
-			_loaded_weapon_id = weapon_id
+			_loaded_weapon_id = vis_wid
 			rig_animator.setup(desired_model, weapon_glb)
-		elif _loaded_weapon_id != weapon_id:
-			_loaded_weapon_id = weapon_id
+		elif _loaded_weapon_id != vis_wid:
+			_loaded_weapon_id = vis_wid
 			rig_animator.mount_weapon(weapon_glb)
+
+
+func _get_visual_weapon_id() -> String:
+	if weapon_id == GameConstants.WEAPON_B41 and _b41_visual_timer <= 0.0:
+		return primary_rifle_id if primary_rifle_id != "" else GameConstants.WEAPON_AKM
+	return weapon_id
+
+
+func _sync_mounted_weapon_visual() -> void:
+	if not is_instance_valid(rig_animator) or not rig_animator.has_skeleton():
+		return
+	var vis_wid: String = _get_visual_weapon_id()
+	if _loaded_weapon_id != vis_wid:
+		_loaded_weapon_id = vis_wid
+		rig_animator.mount_weapon(_resolve_weapon_model_path(vis_wid))
 
 
 func _resolve_weapon_model_path(w_id: String) -> String:
@@ -518,6 +572,14 @@ func force_downed() -> void:
 	_target_enemy_visible = false
 	_is_overwatch_firing = false
 	_is_bounding = false
+	_is_bounding_active = false
+	_bound_travel_timer = 0.0
+	_peek_active = false
+	_peek_fired_any = false
+	_force_stand_peek_timer = 0.0
+	_b41_visual_timer = 0.0
+	_blocked_cover_ignore_id = -1
+	_sync_mounted_weapon_visual()
 	_release_claimed_cover()
 
 	if is_instance_valid(damageable):
@@ -545,12 +607,50 @@ func add_suppression(amount: float) -> void:
 		_suppressed_duck_timer = maxf(_suppressed_duck_timer, 1.35)
 
 
+func set_level_builder(lb: Node = null) -> void:
+	if _level_builder_ref != lb:
+		_release_claimed_cover()
+		_level_builder_ref = lb
+		_cover_query_arity = -1
+
+
+func _get_cover_claimer_id() -> String:
+	return "squad_" + member_id if member_id != "" else ("squad_" + str(get_instance_id()))
+
+
 func is_alive() -> bool:
 	return not is_downed and not is_dead
 
 
+func is_bounding() -> bool:
+	return is_alive() and (_is_bounding or _is_bounding_active)
+
+
+func has_claimed_cover() -> bool:
+	return _has_claimed_cover
+
+
+func is_in_cover() -> bool:
+	return is_alive() and _has_claimed_cover and _flat_distance(global_position, _claimed_cover_pos) <= 1.85
+
+
+func is_peeking() -> bool:
+	return is_alive() and _peek_active and _reload_timer <= 0.0 and _suppressed_duck_timer <= 0.0
+
+
+func is_anchored_in_cover() -> bool:
+	return (
+		is_alive()
+		and not _is_bounding
+		and not _is_bounding_active
+		and Vector2(velocity.x, velocity.z).length() <= MAX_FIRE_MOVE_SPEED
+		and _has_claimed_cover
+		and _flat_distance(global_position, _claimed_cover_pos) <= 2.2
+	)
+
+
 func is_providing_overwatch() -> bool:
-	return is_alive() and _is_overwatch_firing
+	return is_alive() and not _is_bounding and not _is_bounding_active and (_is_overwatch_firing or is_anchored_in_cover())
 
 
 func get_claimed_cover_pos() -> Vector3:
@@ -629,6 +729,9 @@ func _physics_process(delta: float) -> void:
 		_update_skeletal_animation()
 		return
 
+	if not _spawn_clearance_checked:
+		_ensure_spawn_clear_of_crates()
+
 	_check_autonomous_player_rescue()
 
 	if _is_reviving_player:
@@ -672,6 +775,19 @@ func _tick_cooldowns(delta: float) -> void:
 		_bound_cooldown = maxf(_bound_cooldown - delta, 0.0)
 	if _overwatch_hold_timer > 0.0:
 		_overwatch_hold_timer = maxf(_overwatch_hold_timer - delta, 0.0)
+	if _force_stand_peek_timer > 0.0:
+		_force_stand_peek_timer = maxf(_force_stand_peek_timer - delta, 0.0)
+	if _is_bounding_active:
+		_bound_travel_timer -= delta
+		if _bound_travel_timer <= 0.0:
+			_is_bounding_active = false
+	if _cover_hold_timer > 0.0 and _was_in_cover and _has_claimed_cover and _reload_timer <= 0.0 and _suppressed_duck_timer <= 0.0:
+		if _flat_distance(global_position, _claimed_cover_pos) <= 1.85:
+			_cover_hold_timer = maxf(_cover_hold_timer - delta, 0.0)
+	if _b41_visual_timer > 0.0:
+		_b41_visual_timer = maxf(_b41_visual_timer - delta, 0.0)
+		if _b41_visual_timer <= 0.0 and not is_dead and not is_downed:
+			_sync_mounted_weapon_visual()
 
 	if _suppressed_duck_timer > 0.0:
 		_suppressed_duck_timer = maxf(_suppressed_duck_timer - delta, 0.0)
@@ -820,9 +936,26 @@ func _process_tactical_movement(delta: float) -> void:
 	var desired_pos: Vector3 = global_position
 	var desired_speed: float = WALK_SPEED
 	var stop_radius: float = 1.25
+	if _has_claimed_cover:
+		var cov_d_now: float = _flat_distance(global_position, _claimed_cover_pos)
+		if cov_d_now < COVER_ARRIVE_DIST:
+			if not _was_in_cover:
+				_was_in_cover = true
+				_cover_hold_timer = randf_range(4.8, 8.2)
+				_peek_active = false
+				_peek_fired_any = false
+				_peek_timer = randf_range(0.5, 1.2)
+			if _is_bounding_active:
+				_is_bounding_active = false
+				_bound_travel_timer = 0.0
+		elif cov_d_now > 2.2:
+			_was_in_cover = false
+	else:
+		_was_in_cover = false
+
 	_is_crouching = false
 	_is_sprinting = false
-	_is_bounding = false
+	_is_bounding = _is_bounding_active
 	_is_overwatch_firing = false
 
 	# 1. Tactical Ping Move / Cover / Enemy override (12s window, then seamless resume AUTONOMOUS)
@@ -862,25 +995,25 @@ func _process_tactical_movement(delta: float) -> void:
 					desired_speed = SPRINT_SPEED
 					_is_sprinting = true
 					_is_bounding = true
-				elif dist_adv > 1.8:
+				elif dist_adv > COVER_ARRIVE_DIST:
 					desired_speed = WALK_SPEED
 				else:
 					desired_speed = 0.0
 					_is_crouching = _cover_is_crouch
-				stop_radius = 1.6
+				stop_radius = 1.05 if _has_claimed_cover else 1.5
 			GameConstants.SquadOrder.HOLD:
 				var hold_spread: Vector3 = _member_spread_offset(3.2)
 				var hold_anchor: Vector3 = _order_target_pos + hold_spread
 				_maybe_refresh_cover(delta, hold_anchor, _resolve_threat_pos(hold_anchor + Vector3(0.0, 0.0, -25.0)))
 				desired_pos = _claimed_cover_pos if _has_claimed_cover else hold_anchor
 				var dist_hold: float = _flat_distance(global_position, desired_pos)
-				if dist_hold <= 2.2:
+				if dist_hold <= COVER_ARRIVE_DIST:
 					_is_crouching = true
 					desired_speed = 0.0
 				else:
 					desired_speed = WALK_SPEED if dist_hold < 8.0 else SPRINT_SPEED
 					_is_sprinting = dist_hold >= 8.0
-				stop_radius = 1.4
+				stop_radius = 1.05 if _has_claimed_cover else 1.4
 			GameConstants.SquadOrder.SUPPRESS:
 				var dist_sup: float = _flat_distance(global_position, _order_target_pos)
 				if dist_sup > 28.0:
@@ -908,15 +1041,19 @@ func _process_tactical_movement(delta: float) -> void:
 				_is_bounding = bool(auto_res["bounding"])
 				_is_overwatch_firing = bool(auto_res["overwatch"])
 
-	# Duck cleanly behind cover when reloading or suppressed!
+	# Duck cleanly behind cover when reloading or suppressed; stand cleanly while actively peeking!
 	if _reload_timer > 0.0 or _suppressed_duck_timer > 0.0:
 		_is_crouching = true
+		_peek_active = false
+		_peek_fired_any = false
 		if _flat_distance(global_position, desired_pos) < 3.5:
 			desired_speed = 0.0
 			_is_sprinting = false
 		else:
 			desired_speed = minf(desired_speed, CROUCH_SPEED)
 			_is_sprinting = false
+	elif _peek_active or _force_stand_peek_timer > 0.0:
+		_is_crouching = false
 
 	var dist_to_dest: float = _flat_distance(global_position, desired_pos)
 	if desired_speed > 0.05 and dist_to_dest > stop_radius:
@@ -963,7 +1100,28 @@ func _compute_autonomous_movement(delta: float, player: Node3D) -> Dictionary:
 	var threat_pos: Vector3 = _resolve_threat_pos(anchor)
 	var in_firefight: bool = _has_active_firefight()
 
-	_maybe_refresh_cover(delta, anchor, threat_pos)
+	# Continue committed bounding overwatch move straight to cover without refreshing mid-bound
+	if _is_bounding_active:
+		if not _has_claimed_cover or not _is_claimed_cover_still_valid(threat_pos):
+			_is_bounding_active = false
+			_bound_travel_timer = 0.0
+		else:
+			var bound_dist: float = _flat_distance(global_position, _claimed_cover_pos)
+			if bound_dist > COVER_ARRIVE_DIST:
+				var bound_sprint: bool = bound_dist > 3.8
+				return {
+					"pos": _claimed_cover_pos,
+					"speed": SPRINT_SPEED if bound_sprint else WALK_SPEED,
+					"stop_radius": 1.05,
+					"crouch": false,
+					"sprint": bound_sprint,
+					"bounding": true,
+					"overwatch": false,
+				}
+			_is_bounding_active = false
+			_bound_travel_timer = 0.0
+
+	_maybe_refresh_cover(delta, anchor, threat_pos, true)
 	var dest: Vector3 = _claimed_cover_pos if _has_claimed_cover else anchor
 	var dist_to_cover: float = _flat_distance(global_position, dest)
 
@@ -977,51 +1135,69 @@ func _compute_autonomous_movement(delta: float, player: Node3D) -> Dictionary:
 	if in_firefight:
 		var teammate_overwatching: bool = _is_other_squadmate_overwatching()
 		if role == GameConstants.ROLE_SUPPORT or weapon_id == GameConstants.WEAPON_RPD:
-			# Support RPD prefers holding cover to lay suppressing fire while others bound
-			if dist_to_cover <= 2.4:
-				if _overwatch_hold_timer <= 0.0 and _bound_cooldown <= 0.0:
-					_overwatch_hold_timer = randf_range(4.5, 6.8)
+			# Support RPD prefers holding cover to lay suppressing overwatch while others bound
+			if dist_to_cover <= 1.65:
+				if _overwatch_hold_timer <= 0.0:
+					_overwatch_hold_timer = randf_range(4.8, 7.6)
 				should_overwatch = true
 				speed = 0.0
-				crouch = true
-			elif _overwatch_hold_timer > 0.0 and _target_enemy_visible and dist_to_cover < 14.0:
+				crouch = not _peek_active
+			elif _overwatch_hold_timer > 0.0 and _target_enemy_visible and dist_to_cover < 12.0 and not _has_claimed_cover:
 				should_overwatch = true
 				speed = 0.0
 				crouch = true
 			else:
-				should_bound = true
-				speed = SPRINT_SPEED if dist_to_cover > 5.5 else WALK_SPEED
-				sprint = dist_to_cover > 5.5
+				should_bound = dist_to_cover > 3.5
+				sprint = dist_to_cover > 5.0
+				speed = SPRINT_SPEED if sprint else WALK_SPEED
 		else:
-			# Pointman HUNG-30 and Anti-Armor DUNG-33 bound forward cover-to-cover when overwatch is active
-			if dist_to_cover <= 2.2:
+			# Pointman HUNG-30 and Anti-Armor DUNG-33 bound forward only once hold expires and >=1 ally holds overwatch cover
+			if dist_to_cover <= 1.65:
 				speed = 0.0
-				crouch = _cover_is_crouch or _target_enemy_visible
-				should_overwatch = _target_enemy_visible
-				if _bound_cooldown <= 0.0 and teammate_overwatching and _has_objective_pos:
-					# Take a 6m-14m tactical hop toward the frontline corridor
+				crouch = (_cover_is_crouch or _target_enemy_visible) and not _peek_active
+				should_overwatch = true
+				if _cover_hold_timer <= 0.0 and _bound_cooldown <= 0.0 and teammate_overwatching and _has_objective_pos:
 					var hop_dir: Vector3 = _active_objective_pos - global_position
 					hop_dir.y = 0.0
 					if hop_dir.length() > 14.0:
 						var hop_anchor: Vector3 = global_position + hop_dir.normalized() * randf_range(7.0, 13.0)
-						var hop_cover: Dictionary = _query_tactical_cover(hop_anchor, threat_pos, 14.0)
+						var hop_cover: Dictionary = _query_tactical_cover(hop_anchor, threat_pos, 14.0, false, _claimed_cover_id, false)
 						if bool(hop_cover.get("found", false)):
-							_claimed_cover_pos = hop_cover["pos"] as Vector3
-							_cover_is_crouch = bool(hop_cover.get("crouch", true))
-							_has_claimed_cover = true
-							_bound_cooldown = randf_range(4.2, 6.5)
-							dest = _claimed_cover_pos
-							dist_to_cover = _flat_distance(global_position, dest)
-							should_bound = true
-							should_overwatch = false
-							speed = SPRINT_SPEED
-							sprint = true
-							crouch = false
+							var hop_pos: Vector3 = hop_cover["pos"] as Vector3
+							var hop_id: int = int(hop_cover.get("id", -1))
+							var hop_claimed: bool = true
+							if _flat_distance(hop_pos, global_position) >= 3.5:
+								if bool(hop_cover.get("from_lb", false)) and hop_id > 0:
+									var lb_hop: Node = _resolve_level_builder()
+									if lb_hop != null and lb_hop.has_method("claim_cover_id"):
+										hop_claimed = bool(lb_hop.call("claim_cover_id", hop_id, _get_cover_claimer_id()))
+								if hop_claimed:
+									_apply_claimed_cover(hop_cover)
+									_is_bounding_active = true
+									_bound_travel_timer = 6.5
+									_bound_cooldown = randf_range(5.0, 8.0)
+									_was_in_cover = false
+									_cover_hold_timer = 0.0
+									_peek_active = false
+									_peek_fired_any = false
+									dest = _claimed_cover_pos
+									dist_to_cover = _flat_distance(global_position, dest)
+									should_bound = true
+									should_overwatch = false
+									speed = SPRINT_SPEED
+									sprint = true
+									crouch = false
+								else:
+									_bound_cooldown = 3.0
+							else:
+								_bound_cooldown = 3.0
+						else:
+							_bound_cooldown = 3.0
 			else:
-				if teammate_overwatching or dist_to_cover > 8.0 or not _target_enemy_visible:
-					should_bound = dist_to_cover > 5.0
-					speed = SPRINT_SPEED if dist_to_cover > 6.5 else WALK_SPEED
-					sprint = dist_to_cover > 6.5
+				if teammate_overwatching or dist_to_cover > 7.5 or not _target_enemy_visible or _has_claimed_cover:
+					should_bound = dist_to_cover > 3.5
+					sprint = dist_to_cover > 5.0
+					speed = SPRINT_SPEED if sprint else WALK_SPEED
 				else:
 					# Briefly hold & cover fire if nobody else is overwatching yet
 					should_overwatch = true
@@ -1029,18 +1205,18 @@ func _compute_autonomous_movement(delta: float, player: Node3D) -> Dictionary:
 					crouch = true
 	else:
 		# Out of immediate contact: advance smartly along flanks to forward cover
-		if dist_to_cover > 10.5:
+		if dist_to_cover > 9.0:
 			speed = SPRINT_SPEED
 			sprint = true
 			should_bound = true
-		elif dist_to_cover > 2.4:
+		elif dist_to_cover > 1.65:
 			speed = WALK_SPEED
 		else:
 			speed = 0.0
 			crouch = _cover_is_crouch and _has_claimed_cover
 
-	# Never crowd player's personal space while standing idle in autonomous mode
-	if is_instance_valid(player) and speed <= 0.05:
+	# Never crowd player's personal space while standing idle outside active cover firefight
+	if is_instance_valid(player) and speed <= 0.05 and not (_has_claimed_cover and in_firefight):
 		var flat_from_p: Vector3 = global_position - player.global_position
 		flat_from_p.y = 0.0
 		if flat_from_p.length() < min_player_space_m * 0.65:
@@ -1052,7 +1228,7 @@ func _compute_autonomous_movement(delta: float, player: Node3D) -> Dictionary:
 	return {
 		"pos": dest,
 		"speed": speed,
-		"stop_radius": 1.6,
+		"stop_radius": 1.05 if _has_claimed_cover else 1.45,
 		"crouch": crouch,
 		"sprint": sprint,
 		"bounding": should_bound,
@@ -1080,11 +1256,11 @@ func _compute_ping_movement(delta: float) -> Dictionary:
 	var dest: Vector3 = _claimed_cover_pos if _has_claimed_cover else target_anchor
 	var dist_d: float = _flat_distance(global_position, dest)
 
-	if dist_d <= 2.0:
+	if dist_d <= COVER_ARRIVE_DIST:
 		return {
 			"pos": dest,
 			"speed": 0.0,
-			"stop_radius": 1.6,
+			"stop_radius": 1.05,
 			"crouch": true,
 			"sprint": false,
 			"bounding": false,
@@ -1092,7 +1268,7 @@ func _compute_ping_movement(delta: float) -> Dictionary:
 	return {
 		"pos": dest,
 		"speed": SPRINT_SPEED if dist_d > 5.0 else WALK_SPEED,
-		"stop_radius": 1.6,
+		"stop_radius": 1.05 if _has_claimed_cover else 1.45,
 		"crouch": false,
 		"sprint": dist_d > 5.0,
 		"bounding": dist_d > 5.0,
@@ -1133,38 +1309,101 @@ func _compute_autonomous_anchor(player: Node3D) -> Vector3:
 	return origin + front_dir * (frontline_lead_m * 0.85) + right_f * flank_lateral_m
 
 
-func _maybe_refresh_cover(delta: float, anchor: Vector3, threat_pos: Vector3) -> void:
+func _apply_claimed_cover(res: Dictionary) -> void:
+	var new_pos: Vector3 = res["pos"] as Vector3
+	var moved_slot: bool = (not _has_claimed_cover) or (_flat_distance(_claimed_cover_pos, new_pos) > 1.0)
+	_claimed_cover_pos = new_pos
+	_claimed_cover_id = int(res.get("id", -1))
+	var nrm_v: Variant = res.get("normal", Vector3.ZERO)
+	_claimed_cover_normal = nrm_v as Vector3 if nrm_v is Vector3 else Vector3.ZERO
+	_claimed_cover_type = str(res.get("cover_type", ""))
+	_claimed_cover_height = float(res.get("height", 1.2))
+	_claimed_cover_from_lb = bool(res.get("from_lb", false))
+	_cover_is_crouch = bool(res.get("crouch", true))
+	_has_claimed_cover = true
+	if moved_slot:
+		_was_in_cover = false
+		_cover_hold_timer = 0.0
+		_blocked_shot_streak = 0
+
+
+func _is_claimed_cover_still_valid(threat_pos: Vector3) -> bool:
+	if not _has_claimed_cover:
+		return false
+	if _claimed_cover_from_lb and _claimed_cover_id >= 0:
+		var lb: Node = _resolve_level_builder()
+		if lb != null and lb.has_method("has_valid_cover_id"):
+			if not bool(lb.call("has_valid_cover_id", _claimed_cover_id)):
+				return false
+	if _claimed_cover_type != "trench" and _claimed_cover_normal.length_squared() > 0.01:
+		var away: Vector3 = Vector3(_claimed_cover_pos.x - threat_pos.x, 0.0, _claimed_cover_pos.z - threat_pos.z)
+		if away.length_squared() > 1.0:
+			var nrm_xz: Vector3 = Vector3(_claimed_cover_normal.x, 0.0, _claimed_cover_normal.z)
+			if nrm_xz.length_squared() > 0.01 and nrm_xz.normalized().dot(away.normalized()) < -0.10:
+				return false
+	return true
+
+
+func _maybe_refresh_cover(delta: float, anchor: Vector3, threat_pos: Vector3, check_player_anchor: bool = false) -> void:
+	# Never refresh or drop cover mid-bound!
+	if _is_bounding_active:
+		return
+
+	if _has_claimed_cover and not _is_claimed_cover_still_valid(threat_pos):
+		_release_claimed_cover()
+
+	var anchor_dist: float = _flat_distance(_claimed_cover_pos, anchor) if _has_claimed_cover else 999.0
+	var player_moved_far: bool = anchor_dist > 22.0
+	if check_player_anchor and _has_claimed_cover and not player_moved_far:
+		var p: Node3D = _resolve_player()
+		if is_instance_valid(p) and _flat_distance(p.global_position, _claimed_cover_pos) > 22.0 and anchor_dist > 14.0:
+			player_moved_far = true
+
+	# Hold claimed cover firmly while hold timer is active unless breached/flanked or anchor shifted > 22m
+	if _has_claimed_cover and _cover_hold_timer > 0.0 and not player_moved_far:
+		return
+
 	_cover_refresh_timer -= delta
-	var anchor_shifted: bool = (not _has_claimed_cover) or (_flat_distance(_claimed_cover_pos, anchor) > 13.5)
-	if _cover_refresh_timer > 0.0 and not anchor_shifted:
+	if _cover_refresh_timer > 0.0 and _has_claimed_cover and not player_moved_far:
 		return
 	_cover_refresh_timer = randf_range(COVER_REFRESH_INTERVAL * 0.85, COVER_REFRESH_INTERVAL * 1.25)
 
-	var res: Dictionary = _query_tactical_cover(anchor, threat_pos, 24.0)
+	var excl_id: int = _blocked_cover_ignore_id
+	_blocked_cover_ignore_id = -1
+	var res: Dictionary = _query_tactical_cover(anchor, threat_pos, 24.0, true, excl_id, true)
 	if bool(res.get("found", false)):
-		_claimed_cover_pos = res["pos"] as Vector3
-		_cover_is_crouch = bool(res.get("crouch", true))
-		_has_claimed_cover = true
+		_apply_claimed_cover(res)
 	else:
+		_release_claimed_cover()
 		_claimed_cover_pos = anchor
 		_cover_is_crouch = false
-		_has_claimed_cover = false
 
 
-func _query_tactical_cover(anchor: Vector3, threat_pos: Vector3, search_radius: float) -> Dictionary:
+func _query_tactical_cover(
+	anchor: Vector3,
+	threat_pos: Vector3,
+	search_radius: float,
+	release_on_miss: bool = true,
+	ignore_id: int = -1,
+	commit_claim: bool = true
+) -> Dictionary:
 	# 1. Preferred: query LevelBuilder tactical cover graph (trees, boulders, trenches, sandbags, walls)
 	var lb: Node = _resolve_level_builder()
 	if lb != null and lb.has_method("find_best_cover_near"):
-		var raw: Variant = _call_level_builder_cover(lb, anchor, threat_pos, search_radius)
+		var raw: Variant = _call_level_builder_cover(lb, anchor, threat_pos, search_radius, ignore_id, commit_claim)
 		var parsed: Dictionary = _parse_cover_result(raw, anchor)
 		if bool(parsed.get("found", false)):
+			parsed["from_lb"] = true
 			return parsed
+		# Release prior LevelBuilder claim when graph query returns empty before falling back
+		if release_on_miss:
+			_release_claimed_cover()
 
 	# 2. Fallback: physical obstacle cover probe around anchor (ensures cover-seeking even in standalone arenas)
 	return _find_fallback_cover_near(anchor, threat_pos, minf(search_radius, 18.0))
 
 
-func _call_level_builder_cover(lb: Node, anchor: Vector3, threat_pos: Vector3, radius: float) -> Variant:
+func _call_level_builder_cover(lb: Node, anchor: Vector3, threat_pos: Vector3, radius: float, ignore_id: int = -1, commit_claim: bool = true) -> Variant:
 	if _cover_query_arity < 0:
 		_cover_query_arity = 4
 		var methods: Array[Dictionary] = lb.get_method_list()
@@ -1174,20 +1413,23 @@ func _call_level_builder_cover(lb: Node, anchor: Vector3, threat_pos: Vector3, r
 				if args_v is Array:
 					_cover_query_arity = (args_v as Array).size()
 				break
+	var claimer: String = _get_cover_claimer_id() if commit_claim else ""
 	match _cover_query_arity:
 		2:
 			return lb.call("find_best_cover_near", anchor, threat_pos)
 		3:
 			return lb.call("find_best_cover_near", anchor, threat_pos, radius)
+		4:
+			return lb.call("find_best_cover_near", anchor, threat_pos, radius, claimer)
 		_:
-			return lb.call("find_best_cover_near", anchor, threat_pos, radius, member_id)
+			return lb.call("find_best_cover_near", anchor, threat_pos, radius, claimer, ignore_id)
 
 
 func _parse_cover_result(raw: Variant, anchor: Vector3) -> Dictionary:
 	if raw is Vector3:
 		var v: Vector3 = raw as Vector3
 		if v.is_finite() and v != Vector3.ZERO and _flat_distance(v, anchor) <= 32.0:
-			return {"found": true, "pos": v, "crouch": true}
+			return {"found": true, "pos": v, "crouch": true, "id": -1, "normal": Vector3.ZERO, "cover_type": "", "height": 1.2}
 		return {"found": false}
 	if raw is Dictionary:
 		var d: Dictionary = raw as Dictionary
@@ -1200,7 +1442,17 @@ func _parse_cover_result(raw: Variant, anchor: Vector3) -> Dictionary:
 			var p3: Vector3 = pos_v as Vector3
 			if p3.is_finite():
 				var is_cr: bool = bool(d.get("is_crouch", d.get("crouch", str(d.get("stance", "crouch")) != "stand")))
-				return {"found": true, "pos": p3, "crouch": is_cr}
+				var nrm_v: Variant = d.get("normal", Vector3.ZERO)
+				var nrm: Vector3 = nrm_v as Vector3 if nrm_v is Vector3 else Vector3.ZERO
+				return {
+					"found": true,
+					"pos": p3,
+					"crouch": is_cr,
+					"id": int(d.get("id", -1)),
+					"normal": nrm,
+					"cover_type": str(d.get("cover_type", "")),
+					"height": float(d.get("height", 1.2)),
+				}
 	return {"found": false}
 
 
@@ -1268,7 +1520,7 @@ func _find_fallback_cover_near(anchor: Vector3, threat_pos: Vector3, radius: flo
 			best_pos = cand
 			best_has_cover = has_physical_cover
 
-	return {"found": true, "pos": best_pos, "crouch": best_has_cover}
+	return {"found": best_has_cover, "pos": best_pos, "crouch": best_has_cover, "id": -1, "normal": Vector3.ZERO, "cover_type": "fallback", "height": 1.15, "from_lb": false}
 
 
 func _is_other_squadmate_overwatching() -> bool:
@@ -1278,6 +1530,10 @@ func _is_other_squadmate_overwatching() -> bool:
 	for sn in tree.get_nodes_in_group("squad"):
 		if sn == self or not is_instance_valid(sn):
 			continue
+		if sn.has_method("is_bounding") and bool(sn.call("is_bounding")):
+			continue
+		if sn.has_method("is_anchored_in_cover") and bool(sn.call("is_anchored_in_cover")):
+			return true
 		if sn.has_method("is_providing_overwatch") and bool(sn.call("is_providing_overwatch")):
 			return true
 	return false
@@ -1486,12 +1742,19 @@ func _update_enemy_scan(delta: float) -> void:
 
 
 func _process_autonomous_combat(delta: float) -> void:
-	# Hold fire while reloading or heavily pinned down
-	if _reload_timer > 0.0:
+	# Strict no run-and-gun & full suppression duck hold-fire rule
+	var h_spd: float = Vector2(velocity.x, velocity.z).length()
+	if (
+		_reload_timer > 0.0
+		or _suppressed_duck_timer > 0.0
+		or _is_sprinting
+		or _is_bounding
+		or _is_bounding_active
+		or h_spd > MAX_FIRE_MOVE_SPEED
+	):
 		_burst_shots_left = 0
-		return
-	if _suppressed_duck_timer > 0.65:
-		_burst_shots_left = 0
+		_peek_active = false
+		_peek_fired_any = false
 		return
 
 	var ping_suppress: bool = (
@@ -1518,6 +1781,8 @@ func _process_autonomous_combat(delta: float) -> void:
 	var has_combat_target: bool = is_instance_valid(_target_enemy) and _target_enemy_visible and _is_hostile_alive(_target_enemy)
 	if not has_combat_target and not doing_suppress_fire:
 		_burst_shots_left = 0
+		_peek_active = false
+		_peek_fired_any = false
 		return
 
 	# Engineer DUNG-33 launches autonomous B41 rocket against hostile armored vehicles (or pinged armor/bunkers)
@@ -1529,17 +1794,46 @@ func _process_autonomous_combat(delta: float) -> void:
 				_b41_cooldown = B41_ORDER_COOLDOWN
 				return
 
+	# Explicit duck -> peek -> burst -> duck cycle when anchored in cover
+	var settled_in_cover: bool = _has_claimed_cover and _flat_distance(global_position, _claimed_cover_pos) <= 1.75
+	if settled_in_cover:
+		if not _peek_active:
+			_is_crouching = true
+			_peek_timer -= delta
+			if _peek_timer <= 0.0:
+				_peek_active = true
+				_peek_timer = randf_range(1.1, 1.9)
+				_peek_fired_any = false
+				_burst_pause_timer = 0.0
+				_burst_shots_left = randi_range(4, 6) if weapon_id == GameConstants.WEAPON_RPD else randi_range(2, 4)
+				_shot_timer = 0.14
+				_is_crouching = false
+			return
+		else:
+			_is_crouching = false
+			_peek_timer -= delta
+			if _peek_timer <= 0.0 or _blocked_shot_streak >= 3:
+				if _blocked_shot_streak >= 3:
+					_blocked_cover_ignore_id = _claimed_cover_id
+					_cover_hold_timer = 0.0
+					_cover_refresh_timer = 0.0
+					_blocked_shot_streak = 0
+				_peek_active = false
+				_peek_fired_any = false
+				_burst_shots_left = 0
+				_peek_timer = randf_range(1.2, 2.2)
+				_is_crouching = true
+				return
+
 	if _burst_pause_timer > 0.0:
 		_burst_pause_timer -= delta
 		return
 
 	if _burst_shots_left <= 0:
 		if weapon_id == GameConstants.WEAPON_RPD:
-			_burst_shots_left = randi_range(8, 12) if (doing_suppress_fire or _is_overwatch_firing) else randi_range(5, 8)
-		elif weapon_id == GameConstants.WEAPON_B41:
-			_burst_shots_left = randi_range(2, 4)
+			_burst_shots_left = randi_range(4, 6)
 		else:
-			_burst_shots_left = randi_range(4, 6) if doing_suppress_fire else randi_range(3, 5)
+			_burst_shots_left = randi_range(2, 4)
 		_shot_timer = 0.0
 
 	_shot_timer -= delta
@@ -1550,33 +1844,81 @@ func _process_autonomous_combat(delta: float) -> void:
 			target_ref = _target_enemy
 			aim_pos = _target_enemy.global_position + Vector3(0.0, 1.15, 0.0)
 
-		_fire_support_round(aim_pos, target_ref, doing_suppress_fire or _is_overwatch_firing)
-		_burst_shots_left -= 1
-
-		if weapon_id == GameConstants.WEAPON_RPD:
-			_shot_timer = 0.095
-		elif weapon_id == GameConstants.WEAPON_B41:
-			_shot_timer = 0.22
-		else:
-			_shot_timer = 0.125
-
-		if _burst_shots_left <= 0:
+		var fired: bool = _fire_support_round(aim_pos, target_ref, doing_suppress_fire or _is_overwatch_firing)
+		if fired:
+			_burst_shots_left -= 1
+			if settled_in_cover:
+				_peek_fired_any = true
 			if weapon_id == GameConstants.WEAPON_RPD:
-				_burst_pause_timer = 0.34 if doing_suppress_fire else 0.58
+				_shot_timer = 0.105
+			elif weapon_id == GameConstants.WEAPON_B41:
+				_shot_timer = 0.20
 			else:
-				_burst_pause_timer = 0.48 if doing_suppress_fire else 0.76
+				_shot_timer = 0.135
+
+			if _burst_shots_left <= 0:
+				if settled_in_cover:
+					_peek_active = false
+					_peek_fired_any = false
+					_peek_timer = randf_range(1.2, 2.2)
+					_is_crouching = true
+				else:
+					if weapon_id == GameConstants.WEAPON_RPD:
+						_burst_pause_timer = 0.55 if doing_suppress_fire else 0.85
+					else:
+						_burst_pause_timer = 0.72 if doing_suppress_fire else 1.05
+		else:
+			_shot_timer = 0.22
 
 
-func _fire_support_round(aim_pos: Vector3, target_node: Node3D, is_suppressing: bool) -> void:
+func _fire_support_round(aim_pos: Vector3, target_node: Node3D, is_suppressing: bool) -> bool:
+	var h_spd: float = Vector2(velocity.x, velocity.z).length()
+	if (
+		_reload_timer > 0.0
+		or _suppressed_duck_timer > 0.0
+		or _is_sprinting
+		or _is_bounding
+		or _is_bounding_active
+		or h_spd > MAX_FIRE_MOVE_SPEED
+	):
+		return false
+
+	var fire_wid: String = primary_rifle_id if weapon_id == GameConstants.WEAPON_B41 else weapon_id
+	if fire_wid == "":
+		fire_wid = GameConstants.WEAPON_AKM
+	if weapon_id == GameConstants.WEAPON_B41 and _loaded_weapon_id != fire_wid:
+		_b41_visual_timer = 0.0
+		_sync_mounted_weapon_visual()
+
 	var muzzle: Vector3 = get_muzzle_world_pos()
 	var to_target: Vector3 = aim_pos - muzzle
 	if to_target.length_squared() < 0.01:
-		return
+		return false
 	var base_dir: Vector3 = to_target.normalized()
 
-	var spread_deg: float = 1.6 if _is_crouching else 2.8
-	if _is_sprinting:
-		spread_deg += 1.6
+	# Muzzle-clearance raycast: never splash rounds into own sandbag/wall!
+	var world: World3D = get_world_3d()
+	if world != null and world.direct_space_state != null:
+		var check_dist: float = minf(MUZZLE_CLEARANCE_DIST, maxf(to_target.length() - 0.15, 0.12))
+		var clear_mask: int = GameConstants.LAYER_WORLD_STATIC | GameConstants.LAYER_DESTRUCTIBLE
+		var cq: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(muzzle, muzzle + base_dir * check_dist, clear_mask)
+		cq.exclude = [get_rid()]
+		if not world.direct_space_state.intersect_ray(cq).is_empty():
+			var raised_muzzle: Vector3 = muzzle + Vector3(0.0, MUZZLE_PEEK_RAISE_Y, 0.0)
+			var raised_to: Vector3 = aim_pos - raised_muzzle
+			var raised_dir: Vector3 = raised_to.normalized() if raised_to.length_squared() > 0.001 else base_dir
+			var rq: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(raised_muzzle, raised_muzzle + raised_dir * check_dist, clear_mask)
+			rq.exclude = [get_rid()]
+			if not world.direct_space_state.intersect_ray(rq).is_empty():
+				_blocked_shot_streak += 1
+				return false
+			muzzle = raised_muzzle
+			base_dir = raised_dir
+			_is_crouching = false
+			_force_stand_peek_timer = 0.55
+	_blocked_shot_streak = 0
+
+	var spread_deg: float = 1.6 if _is_crouching else 2.5
 	if is_suppressing:
 		spread_deg += 1.4
 	var spread_rad: float = deg_to_rad(spread_deg)
@@ -1587,7 +1929,6 @@ func _fire_support_round(aim_pos: Vector3, target_node: Node3D, is_suppressing: 
 	var rand_r: float = sqrt(randf()) * spread_rad
 	var shot_dir: Vector3 = (base_dir + right_v * (cos(rand_ang) * rand_r) + up_v * (sin(rand_ang) * rand_r)).normalized()
 
-	var fire_wid: String = GameConstants.WEAPON_AKM if weapon_id == GameConstants.WEAPON_B41 else weapon_id
 	var weapon_disp: String = "RPD 7.62mm" if fire_wid == GameConstants.WEAPON_RPD else "AKM 7.62mm"
 
 	_shot_counter += 1
@@ -1604,7 +1945,7 @@ func _fire_support_round(aim_pos: Vector3, target_node: Node3D, is_suppressing: 
 
 	var eb: Node = _eb()
 	if eb != null:
-		eb.emit_signal("weapon_fired", fire_wid, muzzle, shot_dir, false)
+		eb.emit_signal("weapon_fired", "squad_" + fire_wid, muzzle, shot_dir, false)
 	var au: Node = _audio()
 	if au != null and au.has_method("play_weapon_shot"):
 		au.call("play_weapon_shot", fire_wid, muzzle, false)
@@ -1634,9 +1975,7 @@ func _fire_support_round(aim_pos: Vector3, target_node: Node3D, is_suppressing: 
 			pen_power,
 			220.0
 		)
-		if is_instance_valid(target_node) and _is_hostile_alive(target_node) and target_node.has_method("add_suppression"):
-			target_node.call("add_suppression", sup_hit * 0.45)
-		return
+		return true
 
 	# Clean fallback when ProjectileBallistics.spawn_bullet is unavailable
 	var hit_chance: float = 0.64 if _is_crouching else 0.50
@@ -1669,13 +2008,21 @@ func _fire_support_round(aim_pos: Vector3, target_node: Node3D, is_suppressing: 
 					if _kill_radio_cooldown <= 0.0:
 						_kill_radio_cooldown = KILL_RADIO_COOLDOWN
 						_send_radio_line("enemy_killed", "Hạ gọn một mục tiêu! Tiếp tục tiến công!", 3.2, 1)
+	return true
 
 
 func _release_claimed_cover() -> void:
 	_has_claimed_cover = false
+	_claimed_cover_id = -1
+	_claimed_cover_normal = Vector3.ZERO
+	_claimed_cover_type = ""
+	_claimed_cover_height = 1.2
+	_claimed_cover_from_lb = false
+	_was_in_cover = false
+	_cover_hold_timer = 0.0
 	var lb: Node = _resolve_level_builder()
-	if lb != null and lb.has_method("release_cover_claim") and member_id != "":
-		lb.call("release_cover_claim", member_id)
+	if lb != null and lb.has_method("release_cover_claim"):
+		lb.call("release_cover_claim", _get_cover_claimer_id())
 
 
 func _apply_area_suppression(center: Vector3, radius: float, amount: float) -> void:
@@ -1779,6 +2126,19 @@ func _launch_b41_at(aim_pos: Vector3, _target_node: Node) -> void:
 		return
 
 	var shoulder_origin: Vector3 = get_muzzle_world_pos()
+	if shoulder_origin.distance_to(global_position) > 2.6:
+		shoulder_origin = global_position + Vector3(0.0, 1.42, 0.0) - global_transform.basis.z.normalized() * 0.55
+	if weapon_id == GameConstants.WEAPON_B41:
+		_b41_visual_timer = B41_VISUAL_HOLD_SEC
+		_sync_mounted_weapon_visual()
+	# Plant feet cleanly before launching B41 (prevents sprinting rocket launches on player orders)
+	velocity.x = 0.0
+	velocity.z = 0.0
+	_is_sprinting = false
+	_is_bounding = false
+	_is_bounding_active = false
+	_is_crouching = false
+	_force_stand_peek_timer = 0.80
 	var to_target: Vector3 = aim_pos - shoulder_origin
 	if to_target.length_squared() < 0.01:
 		to_target = -global_transform.basis.z
@@ -1805,7 +2165,7 @@ func _launch_b41_at(aim_pos: Vector3, _target_node: Node) -> void:
 		rig_animator.play_state("aim_fire", 0.06, true)
 	var eb: Node = _eb()
 	if eb != null:
-		eb.emit_signal("weapon_fired", GameConstants.WEAPON_B41, launch_origin, aim_dir, false)
+		eb.emit_signal("weapon_fired", "squad_" + GameConstants.WEAPON_B41, launch_origin, aim_dir, false)
 	var au: Node = _audio()
 	if au != null and au.has_method("play_weapon_shot"):
 		au.call("play_weapon_shot", GameConstants.WEAPON_B41, launch_origin, false)
@@ -1846,7 +2206,7 @@ func _update_skeletal_animation() -> void:
 	if horiz_speed > 0.35:
 		if _is_crouching:
 			rig_animator.play_state("crouch_walk", 0.14)
-		elif _is_sprinting or horiz_speed > 5.0:
+		elif _is_sprinting or horiz_speed > 4.2:
 			rig_animator.play_state("run_combat", 0.14)
 		else:
 			rig_animator.play_state("walk_tactical", 0.16)
@@ -1854,7 +2214,7 @@ func _update_skeletal_animation() -> void:
 
 	if _is_crouching:
 		rig_animator.play_state("crouch_idle", 0.16)
-	elif (is_instance_valid(_target_enemy) and _target_enemy_visible) or _is_overwatch_firing:
+	elif _peek_active or (is_instance_valid(_target_enemy) and _target_enemy_visible) or _is_overwatch_firing:
 		rig_animator.play_state("aim_fire", 0.14)
 	else:
 		rig_animator.play_state("idle_ready", 0.18)
@@ -1868,6 +2228,8 @@ func _has_los_to_target(target: Node3D) -> bool:
 		return true
 
 	var from_pos: Vector3 = get_head_world_pos()
+	if _has_claimed_cover and _flat_distance(global_position, _claimed_cover_pos) <= 1.85:
+		from_pos.y = maxf(from_pos.y, global_position.y + 1.54)
 	var to_pos: Vector3 = target.global_position + Vector3(0.0, 1.15, 0.0)
 	var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
 		from_pos,
@@ -2097,6 +2459,55 @@ func _refresh_objective_from_director() -> void:
 				_has_objective_pos = true
 
 
+func _ensure_spawn_clear_of_crates() -> void:
+	_spawn_clearance_checked = true
+	if not is_inside_tree():
+		return
+	var tree: SceneTree = get_tree()
+	var lb: Node = _resolve_level_builder()
+	if tree != null:
+		for crate_n in tree.get_nodes_in_group("ammo_crate"):
+			if not (crate_n is Node3D) or not is_instance_valid(crate_n):
+				continue
+			var cpos: Vector3 = (crate_n as Node3D).global_position
+			var diff: Vector3 = Vector3(global_position.x - cpos.x, 0.0, global_position.z - cpos.z)
+			var d: float = diff.length()
+			if d < 1.35:
+				var push_dir: Vector3 = diff / d if d > 0.05 else Vector3(0.85, 0.0, 0.52).normalized()
+				var nx: float = cpos.x + push_dir.x * 1.48
+				var nz: float = cpos.z + push_dir.z * 1.48
+				var ny: float = global_position.y
+				if lb != null and lb.has_method("get_terrain_height"):
+					ny = float(lb.call("get_terrain_height", nx, nz)) + 0.12
+				global_position = Vector3(nx, ny, nz)
+
+	var world: World3D = get_world_3d()
+	if world == null or world.direct_space_state == null:
+		return
+	var space: PhysicsDirectSpaceState3D = world.direct_space_state
+	var sph: SphereShape3D = SphereShape3D.new()
+	sph.radius = 0.40
+	var sq: PhysicsShapeQueryParameters3D = PhysicsShapeQueryParameters3D.new()
+	sq.shape = sph
+	sq.collision_mask = GameConstants.LAYER_WORLD_STATIC | GameConstants.LAYER_DESTRUCTIBLE
+	sq.exclude = [get_rid()]
+	sq.transform = Transform3D(Basis.IDENTITY, global_position + Vector3(0.0, 0.56, 0.0))
+	if space.intersect_shape(sq, 1).is_empty():
+		return
+	for rad in [1.25, 1.85]:
+		for i in range(8):
+			var ang: float = (float(i) / 8.0) * TAU
+			var cx: float = global_position.x + cos(ang) * float(rad)
+			var cz: float = global_position.z + sin(ang) * float(rad)
+			var cy: float = global_position.y
+			if lb != null and lb.has_method("get_terrain_height"):
+				cy = float(lb.call("get_terrain_height", cx, cz)) + 0.12
+			sq.transform = Transform3D(Basis.IDENTITY, Vector3(cx, cy + 0.56, cz))
+			if space.intersect_shape(sq, 1).is_empty():
+				global_position = Vector3(cx, cy, cz)
+				return
+
+
 func _flat_distance(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x - b.x, a.z - b.z).length()
 
@@ -2200,6 +2611,9 @@ func _on_tactical_ping_issued(world_pos: Vector3, target_node: Node, ping_kind: 
 	_ping_kind = "enemy" if (kind_l == "enemy" or kind_l == "armor" or kind_l == "vehicle" or kind_l == "bunker" or kind_l == "target") else "move"
 	_ping_timer = PING_ACTIVE_DURATION
 	_cover_refresh_timer = 0.0
+	_cover_hold_timer = 0.0
+	_is_bounding_active = false
+	_bound_travel_timer = 0.0
 
 	if _ping_kind == "enemy":
 		_last_threat_pos = world_pos
@@ -2250,6 +2664,9 @@ func _on_squad_order_issued(order: int, target_pos: Vector3, target_node: Node) 
 	_order_target_pos = target_pos
 	_order_target_node = target_node if is_instance_valid(target_node) else null
 	_cover_refresh_timer = 0.0
+	_cover_hold_timer = 0.0
+	_is_bounding_active = false
+	_bound_travel_timer = 0.0
 
 	match order:
 		GameConstants.SquadOrder.SMOKE:

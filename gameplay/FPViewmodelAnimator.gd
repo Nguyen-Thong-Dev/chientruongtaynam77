@@ -2,7 +2,7 @@ class_name FPViewmodelAnimator
 extends Node3D
 
 # Skeletal First-Person Arms + Articulated Weapon Sub-Part Procedural Animator
-# Drives fp_arms.glb (53-bone Skeleton3D + 6 AnimationPlayer clips) in lockstep with
+# Drives fp_arms.glb (53-bone Skeleton3D + 16 AnimationPlayer clips) in lockstep with
 # per-weapon moving mechanics (BoltCarrier, Magazine, SelectorSwitch, Trigger, DrumMag,
 # TopCover, Bipod, PG7_Warhead, HingedBarrel, Shell40mm, Slide) at 60 FPS mobile budget.
 
@@ -87,6 +87,7 @@ var _bandage_progress: float = 0.0
 var _bandage_blend: float = 0.0
 
 var _active_clip_key: String = ""
+var _pending_arms_offset: Vector3 = Vector3.ZERO
 var _initialized: bool = false
 
 
@@ -109,6 +110,8 @@ func _exit_tree() -> void:
 	_held_frag_node = null
 	_held_smoke_node = null
 	_held_bandage_node = null
+	_active_clip_key = ""
+	_pending_arms_offset = Vector3.ZERO
 
 
 func setup_arms() -> void:
@@ -122,6 +125,7 @@ func setup_arms() -> void:
 			_arms_root = arms_ps.instantiate() as Node3D
 			if _arms_root != null:
 				_arms_root.name = "FPArms"
+				_arms_root.position = _pending_arms_offset
 				add_child(_arms_root)
 				_disable_shadows_recursive(_arms_root)
 				_skeleton = _find_node_of_type(_arms_root, "Skeleton3D") as Skeleton3D
@@ -129,7 +133,9 @@ func setup_arms() -> void:
 				_cache_animation_clips()
 
 	_build_hand_props()
-	_play_clip(CLIP_IDLE, 0.0, 1.0, true)
+	_play_clip(get_hold_clip_for_weapon(_current_weapon_id), 0.0, 1.0, true)
+	if is_instance_valid(_anim_player):
+		_anim_player.advance(0.0)
 
 
 func bind_weapon(weapon_id: String, weapon_root: Node3D, mag_empty: bool = false, fire_mode: int = GameConstants.FireMode.AUTO) -> void:
@@ -153,6 +159,10 @@ func bind_weapon(weapon_id: String, weapon_root: Node3D, mag_empty: bool = false
 	_selector_angle = _selector_target_angle
 
 	if not is_instance_valid(_weapon_root):
+		if not _bandaging_active and _grenade_anim_elapsed < 0.0:
+			_play_clip(get_hold_clip_for_weapon(weapon_id), 0.0, 1.0, true)
+			if is_instance_valid(_anim_player):
+				_anim_player.advance(0.0)
 		return
 
 	var inst_id: int = _weapon_root.get_instance_id()
@@ -188,9 +198,14 @@ func bind_weapon(weapon_id: String, weapon_root: Node3D, mag_empty: bool = false
 
 	reset_all_parts_to_rest()
 	_apply_static_ammo_and_selector_pose()
+	if not _bandaging_active and _grenade_anim_elapsed < 0.0:
+		_play_clip(get_hold_clip_for_weapon(weapon_id), 0.0, 1.0, true)
+		if is_instance_valid(_anim_player):
+			_anim_player.advance(0.0)
 
 
 func set_arms_offset(offset: Vector3) -> void:
+	_pending_arms_offset = offset
 	if is_instance_valid(_arms_root):
 		_arms_root.position = offset
 
@@ -205,6 +220,24 @@ func get_skeleton() -> Skeleton3D:
 
 func get_animation_player() -> AnimationPlayer:
 	return _anim_player
+
+
+func get_hold_clip_for_weapon(weapon_id: String) -> String:
+	var key: String = "hold_" + weapon_id
+	if _clip_map.has(key):
+		return key
+	return CLIP_IDLE
+
+
+func get_reload_clip_for_weapon(weapon_id: String) -> String:
+	var key: String = "reload_" + weapon_id
+	if _clip_map.has(key):
+		return key
+	return CLIP_RELOAD
+
+
+func get_active_clip_key() -> String:
+	return _active_clip_key
 
 
 func get_cached_part(part_name: String) -> Node3D:
@@ -229,8 +262,8 @@ func notify_shot_fired(
 	_fire_anim_timer = 0.22
 
 	var pitch_mult: float = 1.25 if weapon_id == GameConstants.WEAPON_M79 else 1.0
-	_recoil_z = clampf(_recoil_z + kick_z, 0.0, 0.14)
-	_recoil_pitch = clampf(_recoil_pitch + deg_to_rad(pitch_deg * 0.72 * pitch_mult), 0.0, deg_to_rad(14.5))
+	_recoil_z = clampf(_recoil_z + kick_z, 0.0, 0.042)
+	_recoil_pitch = clampf(_recoil_pitch + deg_to_rad(pitch_deg * 0.55 * pitch_mult), 0.0, deg_to_rad(8.5))
 	_recoil_yaw = clampf(_recoil_yaw + deg_to_rad(-pitch_deg * 0.14 if weapon_id == GameConstants.WEAPON_AKM else randf_range(-0.35, 0.35)), deg_to_rad(-4.5), deg_to_rad(4.5))
 	_recoil_roll = clampf(_recoil_roll + deg_to_rad(roll_deg * 0.85), deg_to_rad(-6.5), deg_to_rad(6.5))
 
@@ -240,8 +273,12 @@ func notify_shot_fired(
 		if warhead != null:
 			warhead.visible = (mag_remaining > 0)
 
+	# Keep per-weapon hold_<id> playing so both hands remain locked to the exact
+	# grip/forend while procedural recoil kicks the entire ViewmodelPivot.
 	if not _bandaging_active and _grenade_anim_elapsed < 0.0:
-		_play_clip(CLIP_FIRE, 0.03, 1.35, true)
+		var hold_clip: String = get_hold_clip_for_weapon(weapon_id)
+		if _active_clip_key != hold_clip or (is_instance_valid(_anim_player) and not _anim_player.is_playing()):
+			_play_clip(hold_clip, 0.04, 1.0, false)
 
 
 func set_ammo_empty_state(weapon_id: String, is_empty: bool) -> void:
@@ -327,12 +364,13 @@ func update_animation(delta: float, state: Dictionary) -> Dictionary:
 	var is_prone: bool = (stance == GameConstants.Stance.PRONE)
 	var is_crouching: bool = (stance == GameConstants.Stance.CROUCHING)
 
-	# Decay springs
-	var recoil_decay: float = 14.5 if w_id != GameConstants.WEAPON_B41 else 9.5
-	_recoil_z = lerpf(_recoil_z, 0.0, minf(delta * recoil_decay, 1.0))
-	_recoil_pitch = lerpf(_recoil_pitch, 0.0, minf(delta * 13.0, 1.0))
-	_recoil_yaw = lerpf(_recoil_yaw, 0.0, minf(delta * 12.0, 1.0))
-	_recoil_roll = lerpf(_recoil_roll, 0.0, minf(delta * 13.0, 1.0))
+	# Decay springs (framerate-independent exponential damping)
+	var safe_dt: float = maxf(delta, 0.0)
+	var recoil_decay: float = 16.5 if w_id != GameConstants.WEAPON_B41 else 10.5
+	_recoil_z = lerpf(_recoil_z, 0.0, 1.0 - exp(-recoil_decay * safe_dt))
+	_recoil_pitch = lerpf(_recoil_pitch, 0.0, 1.0 - exp(-13.0 * safe_dt))
+	_recoil_yaw = lerpf(_recoil_yaw, 0.0, 1.0 - exp(-12.0 * safe_dt))
+	_recoil_roll = lerpf(_recoil_roll, 0.0, 1.0 - exp(-13.0 * safe_dt))
 	_bolt_cycle = move_toward(_bolt_cycle, 0.0, delta * 18.0)
 	_trigger_pull = move_toward(_trigger_pull, 0.0, delta * 16.0)
 	_selector_bump = move_toward(_selector_bump, 0.0, delta * 9.0)
@@ -378,7 +416,7 @@ func update_animation(delta: float, state: Dictionary) -> Dictionary:
 			grenade_dip = sin(g_t * PI)
 
 	# Update skeletal fp_arms AnimationPlayer state machine
-	_update_skeletal_clips(is_reloading, reload_duration, want_sprint_low)
+	_update_skeletal_clips(is_reloading, reload_progress, reload_duration, want_sprint_low)
 	_update_hand_prop_visibility()
 
 	# Breathing & natural figure-8 tactical walk bob
@@ -446,12 +484,13 @@ func update_animation(delta: float, state: Dictionary) -> Dictionary:
 	var lean_x: float = _lean_smooth * 0.022 * (1.0 - ads_weight * 0.65)
 
 	var ads_kick_damp: float = lerpf(1.0, 0.62, ads_weight)
+	var ads_z_damp: float = lerpf(1.0, 0.30, ads_weight)
 	var selector_jolt: float = sin(_selector_bump * PI) * 0.008
 
 	var pos_offset: Vector3 = Vector3(
 		breath_x + bob_x + look_sway.x * damp + lean_x + sprint_pos.x + reload_pos.x,
 		breath_y - bob_y + look_sway.y * damp + _stance_y * (1.0 - ads_weight) + sprint_pos.y + reload_pos.y - equip_dip * 0.15 - selector_jolt,
-		_recoil_z + _stance_z * (1.0 - ads_weight) + sprint_pos.z + reload_pos.z
+		_recoil_z * ads_z_damp + _stance_z * (1.0 - ads_weight) + sprint_pos.z + reload_pos.z
 	)
 	if actions_blocked and not _bandaging_active:
 		pos_offset.y -= 0.22
@@ -472,7 +511,7 @@ func update_animation(delta: float, state: Dictionary) -> Dictionary:
 # SKELETAL ANIMATION & HAND PROP HELPERS
 # ==============================================================================
 
-func _update_skeletal_clips(is_reloading: bool, reload_duration: float, want_sprint_low: bool) -> void:
+func _update_skeletal_clips(is_reloading: bool, reload_progress: float, reload_duration: float, _want_sprint_low: bool) -> void:
 	if not is_instance_valid(_anim_player):
 		return
 
@@ -488,21 +527,24 @@ func _update_skeletal_clips(is_reloading: bool, reload_duration: float, want_spr
 		return
 
 	if is_reloading:
-		if not _was_reloading or _active_clip_key != CLIP_RELOAD:
-			var r_len: float = float(_clip_lengths.get(CLIP_RELOAD, 1.542))
-			var r_spd: float = clampf(r_len / maxf(reload_duration, 0.4), 0.35, 2.2)
-			_play_clip(CLIP_RELOAD, 0.08, r_spd, true)
+		var r_clip: String = get_reload_clip_for_weapon(_current_weapon_id)
+		var r_len: float = float(_clip_lengths.get(r_clip, 1.0))
+		var r_spd: float = clampf(r_len / maxf(reload_duration, 0.4), 0.15, 2.5)
+		var target_t: float = clampf(reload_progress, 0.0, 0.999) * r_len
+		if not _was_reloading or _active_clip_key != r_clip or not _anim_player.is_playing():
+			var r_blend: float = 0.0 if reload_progress > 0.08 else 0.06
+			_play_clip(r_clip, r_blend, r_spd, true)
+			if _clip_map.has(r_clip):
+				_anim_player.seek(target_t, true)
+		elif absf(_anim_player.current_animation_position - target_t) > 0.045:
+			_anim_player.seek(target_t, true)
 		return
 
-	if _fire_anim_timer > 0.0:
-		return
-
-	if want_sprint_low:
-		if _active_clip_key != CLIP_SPRINT or not _anim_player.is_playing():
-			_play_clip(CLIP_SPRINT, 0.12, 1.15, false)
-	else:
-		if _active_clip_key != CLIP_IDLE or not _anim_player.is_playing():
-			_play_clip(CLIP_IDLE, 0.12, 1.0, false)
+	# Keep per-weapon hold_<id> active across idle, fire & sprint so hands stay on
+	# the exact grip/forend while procedural offsets lower/kick ViewmodelPivot.
+	var hold_clip: String = get_hold_clip_for_weapon(_current_weapon_id)
+	if _active_clip_key != hold_clip or not _anim_player.is_playing():
+		_play_clip(hold_clip, 0.10, 1.0, false)
 
 
 func _update_hand_prop_visibility() -> void:
@@ -527,7 +569,7 @@ func _play_clip(clip_key: String, blend_sec: float, speed: float, restart_if_sam
 		return
 	_active_clip_key = clip_key
 	if restart_if_same and _anim_player.current_animation == String(anim_name):
-		_anim_player.stop()
+		_anim_player.seek(0.0, true)
 	_anim_player.play(anim_name, blend_sec, speed)
 
 
@@ -537,21 +579,45 @@ func _cache_animation_clips() -> void:
 	if not is_instance_valid(_anim_player):
 		return
 	var anim_list: PackedStringArray = _anim_player.get_animation_list()
+	for raw_name_v in anim_list:
+		var raw_name: String = str(raw_name_v)
+		var slash_idx: int = raw_name.rfind("/")
+		var base_key: String = raw_name.substr(slash_idx + 1) if slash_idx >= 0 else raw_name
+		if base_key.is_empty() or base_key == "RESET":
+			continue
+		if not _clip_map.has(base_key) or raw_name == base_key:
+			var matched: StringName = StringName(raw_name)
+			_clip_map[base_key] = matched
+			_configure_cached_clip(base_key, matched)
+
 	var wanted: Array[String] = [CLIP_IDLE, CLIP_FIRE, CLIP_RELOAD, CLIP_GRENADE, CLIP_BANDAGE, CLIP_SPRINT]
 	for key in wanted:
-		var matched: StringName = &""
+		if _clip_map.has(key):
+			continue
+		var matched_fb: StringName = &""
 		if _anim_player.has_animation(StringName(key)):
-			matched = StringName(key)
+			matched_fb = StringName(key)
 		else:
-			for raw_name in anim_list:
-				if raw_name == key or raw_name.ends_with("/" + key):
-					matched = StringName(raw_name)
+			for raw_name_fb in anim_list:
+				if raw_name_fb == key or raw_name_fb.ends_with("/" + key):
+					matched_fb = StringName(raw_name_fb)
 					break
-		if matched != &"":
-			_clip_map[key] = matched
-			var anim_res: Animation = _anim_player.get_animation(matched)
-			if anim_res != null:
-				_clip_lengths[key] = maxf(anim_res.length, 0.1)
+		if matched_fb != &"":
+			_clip_map[key] = matched_fb
+			_configure_cached_clip(key, matched_fb)
+
+
+func _configure_cached_clip(base_key: String, anim_name: StringName) -> void:
+	if not is_instance_valid(_anim_player):
+		return
+	var anim_res: Animation = _anim_player.get_animation(anim_name)
+	if anim_res == null:
+		return
+	_clip_lengths[base_key] = maxf(anim_res.length, 0.1)
+	if base_key.begins_with("hold_") or base_key == CLIP_IDLE or base_key == CLIP_SPRINT:
+		anim_res.loop_mode = Animation.LOOP_LINEAR
+	elif base_key.begins_with("reload_") or base_key == CLIP_FIRE or base_key == CLIP_GRENADE or base_key == CLIP_BANDAGE:
+		anim_res.loop_mode = Animation.LOOP_NONE
 
 
 func _build_hand_props() -> void:
@@ -689,8 +755,10 @@ func _animate_weapon_idle_and_fire(w_id: String) -> void:
 			if bipod != null and _rest_rot.has("Bipod") and _rest_pos.has("Bipod"):
 				var bp_rot: Vector3 = _rest_rot["Bipod"] as Vector3
 				var bp_pos: Vector3 = _rest_pos["Bipod"] as Vector3
+				# Pivoted cleanly at (0, -0.022, -0.56) with folded legs along +Z;
+				# +90 deg around +X (right-hand rule) swings legs straight down to -Y.
 				bipod.rotation = bp_rot + Vector3(deg_to_rad(90.0) * _bipod_deploy, 0.0, 0.0)
-				bipod.position = bp_pos + Vector3(0.0, -0.10, 0.42) * _bipod_deploy
+				bipod.position = bp_pos
 
 		GameConstants.WEAPON_B41:
 			var warhead: Node3D = get_cached_part("PG7_Warhead")
@@ -727,7 +795,7 @@ func _animate_weapon_reload(w_id: String, p: float) -> Dictionary:
 			# Phase 1 (0.00-0.18): Tilt rifle left; Phase 2 (0.18-0.45): Rock & drop Magazine;
 			# Phase 3 (0.45-0.72): Rock-in fresh Magazine; Phase 4 (0.75-0.92): Rack BoltCarrier; Phase 5: Return
 			var cant_w: float = _phase_trapezoid(p, 0.0, 0.16, 0.86, 1.0)
-			pos = Vector3(-0.025 * cant_w, -0.048 * cant_w, 0.025 * cant_w)
+			pos = Vector3(-0.028 * cant_w, 0.036 * cant_w, 0.015 * cant_w)
 			rot = Vector3(deg_to_rad(-8.0) * cant_w, deg_to_rad(14.0) * cant_w, deg_to_rad(28.0) * cant_w)
 
 			var mag: Node3D = get_cached_part("Magazine")
@@ -765,18 +833,18 @@ func _animate_weapon_reload(w_id: String, p: float) -> Dictionary:
 				bolt.position = brp + Vector3(0.0, 0.0, 0.075 * rack_w)
 
 		GameConstants.WEAPON_RPD:
-			# Phase 1 (0.0-0.20): Open TopCover upward 72 deg; Phase 2 (0.20-0.48): Drop DrumMag;
+			# Phase 1 (0.0-0.20): Open TopCover upward 58 deg; Phase 2 (0.20-0.48): Drop DrumMag;
 			# Phase 3 (0.48-0.74): Seat DrumMag; Phase 4 (0.76-0.90): Slam TopCover shut; Phase 5: Rack BoltCarrier
 			var cant_r: float = _phase_trapezoid(p, 0.0, 0.14, 0.88, 1.0)
-			pos = Vector3(-0.02 * cant_r, -0.055 * cant_r, 0.028 * cant_r)
-			rot = Vector3(deg_to_rad(-10.0) * cant_r, deg_to_rad(12.0) * cant_r, deg_to_rad(16.0) * cant_r)
+			pos = Vector3(-0.024 * cant_r, 0.038 * cant_r, 0.015 * cant_r)
+			rot = Vector3(deg_to_rad(-8.0) * cant_r, deg_to_rad(12.0) * cant_r, deg_to_rad(22.0) * cant_r)
 
 			var cover: Node3D = get_cached_part("TopCover")
 			if cover != null and _rest_rot.has("TopCover"):
 				var crr: Vector3 = _rest_rot["TopCover"] as Vector3
 				var open_w: float = _phase_trapezoid(p, 0.02, 0.20, 0.76, 0.89)
-				# Rear-extending TopCover rotates around -X to swing upward +72 deg cleanly
-				cover.rotation = crr + Vector3(deg_to_rad(-72.0) * open_w, 0.0, 0.0)
+				# Rear-extending TopCover rotates around -X to swing upward +58 deg cleanly
+				cover.rotation = crr + Vector3(deg_to_rad(-58.0) * open_w, 0.0, 0.0)
 
 			var drum: Node3D = get_cached_part("DrumMag")
 			if drum != null and _rest_pos.has("DrumMag"):
@@ -810,7 +878,7 @@ func _animate_weapon_reload(w_id: String, p: float) -> Dictionary:
 			# Phase 1 (0.0-0.25): Tilt launcher downward; Phase 2 (0.30-0.78): Slide PG7_Warhead into bore;
 			# Phase 3 (0.78-1.0): Shoulder lock
 			var tilt_w: float = _phase_trapezoid(p, 0.0, 0.24, 0.78, 1.0)
-			pos = Vector3(-0.04 * tilt_w, -0.095 * tilt_w, 0.04 * tilt_w)
+			pos = Vector3(-0.04 * tilt_w, 0.055 * tilt_w, 0.06 * tilt_w)
 			rot = Vector3(deg_to_rad(-24.0) * tilt_w, deg_to_rad(18.0) * tilt_w, deg_to_rad(12.0) * tilt_w)
 
 			var warhead: Node3D = get_cached_part("PG7_Warhead")
@@ -837,7 +905,7 @@ func _animate_weapon_reload(w_id: String, p: float) -> Dictionary:
 			# Phase 2 (0.25-0.45): Eject Shell40mm backward; Phase 3 (0.48-0.75): Insert fresh Shell40mm;
 			# Phase 4 (0.78-1.0): Snap HingedBarrel shut
 			var cant_m: float = _phase_trapezoid(p, 0.0, 0.18, 0.80, 1.0)
-			pos = Vector3(-0.02 * cant_m, -0.042 * cant_m, 0.02 * cant_m)
+			pos = Vector3(-0.02 * cant_m, -0.034 * cant_m, 0.02 * cant_m)
 			rot = Vector3(deg_to_rad(-6.0) * cant_m, deg_to_rad(10.0) * cant_m, deg_to_rad(14.0) * cant_m)
 
 			var barrel: Node3D = get_cached_part("HingedBarrel")
@@ -871,7 +939,7 @@ func _animate_weapon_reload(w_id: String, p: float) -> Dictionary:
 			# Phase 1 (0.0-0.38): Drop Magazine out of grip; Phase 2 (0.42-0.75): Slam fresh Magazine up;
 			# Phase 3 (0.78-0.95): Release locked Slide forward
 			var cant_k: float = _phase_trapezoid(p, 0.0, 0.16, 0.84, 1.0)
-			pos = Vector3(-0.02 * cant_k, -0.036 * cant_k, 0.02 * cant_k)
+			pos = Vector3(-0.022 * cant_k, 0.032 * cant_k, 0.012 * cant_k)
 			rot = Vector3(deg_to_rad(12.0) * cant_k, deg_to_rad(14.0) * cant_k, deg_to_rad(24.0) * cant_k)
 
 			var kmag: Node3D = get_cached_part("Magazine")
@@ -900,7 +968,7 @@ func _animate_weapon_reload(w_id: String, p: float) -> Dictionary:
 
 		_:
 			var curve: float = pow(sin(p * PI), 0.85)
-			pos = Vector3(0.0, -0.10 * curve, 0.03 * curve)
+			pos = Vector3(0.0, -0.045 * curve, 0.03 * curve)
 			rot = Vector3(deg_to_rad(-18.0) * curve, deg_to_rad(12.0) * curve, deg_to_rad(22.0) * curve)
 
 	return {

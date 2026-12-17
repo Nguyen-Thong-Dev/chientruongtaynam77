@@ -267,7 +267,7 @@ func get_current_chapter_id() -> String:
 func _build_root_containers() -> void:
 	_battle_container = Node.new()
 	_battle_container.name = "BattleContainer"
-	_battle_container.process_mode = Node.PROCESS_MODE_INHERIT
+	_battle_container.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(_battle_container)
 
 	_menu_layer = CanvasLayer.new()
@@ -359,14 +359,15 @@ func _instantiate_battle_level() -> Node:
 
 
 func _destroy_active_battle() -> void:
-	if is_instance_valid(_active_battle):
-		if _active_battle.has_method("cleanup_level"):
-			_active_battle.call("cleanup_level")
-		var parent_n: Node = _active_battle.get_parent()
-		if parent_n != null:
-			parent_n.remove_child(_active_battle)
-		_active_battle.queue_free()
+	var battle: Node = _active_battle
 	_active_battle = null
+	if is_instance_valid(battle):
+		if battle.has_method("cleanup_level"):
+			battle.call("cleanup_level")
+		var parent_n: Node = battle.get_parent()
+		if parent_n != null:
+			parent_n.remove_child(battle)
+		battle.queue_free()
 
 
 func _hide_menu_overlays() -> void:

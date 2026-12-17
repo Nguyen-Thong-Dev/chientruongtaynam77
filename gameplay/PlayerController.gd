@@ -129,6 +129,9 @@ var _shake_trauma: float = 0.0
 var _shake_time: float = 0.0
 var _camera_roll_rad: float = 0.0
 var _frame_look_delta: Vector2 = Vector2.ZERO
+var _recoil_pitch_offset: float = 0.0
+var _recoil_yaw_offset: float = 0.0
+var _recoil_recover_delay: float = 0.0
 
 # Drag-and-Revive state
 var _dragging_target: Node3D = null
@@ -259,6 +262,7 @@ func _exit_tree() -> void:
 			damageable.damaged.disconnect(_on_damageable_damaged)
 		if damageable.died.is_connected(_on_damageable_died):
 			damageable.died.disconnect(_on_damageable_died)
+	reset_recoil_offset()
 	_has_active_ping = false
 	_active_ping_timer = 0.0
 	_dragging_target = null
@@ -431,6 +435,7 @@ func _physics_process(delta: float) -> void:
 	_update_stance_signals()
 	_sync_weapon_controls()
 	_update_auto_peek(delta)
+	_update_recoil_recovery(delta)
 	_sync_camera_and_viewmodel(delta)
 	_frame_look_delta = Vector2.ZERO
 
@@ -557,6 +562,16 @@ func apply_camera_shake(trauma: float) -> void:
 	_shake_trauma = clampf(_shake_trauma + trauma, 0.0, 1.0)
 
 
+func get_recoil_pitch_offset_deg() -> float:
+	return rad_to_deg(_recoil_pitch_offset)
+
+
+func reset_recoil_offset() -> void:
+	_recoil_pitch_offset = 0.0
+	_recoil_yaw_offset = 0.0
+	_recoil_recover_delay = 0.0
+
+
 func revive_player(by_callsign: String = "MINH-33") -> void:
 	if not is_downed:
 		return
@@ -564,6 +579,8 @@ func revive_player(by_callsign: String = "MINH-33") -> void:
 	stance = GameConstants.Stance.STANDING
 	_crouch_toggled = false
 	_is_sprinting = false
+	_touch_ads_held = false
+	reset_recoil_offset()
 	_bandage_progress = 0.0
 	_pre_bandage_stance = GameConstants.Stance.STANDING
 	if is_instance_valid(damageable):
@@ -1619,9 +1636,19 @@ func _apply_look_delta(raw_delta: Vector2, is_touch: bool) -> void:
 	var pitch_rad: float = deg_to_rad(scaled_delta.y) * pitch_sign + assist_pull.y
 
 	rotate_y(yaw_rad)
+	# Absorb manual counter-yaw compensation so recoil recovery does not overshoot after burst release
+	if _recoil_yaw_offset > 0.0 and yaw_rad < 0.0:
+		_recoil_yaw_offset = maxf(0.0, _recoil_yaw_offset + yaw_rad)
+	elif _recoil_yaw_offset < 0.0 and yaw_rad > 0.0:
+		_recoil_yaw_offset = minf(0.0, _recoil_yaw_offset + yaw_rad)
 	if is_instance_valid(head_pivot):
-		var new_pitch: float = clampf(head_pivot.rotation.x + pitch_rad, deg_to_rad(-82.0), deg_to_rad(82.0))
+		var prev_pitch: float = head_pivot.rotation.x
+		var new_pitch: float = clampf(prev_pitch + pitch_rad, deg_to_rad(-82.0), deg_to_rad(82.0))
+		var look_pitch_delta: float = new_pitch - prev_pitch
 		head_pivot.rotation.x = new_pitch
+		# Absorb manual pull-down compensation so recoil recovery never dips below target
+		if look_pitch_delta < 0.0 and _recoil_pitch_offset > 0.0:
+			_recoil_pitch_offset = maxf(0.0, _recoil_pitch_offset + look_pitch_delta)
 
 	_frame_look_delta += scaled_delta
 
@@ -1853,12 +1880,48 @@ func _sync_camera_and_viewmodel(delta: float) -> void:
 
 # --- Signal Handlers ---
 
+func _update_recoil_recovery(delta: float) -> void:
+	var safe_dt: float = maxf(delta, 0.0)
+	if _recoil_recover_delay > 0.0:
+		_recoil_recover_delay = maxf(_recoil_recover_delay - safe_dt, 0.0)
+		return
+	if absf(_recoil_pitch_offset) < 0.00001 and absf(_recoil_yaw_offset) < 0.00001:
+		_recoil_pitch_offset = 0.0
+		_recoil_yaw_offset = 0.0
+		return
+	var alpha: float = 1.0 - exp(-6.8 * safe_dt)
+	var dpitch: float = _recoil_pitch_offset * alpha
+	var dyaw: float = _recoil_yaw_offset * alpha
+	_recoil_pitch_offset -= dpitch
+	_recoil_yaw_offset -= dyaw
+	if is_instance_valid(head_pivot) and absf(dpitch) > 0.0:
+		var max_pitch: float = deg_to_rad(82.0)
+		head_pivot.rotation.x = clampf(head_pivot.rotation.x - dpitch, -max_pitch, max_pitch)
+	if absf(dyaw) > 0.0:
+		rotate_y(-dyaw)
+
+
 func _on_weapon_recoil_kick(pitch_deg: float, yaw_deg: float) -> void:
+	var pitch_rad: float = deg_to_rad(pitch_deg)
+	var perm_pitch: float = pitch_rad * 0.28
+	var rec_pitch: float = pitch_rad * 0.72
 	if is_instance_valid(head_pivot):
-		var new_pitch: float = clampf(head_pivot.rotation.x + deg_to_rad(pitch_deg), deg_to_rad(-82.0), deg_to_rad(82.0))
+		var prev_pitch: float = head_pivot.rotation.x
+		var max_pitch: float = deg_to_rad(82.0)
+		var new_pitch: float = clampf(prev_pitch + perm_pitch + rec_pitch, -max_pitch, max_pitch)
+		var actual_delta: float = new_pitch - prev_pitch
 		head_pivot.rotation.x = new_pitch
-	rotate_y(deg_to_rad(yaw_deg))
-	apply_camera_shake(clampf(pitch_deg * 0.045, 0.03, 0.22))
+		var applied_rec_pitch: float = minf(rec_pitch, maxf(actual_delta, 0.0)) if rec_pitch >= 0.0 else rec_pitch
+		_recoil_pitch_offset = clampf(_recoil_pitch_offset + applied_rec_pitch, 0.0, deg_to_rad(14.0))
+
+	var yaw_rad: float = deg_to_rad(yaw_deg)
+	var perm_yaw: float = yaw_rad * 0.35
+	var rec_yaw: float = yaw_rad * 0.65
+	rotate_y(perm_yaw + rec_yaw)
+	_recoil_yaw_offset = clampf(_recoil_yaw_offset + rec_yaw, -deg_to_rad(5.0), deg_to_rad(5.0))
+
+	_recoil_recover_delay = 0.14
+	apply_camera_shake(clampf(pitch_deg * 0.032, 0.018, 0.11))
 
 
 func _on_damageable_damaged(
@@ -1898,6 +1961,8 @@ func _on_damageable_died(
 	_is_sprinting = false
 	_bandage_progress = 0.0
 	is_cover_mounted = false
+	_touch_ads_held = false
+	reset_recoil_offset()
 	_force_drop_ads()
 
 	var md: MortarDesignator = _resolve_mortar_designator()
@@ -1960,7 +2025,7 @@ func _on_touch_ads_state(is_holding: bool) -> void:
 		_touch_ads_held = false
 		_force_drop_ads()
 		return
-	if is_instance_valid(weapon_system) and weapon_system.is_reloading:
+	if is_instance_valid(weapon_system) and (weapon_system.is_reloading or weapon_system.is_actions_blocked()):
 		_touch_ads_held = false
 		_force_drop_ads()
 		return
@@ -2018,6 +2083,7 @@ func _on_touch_bandage_pressed() -> void:
 func _on_mortar_designator_toggled(active: bool) -> void:
 	_mortar_active = active
 	if active:
+		_touch_ads_held = false
 		_force_drop_ads()
 		if is_instance_valid(weapon_system):
 			weapon_system.set_firing(false)
