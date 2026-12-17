@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Tay Nam 77 Game Studio">
+  <defs>
+    <linearGradient id="shieldBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3f4d34"/>
+      <stop offset="100%" stop-color="#222b1c"/>
+    </linearGradient>
+    <linearGradient id="goldRim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#e5c158"/>
+      <stop offset="100%" stop-color="#b48a28"/>
+    </linearGradient>
+  </defs>
+  <!-- Tactical shield with >12% outer margin -->
+  <path d="M128 32 L206 60 V130 C206 177 172 208 128 224 C84 208 50 177 50 130 V60 Z"
+        fill="url(#shieldBg)" stroke="url(#goldRim)" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M128 48 L192 71 V128 C192 167 164 193 128 207 C92 193 64 167 64 128 V71 Z"
+        fill="none" stroke="#8f9e7e" stroke-width="2" stroke-opacity="0.55"/>
+  <!-- Crosshair ticks -->
+  <line x1="128" y1="62" x2="128" y2="78" stroke="#e5c158" stroke-width="3" stroke-linecap="round"/>
+  <line x1="76" y1="118" x2="92" y2="118" stroke="#e5c158" stroke-width="3" stroke-linecap="round"/>
+  <line x1="164" y1="118" x2="180" y2="118" stroke="#e5c158" stroke-width="3" stroke-linecap="round"/>
+  <!-- Five-point gold star -->
+  <polygon points="128,84 136,108 162,108 141,123 149,148 128,133 107,148 115,123 94,108 120,108"
+           fill="#e5c158" stroke="#222b1c" stroke-width="2" stroke-linejoin="round"/>
+  <!-- Studio stencil label -->
+  <text x="128" y="180" text-anchor="middle" font-family="Arial, Helvetica, sans-serif"
+        font-weight="800" font-size="28" letter-spacing="3" fill="#f2e6c2">TN77</text>
+</svg>

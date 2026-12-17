@@ -1,0 +1,81 @@
+# Technical Contracts (Frozen Interfaces) — Tay Nam 77 Game Studio
+
+> **Rule:** Never break or silently rename a contract below during a parallel Wave.
+> Propose changes to **Executive Producer**, update `core/` + this file first, then dispatch workers.
+> **Owner:** `eng-platform-devops` (mirrors `project.godot`, `core/GameConstants.gd`, `core/EventBus.gd`).
+
+---
+
+## 1. Autoloads (`project.godot`)
+1. `EventBus` -> `res://core/EventBus.gd`
+2. `DataCatalog` -> `res://core/DataCatalog.gd`
+3. `CampaignState` -> `res://core/CampaignState.gd`
+4. `DLCManager` -> `res://core/DLCManager.gd`
+5. `AudioManager` -> `res://world/AudioManager.gd`
+
+Main scene: `res://scenes/Main.tscn`. Viewport: `1280x720`, `stretch/mode="canvas_items"`, `stretch/aspect="expand"`, landscape (`orientation=4`), `pointing/emulate_touch_from_mouse=false`.
+
+---
+
+## 2. Physics Layers & Masks (`GameConstants.gd`)
+
+| Layer | Bitmask | Constant | Purpose |
+| :---: | :---: | :--- | :--- |
+| 1 | `1 << 0` | `LAYER_WORLD_STATIC` | Terrain, solid trunks, rocks, buildings |
+| 2 | `1 << 1` | `LAYER_DESTRUCTIBLE` | Sandbags, brick walls, log bunkers |
+| 3 | `1 << 2` | `LAYER_PLAYER` | Player capsule |
+| 4 | `1 << 3` | `LAYER_SQUAD_ALLY` | VN squadmates |
+| 5 | `1 << 4` | `LAYER_ENEMY` | KR enemies |
+| 6 | `1 << 5` | `LAYER_VEHICLE` | T-54, M113 |
+| 7 | `1 << 6` | `LAYER_PROJECTILE_HITBOX` | Dedicated bone-tracked hitboxes (head/torso) |
+| 8 | `1 << 7` | `LAYER_SMOKE_OCCLUDER` | Smoke grenade LOS blockers |
+| 9 | `1 << 8` | `LAYER_FOLIAGE_HIT` | Penetrable leaf canopy (spawns leaf VFX only) |
+
+Frozen masks:
+- `MASK_PLAYER_MOVE = WORLD_STATIC | DESTRUCTIBLE | VEHICLE`
+- `MASK_BULLET_HIT = WORLD_STATIC | DESTRUCTIBLE | SQUAD_ALLY | ENEMY | VEHICLE | PROJECTILE_HITBOX`
+- `MASK_AI_LOS = WORLD_STATIC | DESTRUCTIBLE | VEHICLE | SMOKE_OCCLUDER`
+- `MASK_FOLIAGE_CHECK = FOLIAGE_HIT`
+
+---
+
+## 3. Core Identifiers & Enums (`GameConstants.gd`)
+- **Weapons:** `"akm"`, `"rpd"`, `"b41"`, `"m79"`, `"k54"`.
+- **Factions:** `"vn"`, `"kr"`.
+- **Roles:** `"leader"`, `"support"`, `"engineer_medic"`.
+- **Sandbox / Chapters:** `"ch00_thao_truong"`, `"ch01_xa_mat_1977"`, `"ch02_lo_go_1977"`, `"ch03_ba_chuc_1978"`, `"ch04_ben_soi_1978"`, `"ch05_phnom_penh_1979"`.
+- **`DamageType`:** `BALLISTIC=0, EXPLOSIVE=1, SHRAPNEL=2, MELEE=3, ARTILLERY=4, ARMOR_PIERCING=5`.
+- **`HitZone`:** `TORSO=0, HEAD=1, LIMB=2, ARMOR_FRONT=3, ARMOR_WEAKSPOT=4`.
+- **`SquadOrder`:** `FOLLOW=0, ADVANCE=1, SUPPRESS=2, HOLD=3, SMOKE=4, BREACH_B41=5, AUTONOMOUS=6, PING_TARGET=7`.
+- **`FireMode`:** `AUTO=0, SEMI=1`. **`GrenadeType`:** `FRAG=0, SMOKE=1`.
+- **`DestructibleStage`:** `INTACT=0, CHIPPED=1, BREACHED=2`.
+- **`SurfaceMaterial`:** `DIRT=0, WOOD=1, BRICK=2, SANDBAG=3, METAL=4, FLESH=5, WATER=6, ROCK=7, FOLIAGE=8`.
+- **`Stance`:** `STANDING=0, CROUCHING=1, SLIDING=2 (legacy slot only), VAULTING=3, DRAGGING_ALLY=4, DOWNED=5, PRONE=6, BANDAGING=7`.
+- **`DLCPackStatus`:** `NOT_INSTALLED=0, QUEUED=1, CHECKING_SPACE=2, DOWNLOADING=3, PAUSED=4, VERIFYING_HASH=5, INSTALLED=6, UPDATE_AVAILABLE=7, INCOMPATIBLE_ENGINE=8, FAILED=9`.
+
+---
+
+## 4. `EventBus` Signal Contract (`core/EventBus.gd`)
+
+- **Player:** `player_health_changed(current_hp, max_hp, damage_origin)`, `player_stamina_changed(cur, max)`, `player_stance_changed(new_stance, is_mounted)`, `player_suppression_changed(level)`, `player_downed(can_be_revived)`, `player_revived(by_callsign)`, `player_lean_changed(lean_ratio)`, `player_bandage_changed(active, progress, can_bandage)`, `player_stealth_changed(in_foliage, stealth_factor)`.
+- **Weapon & Gadgets:** `weapon_changed(id, name, mag, mag_size, reserve)`, `weapon_ammo_changed(id, mag, mag_size, reserve)`, `weapon_fired(weapon_id, muzzle_pos, direction, is_player)`, `weapon_reload_started(id, duration)`, `weapon_reload_finished(id)`, `weapon_ads_changed(is_ads, id)`, `weapon_fire_mode_changed(id, fire_mode)`, `weapon_grenade_selected(type)`, `gadget_counts_changed(frags, smokes, mortar_ready_ratio)`.
+  - **Prefix rule on `weapon_fired`:** Squadmate fire MUST pass `weapon_id` prefixed with `"squad_"` (and `TacticalHUD` ignores `"vn_"`, `"ally_"`, `"squad_"` prefixes so friendlies never create enemy red compass pings).
+- **Combat & Destruction:** `hit_confirmed(is_kill, is_headshot, is_armor, damage, world_pos)`, `kill_feed_entry(killer, victim, weapon, is_headshot)`, `enemy_killed(id, role, world_pos, by_player)`, `bullet_impact(world_pos, normal, surface_material, is_explosive)`, `explosion_occurred(world_pos, radius, intensity, damage_type)`, `smoke_cloud_spawned(world_pos, radius, duration)`, `destructible_damaged(prop_id, stage, hp_ratio, world_pos)`, `destructible_breached(prop_id, prop_type, world_pos)`.
+- **Squad & Ping:** `squad_order_issued(order, target_pos, target_node)`, `squad_member_status_changed(id, callsign, hp, max_hp, state_name, world_pos)`, `squad_member_downed(id, callsign, world_pos, bleed_ratio)`, `squad_member_revived(id, callsign)`, `drag_revive_prompt_changed(visible, target_callsign, progress, is_dragging)`, `tactical_ping_issued(world_pos, target_node, ping_kind)`, `tactical_ping_cleared()`.
+- **Mortar & Vehicles:** `mortar_designator_toggled(active)`, `mortar_lock_progress(progress, target_pos, is_valid)`, `mortar_strike_called(target_pos, shell_count)`, `vehicle_status_changed(id, faction, hp_ratio, world_pos)`, `vehicle_destroyed(id, faction, world_pos)`.
+- **Mission & Flow:** `objective_updated(id, title, subtitle, world_pos, progress, is_completed)`, `radio_message(speaker, callsign, text, duration, priority)`, `combat_intensity_changed(intensity)`, `setpiece_triggered(id, desc)`, `mission_completed(chapter_id, stats)`, `mission_failed(chapter_id, reason)`, `request_pause_toggle()`, `request_return_to_menu()`, `request_restart_chapter()`, `request_next_chapter(next_chapter_id)`.
+- **Touch Bridge:** `touch_move_vector(vec, is_sprinting)`, `touch_look_delta(delta)`, `touch_fire_state(is_firing)`, `touch_ads_toggled()`, `touch_ads_state(is_holding)`, `touch_reload_pressed()`, `touch_crouch_pressed()`, `touch_jump_vault_pressed()`, `touch_weapon_slot_pressed(slot_index)`, `touch_frag_pressed()`, `touch_smoke_pressed()`, `touch_interact_state(is_holding)`, `touch_mortar_pressed()`, `touch_squad_wheel_toggled(open)`, `touch_prone_pressed()`, `touch_fire_mode_pressed()`, `touch_grenade_throw_pressed()`, `touch_grenade_cycle_pressed()`, `touch_ping_pressed()`, `touch_bandage_pressed()`.
+- **HUD & DLC:** `hud_layout_changed()`, `request_open_hud_editor()`, `dlc_manifest_updated(online_ok)`, `dlc_pack_status_changed(pack_id, status)`, `dlc_download_progress(pack_id, bytes_done, bytes_total, speed_bps)`, `dlc_verify_progress(pack_id, ratio)`, `dlc_pack_installed(pack_id)`, `dlc_pack_deleted(pack_id, freed_bytes)`, `dlc_pack_error(pack_id, error_code, message_vi)`, `request_open_resource_manager(focus_pack_id, auto_start_download)`.
+
+---
+
+## 5. Runtime Behavioral Invariants
+1. **Pause Tree:** `BattleLevel` and `Main._battle_container` use `PROCESS_MODE_PAUSABLE`; `PauseAndSettingsUI` / `OverlayModalsLayer` use `PROCESS_MODE_ALWAYS`. Call `TacticalHUD.reset_pause_input()` on pause; clear `_active_battle` before cleanup with `_cleaned_up` re-entrancy guard.
+2. **Input Routing:** `TouchControlsOverlay.mouse_filter = Control.MOUSE_FILTER_IGNORE` and queries `_excluded_rect_provider`. All mouse handlers ignore `event.device == InputEvent.DEVICE_ID_EMULATION`. Fixed joystick locks `_joystick_center = _joystick_home`.
+3. **Cover Graph:** Flank/bounding probes pass empty claimer (read-only), verify hop distance `>= 3.5m`, and commit via `LevelBuilder.claim_cover_id()`. `MissionDirector` calls `enemy.set_level_builder(_level_builder)` on every spawn. Claimed cover is released on `PATROL`, death, `_exit_tree()`, and `configure_*()`.
+4. **Headless Test Input:** In Godot `4.7.2` headless mode, `root.size` is `(64, 64)` (`0.05x` stretch). Pass logical canvas coordinates via `root.push_input(ev, true)` (`in_local_coords = true`).
+5. **Modular DLC `.pck`:**
+   - Manifest URL: `https://raw.githubusercontent.com/Nguyen-Thong-Dev/chientruongtaynam77/main/dlc_manifest.json`
+   - Storage: `user://dlc/<pack_id>.pck.part` -> atomic rename to `.pck` after `1 MiB` SHA-256 verification.
+   - Stream chunk: `64 KiB` (`65536`), headroom: `256 MiB`, max pack: `1.8 GiB` (`1932735283`), max redirects: `8`, target engine: `"4.7.2"`.
+   - `export_presets.cfg` `[preset.0]` and `[preset.1]` MUST exclude `assets/packs/*`, `dlc_manifest.json`, `docs/*`, `.agents/*`, `*.md`.
