@@ -11,7 +11,7 @@ description: >-
 Run this SOP as **Executive Producer & Chief Architect** to keep parallel agents synchronized and conflict-free.
 
 ## Phase 1: Contract Freeze (Before Any Worker Edits)
-1. Identify the target version/sprint and update `docs/studio/SPRINT_BOARD.md`.
+1. Identify the target version/sprint, verify alignment with **ADR-0007 (Core-First Pure MilSim -> Deferred Story/World DLC Phase Gate)** — keep Stage A milestones (`v3.8.0` -> `v3.9.0` -> `v3.x+`) strictly focused on core foundation craft without starting Stage B chapter story/DEM world DLCs (version TBD) until the Founder explicitly closes Stage A — and update `docs/studio/SPRINT_BOARD.md`.
 2. If any `EventBus` signal, physics layer/mask, weapon ID, chapter JSON schema, or DLC contract changes, update `docs/studio/TECH_CONTRACTS.md` (and `core/EventBus.gd` / `core/GameConstants.gd` via `eng-platform-devops`) **first**, before parallel workers start.
 3. If the version introduces a major structural choice, write a short ADR in `docs/studio/DECISIONS/NNNN-title.md`.
 4. If new 3D/PBR/rig assets are required, run `art-blender-lead` **first** (or in its own non-overlapping asset phase) so downstream engineers bind to verified GLBs, pivots, and clip names. Only **one** agent may touch Blender MCP at a time.

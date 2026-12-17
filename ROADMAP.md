@@ -1,6 +1,6 @@
 # ROADMAP & HIẾN CHƯƠNG PHÁT TRIỂN AAA — CHIẾN TRƯỜNG TÂY NAM 77-79: TIỂU ĐỘI XUNG KÍCH
 
-> **Tài liệu sống (Living Master Document):** Mọi phiên bản (`v1.0.0` -> `v3.0.0` -> `v4.0.0+`) của dự án tâm huyết **Chiến Trường Tây Nam 77-79** đều được điều phối, kiểm thử QA độc lập và cập nhật tiến độ trực tiếp dựa trên tệp `ROADMAP.md` này.
+> **Tài liệu sống (Living Master Document):** Mọi phiên bản (`v1.0.0` -> `v3.7.0` -> Giai đoạn A `v3.8.0` / `v3.9.0` / `v3.x+` -> Giai đoạn B DLC Cốt truyện & Thế giới `TBD`) của dự án tâm huyết **Chiến Trường Tây Nam 77-79** đều được điều phối, kiểm thử QA độc lập kép và cập nhật tiến độ trực tiếp dựa trên tệp `ROADMAP.md` và `ADR-0007` này.
 
 ---
 
@@ -22,7 +22,10 @@
 | **v3.5.0** | **In-Game Modular DLC `.pck` Streaming System (Hệ Thống Tải Tài Nguyên Mô-Đun)** | DONE | Tách 2 tầng dung lượng: Base `.ipa` SideStore luôn `< 150 MB` (loại trừ `assets/packs/*` trong `export_presets.cfg` & `build-ios-ipa.yml`), các gói Asset-Only `.pck` (`< 1.8 GB`/file, hỗ trợ Godot 4.7.2 PCK v4 + tự gọt bỏ `project.binary`/`uid_cache.bin`/`global_script_class_cache.cfg`/`app_icon.png` giúp gói mẫu `pack_hd_textures.pck` chỉ **2,064 B**), tải thẳng trong game từ GitHub Releases (`dlc-vX.Y.Z`) qua `dlc_manifest.json`, `core/DLCManager.gd` (stream `64 KB` chống JetSam, Redirect 302 + Range Resume `206`, kiểm tra bộ nhớ trống `+256 MB`, băm SHA-256 theo khối `1 MB`, đổi tên nguyên tử, chống lệch `engine_version`, 100% Offline), `ui/ResourceManagerUI.gd` (0-Emoji, chặn chạm đúp iOS, xác nhận xóa 2 bước, popup chương thiếu) và CI `build-dlc-packs.yml`. **271/271 Headless (Wave 1–7) + 68/68 Live Vulkan Wave 7 PASS**, 0 lỗi, 0 leak, đã phát hành GitHub Releases & SideStore |
 | **v3.6.0** | **Tactical Polish, 5-Weapon Animations, Realistic PBR & Cover AI** | DONE | Đã phát hành GitHub Release `v3.6.0` (commit `e26d1a4`) & SideStore (`b674462`), Base IPA **117.86 MB** (`123,582,639` bytes), **374/374** test PASS (Wave 1–8 + CI `[8/8]`), Peak **185 / 350** Draw Calls thực chiến (`233` pause), `0` leak. Sửa 8 hạng mục thực chiến + `P0-2` tạm dừng thế giới thật (`PROCESS_MODE_PAUSABLE`), nút Pause & chống chạm đúp `DEVICE_ID_EMULATION`, xóa chữ `"Trượt"`, Fixed Joystick 100%, giảm giật & lò xo hồi tâm AKM/RPD, `fp_arms.glb` 16 clip riêng 5 vũ khí & chân chống RPD `Bipod` tại chỗ, lá cây `alphaMode=MASK`, PBR `metallicRoughnessTexture` PNG lossless, AI nấp vật cản thông minh (`0` bắn khi chạy `> 1.8 m/s`, `claim_cover_id()`, tiền tố `"squad_"`), biên chế 2 Subagent QA độc lập thường trực (`qa-gameplay-tester`, `qa-code-auditor`) và cổng QA Wave 8 (`[8/8]`) |
 | **v3.7.0** | **HQ Combat Audio Engine (16 Domains) & Modular `pack_audio_hq.pck` DLC** | DONE | Đã phát hành GitHub Release `v3.7.0` (commit `3443717`) + `dlc-v3.7.0` (`2b3c0c3`) & SideStore (`2d7fa3f`): Base IPA **118.38 MB** (`124,129,170` bytes), gói Asset-Only **`pack_audio_hq.pck`** **8.11 MB** (`8,506,764` bytes, SHA-256 `c7de769c...10afb`), **474/474** Headless (Wave 1–9) + **214/214** Live Vulkan PASS (`0` leak), Peak **193 / 350** Draw Calls thực chiến (`237` pause), 2 QA độc lập ký `PASS`. Nâng cấp toàn diện 16 miền âm thanh chiến trường: **101 Base Studio DSP WAV** (`36` voice 3D + `14` voice 2D zero-allocation + `12` kênh vòng lặp/VO, bắn súng 3 lớp nổ chính + cơ khí khóa nòng + âm vọng rừng/đô thị đặc biệt AK-47/AKM uy lực & DShK 12.7mm/M113, đạn rít siêu âm near-miss, 9 bề mặt va chạm & vỏ đạn đa bề mặt, nổ/cối rít/mảnh vỡ & ù tai an toàn `<= -14 dB`, bước chân đa địa hình `LevelBuilder.get_surface_material_at()` + trang bị foley, thao tác & 5 tiếng nạp đạn riêng biệt, nhịp thở/bị thương/nhịp tim sinh tồn, rừng rậm 3D/mưa sấm/chiến trường xa theo chương, đóng băng trễ âm khi Pause) cùng gói DLC **44.1 kHz stereo** (`137` HQ WAV + `151` HQ OGG gồm biến thể chống lặp, `105` câu bộ đàm PRC-25 & `36` câu hô tác chiến 3D tiếng Việt Tiểu đội 3 có trọng tài chống nói chồng), nạp nóng trực tiếp cả từ Menu chính lẫn Pause giữa trận và cổng QA Wave 9 (`[9/9]`) |
-| **v4.0.0+** | **Satellite DEM Terrain & Historical Campaign Story Expansion (Gói DLC `.pck`)** | PLANNED | Triển khai trực tiếp trên nền tảng `v3.5.0` `.pck`: Địa hình vệ tinh DEM/GIS thực địa & kiến trúc Đông Dương vào được bên trong (`pack_ch01..ch08`), gói PBR 2K & HDRI sắc nét (`pack_hd_textures`), lồng tiếng bộ đàm tiếng Việt & Spatial Audio 2.0 (`pack_audio_hq`), Phá hủy công sự 2.0, tương tác súng máy 12.7mm DShK / xạ thủ xe tăng T-54, mở rộng Chương 6-8 (Neak Loeung, Mộc Bài, Phú Quốc - Kông-pông Xom), Hardcore MilSim, ngắm Gyroscope/Tay cầm & Phòng thủ chốt biên giới |
+| **v3.8.0** | **Giai Đoạn A (Core) — Đại Tu FP Rig/Ngón Tay, Chuyển Động 5 Vũ Khí MilSim, Cài Đặt 4 Tab & Thao Trường** | PLANNED (NEXT) | **Thuần MilSim Siêu thực** (`ADR-0007`, bỏ `auto_fire_on_target`, không 1-Tap ADS+Fire, không Slide): căn lại từng khớp ngón tay/ngón cái/ngón trỏ cò súng trong Blender trực tiếp trên mesh 5 vũ khí (`fp_arms.glb`), lò xo quán tính theo trọng lượng từng súng, rút/cất súng thực, tách Tactical Reload vs Empty Reload (`+1` trong nòng AKM/K54), Soi súng/Kiểm tra đạn; chia bảng Cài đặt thành **4 Tab gọn trên iPhone** gồm **3 thanh Độ nhạy** (Vuốt thường / Ngắm nòng ADS / Đang bắn) + Đảo trục Y + Gyroscope (`Tắt / Chỉ khi ADS / Luôn bật` + độ nhạy chung), **4 Preset Đồ họa 1 chạm** (`Thấp / Trung / Cao / Cực cao` chạy thật Render Scale/Shadows/AA/VFX dưới nền) + `30/60/120 FPS` ProMotion + `FOV 65-90` + Độ sáng + Bộ đếm FPS, và **3 mức Độ khó** (`Chiến sĩ / Cựu binh / Thực tế`); thêm **Nút Nghiêng Trái/Phải thủ công** (tích hợp HUD Editor), sửa bug **Aim Assist xuyên tường** (`MASK_AI_LOS`), và nâng cấp `ch00_thao_truong` thành **Bãi Tập Bắn & Thử Độ Nhạy** (bia 15m-80m, mục tiêu di động, đổi nhanh 5 súng tại chỗ) |
+| **v3.9.0** | **Giai Đoạn A (Core) — AI Chiến Thuật 2.0, Đồ Họa 2K PBR, Kiến Trúc Nội Thất & Khung Đạo Diễn Cốt Truyện** | PLANNED (STAGE A) | Hoàn thiện tầng lõi thứ hai trước khi mở DLC Cốt truyện: **AI Đồng đội & Địch 2.0** (né lựu đạn, bọc sườn thông minh, sửa tư thế cầm súng 2 tay & phản ứng trúng đạn của nhân vật AI), gói **`pack_hd_textures.pck`** (2K PBR + HDRI sắc nét & công tắc bật/tắt ngay trong Tab Đồ họa), **Bộ Kiến trúc Đông Dương có nội thất vào được bên trong** (nhà sàn, hành lang thuộc địa, lô cốt lỗ châu mai kiểm chứng trên `ch00`), và **Bộ máy Đạo diễn Setpiece & Hệ thống Checkpoint lưu giữa trận** (làm sẵn khung kỹ thuật để DLC chương Giai đoạn B cắm vào chạy ngay) |
+| **v3.10.0+** | **Giai Đoạn A (Core) — Quỹ Phiên Bản Mở Hoàn Thiện Nền Tảng Lõi** | OPEN RUNWAY | Tiếp tục lặp qua bao nhiêu phiên bản `v3.x+` tùy nhu cầu thực tế sau playtest trên iPhone (tối ưu cảm giác bắn, đạn đạo, hiệu năng, hoặc bổ sung tính năng lõi mới) cho tới khi Founder ký chốt Cổng Giai đoạn A |
+| **Stage B (TBD)** | **Giai Đoạn B (Deferred DLC) — Cốt Truyện Chiến Dịch Chi Tiết, Bối Cảnh Lịch Sử & Địa Hình Vệ Tinh DEM (`.pck`)** | DEFERRED | **Chưa triển khai và không ép cứng vào `v4.0.0` (`ADR-0007`).** Chỉ khởi động sau khi Founder chính thức ký chốt nền tảng lõi Giai đoạn A: phát hành các gói Asset-Only `.pck` chiến dịch lịch sử có cốt truyện/setpiece/lồng tiếng sâu và địa hình DEM vệ tinh (Act I `pack_ch01_xa_mat`..`pack_ch03_ba_chuc`, Act II `pack_ch04_ben_soi`..`pack_ch05_phnom_penh`, Mở rộng Chương 6-8 Neak Loeung / Mộc Bài / Phú Quốc, Phòng thủ chốt biên giới, cùng Phá hủy 2.0 & khí tài trực tiếp DShK/T-54 nếu triển khai ở giai đoạn mở rộng) |
 
 ---
 
@@ -72,7 +75,7 @@ Từ `v3.6.0` trở đi, bên cạnh 10 Slot Subagent lập trình song song, d�
 
 ## 3. Quy Trình Đối Chiếu Ảnh Vệ Tinh & Tư Liệu Lịch Sử Thực Địa (1977-1979)
 
-> **Quy tắc bắt buộc khi mở rộng chiến trường lịch sử (`v4.0.0+`):** Không tưởng tượng cảnh chơi chung chung. Mọi chiến trường phải phản ánh đúng **địa lý thực tế trên ảnh vệ tinh**, **độ cao địa hình**, **thực vật bản địa**, **kiến trúc thập niên 1970** và **diễn biến từng giai đoạn lịch sử cuộc chiến bảo vệ biên giới Tây Nam (1977-1979)**.
+> **Quy tắc bắt buộc khi mở rộng chiến trường lịch sử (Giai đoạn B — `Version TBD`, sau khi chốt xong Giai đoạn A theo `ADR-0007`):** Không tưởng tượng cảnh chơi chung chung. Mọi chiến trường phải phản ánh đúng **địa lý thực tế trên ảnh vệ tinh**, **độ cao địa hình**, **thực vật bản địa**, **kiến trúc thập niên 1970** và **diễn biến từng giai đoạn lịch sử cuộc chiến bảo vệ biên giới Tây Nam (1977-1979)**.
 
 ### 3.1 Hồ Sơ Địa Lý & Vệ Tinh Các Chiến Trường & Thao Trường
 
@@ -84,9 +87,9 @@ Từ `v3.6.0` trở đi, bên cạnh 10 Slot Subagent lập trình song song, d�
 | **Ch03: Thị Trấn Ba Chúc - Núi Tượng (Tri Tôn, An Giang)** | `10.50 N, 104.90 E` | Vùng đồng bằng kênh rạch bao quanh bởi **vòng cung núi đá vôi Thất Sơn (Núi Tượng, Núi Dài, Núi Nước)**, quần thể Chùa Phi Lai / Tam Bửu tường gạch rêu cổ, nhà dân miền Tây | **Tháng 04/1978:** Chiến dịch giải vây & cứu dân Ba Chúc dưới bầu trời mây xám khói lửa, chiến đấu cận chiến qua sân chùa và tường gạch đổ |
 | **Ch04: Bến Sỏi - Sông Vàm Cỏ Đông (Châu Thành, Tây Ninh)** | `11.27 N, 106.05 E` | Khúc quanh **Sông Vàm Cỏ Đông rộng 60-90m**, bờ phù sa bùn ướt, cầu phao gỗ công binh, rặng tre & dừa nước ven sông, tầm nhìn thoáng hướng Tây | **Tháng 12/1978:** Giữ vững đầu cầu vượt sông, hiệp đồng bộ binh + xe tăng T-54 + thiết giáp M113 bẻ gãy phản kích địch lúc hoàng hôn đỏ |
 | **Ch05: Phnôm Pênh - Đại Lộ & Cửa Ngõ Thủ Đô** | `11.55 N, 104.92 E` | Đồng bằng hợp lưu Mê Kông - Tôn-lê Sáp, đồi thấp mờ sương xa, đại lộ rộng có hàng cây dầu/thốt nốt, nhà phố thuộc địa Đông Dương & kiến trúc mái chùa Khmer | **07/01/1979:** Đòn tổng công kích thần tốc mùa khô nắng gắt, bụi đỏ cuộn sau xích tăng T-54 tiến vào giải phóng thủ đô Phnôm Pênh |
-| **Ch06 (Mở rộng v4.0+): Bến Phà Neak Loeung (Quốc lộ 1)** | `11.26 N, 105.28 E` | Sông Mê Kông rộng lớn, bến phà dốc bê tông, bờ cát & đê đất chống lũ, công sự phòng ngự dày đặc bên bờ Tây | **04-06/01/1979:** Vượt sông Mê Kông dưới hỏa lực pháo - cối mở cửa trực tiếp vào Phnôm Pênh |
-| **Ch07 (Mở rộng v4.0+): Mộc Bài - Đường 22 / Snuol** | `11.07 N, 106.17 E` | Đồn điền cao su thẳng tắp xen rừng thưa, giao thông hào liên hoàn và bãi mìn chống tăng | **Cuối 1978:** Bẻ gãy phòng tuyến cứng chủ lực địch trên hướng chiến lược Tây Ninh - Đường 1/7 |
-| **Ch08 (Mở rộng v4.0+): Hải Quân Đánh Bộ Phú Quốc - Kông-pông Xom** | `10.61 N, 103.52 E` | Bãi biển nhiệt đới, cầu cảng, vách đá ven biển, dừa nghiêng và kho bãi cảng biển | **07/01/1979:** Chiến dịch đổ bộ đường biển thần tốc phối hợp Hải quân đánh bộ |
+| **Ch06 (Giai đoạn B — TBD): Bến Phà Neak Loeung (Quốc lộ 1)** | `11.26 N, 105.28 E` | Sông Mê Kông rộng lớn, bến phà dốc bê tông, bờ cát & đê đất chống lũ, công sự phòng ngự dày đặc bên bờ Tây | **04-06/01/1979:** Vượt sông Mê Kông dưới hỏa lực pháo - cối mở cửa trực tiếp vào Phnôm Pênh |
+| **Ch07 (Giai đoạn B — TBD): Mộc Bài - Đường 22 / Snuol** | `11.07 N, 106.17 E` | Đồn điền cao su thẳng tắp xen rừng thưa, giao thông hào liên hoàn và bãi mìn chống tăng | **Cuối 1978:** Bẻ gãy phòng tuyến cứng chủ lực địch trên hướng chiến lược Tây Ninh - Đường 1/7 |
+| **Ch08 (Giai đoạn B — TBD): Hải Quân Đánh Bộ Phú Quốc - Kông-pông Xom** | `10.61 N, 103.52 E` | Bãi biển nhiệt đới, cầu cảng, vách đá ven biển, dừa nghiêng và kho bãi cảng biển | **07/01/1979:** Chiến dịch đổ bộ đường biển thần tốc phối hợp Hải quân đánh bộ |
 
 ---
 
@@ -114,7 +117,7 @@ Từ `v3.6.0` trở đi, bên cạnh 10 Slot Subagent lập trình song song, d�
 
 ---
 
-## 5. Lộ Trình Chi Tiết Các Phiên Bản (`v3.0.0` -> `v3.5.0` -> `v3.6.0` -> `v4.0.0+`)
+## 5. Lộ Trình Chi Tiết 2 Giai Đoạn (`ADR-0007`: Giai Đoạn A Nền Tảng Lõi `v3.0`–`v3.x+` -> Giai Đoạn B DLC Cốt Truyện & Thế Giới `TBD`)
 
 ### Phiên Bản `v3.0.0` — Tactical Realism Core Foundation (`DONE` — Đã Phát Hành SideStore `127.48 MB`)
 > **Quyết định kiến trúc cốt lõi #1:** Dựng vững tuyệt đối nền tảng gameplay tả thực chiến thuật, nhân vật xương, vũ khí cơ khí, đạn đạo vật lý, va chạm địa vật đặc, AI công bằng và UX di động trước khi mở rộng địa hình vệ tinh & nội dung chiến dịch. *(Đã hoàn tất 100%: 203/203 Headless + 89/89 Live Vulkan PASS, Peak 209/350 Draw Calls, IPA 127.48 MB trên SideStore).*
@@ -160,15 +163,45 @@ Từ `v3.6.0` trở đi, bên cạnh 10 Slot Subagent lập trình song song, d�
   8. **AI Nấp vật cản chiến thuật & Gắn nhãn hỏa lực đồng đội (`P0-4`, `P0-5`, `P1-6`, `P1-7`):** Cấm bắn khi đang chạy (`> 1.9 m/s`) trên cả Tiểu đội QĐNDVN lẫn địch Khmer Đỏ; gắn `_level_builder` cho mọi địch mới sinh qua `set_level_builder()`; tăng mạnh hysteresis giữ chốt trong `LevelBuilder.find_best_cover_near` và bảo đảm có điểm nấp quanh cây/đá; gắn tiền tố `"squad_"` cho mọi phát bắn `EventBus.weapon_fired` của Tiểu đội để `TacticalHUD` không tạo chấm ping đỏ nhầm trên la bàn.
   9. **Biên chế 2 Subagent QA thường trực & Cổng kiểm thử Wave 8 (`[8/8]`):** Thêm `qa_gameplay_tester` và `qa_code_auditor` (chỉ đọc, bắt buộc sign-off ở mọi release gate); bổ sung `tests/audit/test_wave8_v36_fixes.gd` (8 suite kiểm định tự động + kiểm tra version `3.6.0` & `0` orphan leak) và bước `[8/8]` trong `.github/workflows/qa-headless.yml`.
 
-### Phiên Bản `v4.0.0+` — Satellite DEM Terrain & Historical Campaign Story Expansion (`PLANNED`)
-> Sau khi hoàn tất hạ tầng mô-đun `.pck` ở `v3.5.0`, toàn bộ các bản đồ vệ tinh DEM nặng, gói texture 2K và âm thanh lồng tiếng HQ sẽ được phát hành dưới dạng các gói `.pck` mở rộng mà không làm phình Base `.ipa`:
+### Phiên Bản `v3.7.0` — HQ Combat Audio Engine (16 Domains) & Modular `pack_audio_hq.pck` DLC (`DONE`)
+> **Mục tiêu âm thanh chiến trường AAA:** Nâng cấp đồng bộ toàn bộ 16 miền âm thanh chiến đấu trong Base IPA (`101` Studio DSP WAV, `118.38 MB`) và phát hành gói mở rộng Asset-Only `pack_audio_hq.pck` (`8.11 MB`, `290` tệp 44.1 kHz stereo gồm lồng tiếng bộ đàm PRC-25 & tiếng hô tác chiến 3D Tiểu đội 3) nạp nóng không cần khởi động lại. *(Hoàn tất 100%: **474/474** Headless + **214/214** Live Vulkan PASS, Peak **193/350** Draw Calls thực chiến, 2 QA độc lập ký `PASS`, phát hành GitHub Release `v3.7.0` + `dlc-v3.7.0` & SideStore.)*
 
-- **Hạng mục hoạch định cho `v4.0.0+`:**
-  1. **Địa hình vệ tinh thực địa (DEM/GIS) & Kiến trúc Đông Dương vào được bên trong:** Nâng cấp địa hình độ cao đối chiếu vệ tinh cho Xa Mát, Lò Gò, Ba Chúc, Bến Sỏi, Phnôm Pênh; nhà sàn gỗ có cầu thang bắn từ cửa sổ, hành lang cột đá Chùa Phi Lai Ba Chúc, hầm chữ A có lỗ châu mai thực thụ; thời tiết dông sét & bụi xích xe tăng động.
-  2. **Lồng tiếng bộ đàm tiếng Việt & Spatial Audio 2.0:** Giọng hô lệnh, báo địch, kêu cứu và báo cối riêng cho từng chiến sĩ Tiểu đội 3 (`HÙNG-30`, `NAM-32`, `DŨNG-33`) qua bộ lọc vô tuyến PRC-25/P-105; độ trễ âm thanh theo khoảng cách và tiếng vang riêng cho rừng rậm / đô thị.
-  3. **Phá hủy công sự 2.0 & Tương tác khí tài trực tiếp:** Đục lỗ tường gạch / lô cốt theo đúng vị trí nổ B41/M79/pháo 100mm; tương tác leo bắn súng máy 12.7mm DShK cố định và vị trí xạ thủ tháp pháo xe tăng T-54.
-  4. **Mở rộng Chiến dịch Lịch sử (Chương 6-8) & Chế độ Hardcore MilSim:** Chương 6 Bến Phà Neak Loeung (vượt Mê Kông), Chương 7 Rừng Cao Su Mộc Bài - Đường 22, Chương 8 Hải Quân Đánh Bộ Phú Quốc - Kông-pông Xom; chế độ Hardcore MilSim tắt tâm ngắm ảo.
-  5. **AAA Master Polish, Ngắm Gyroscope / Tay cầm & Phòng Thủ Chốt Biên Giới:** Hỗ trợ con quay hồi chuyển iPhone + tay cầm Bluetooth (DualSense / Xbox / Backbone), Metal DoF khi ADS và chế độ Phòng Thủ Chốt Biên Giới chơi lại vô hạn.
+### Giai Đoạn A — Hoàn Thiện Nền Tảng Lõi Thuần MilSim AAA (`v3.8.0` -> `v3.9.0` -> `v3.x+`, Đang Ưu Tiên Tuyệt Đối)
+> **Quyết định chiến lược cốt lõi (`ADR-0007`):** Hoàn thiện từng lớp nền tảng game đạt chuẩn AAA FPS Mobile theo phong cách **Thuần MilSim Siêu thực** (nhịp đầm thực tế, bỏ hẳn `auto_fire_on_target`, không 1-Tap ADS+Fire, không trượt arcade) qua bao nhiêu phiên bản `v3.x+` tùy nhu cầu thực tế trên `ch00_thao_truong`, trước khi mở Giai đoạn B sản xuất cốt truyện chi tiết và bản đồ vệ tinh DLC.
+
+#### Phiên Bản `v3.8.0` — FP Rig & Chuyển Động 5 Vũ Khí MilSim, Cài Đặt 4 Tab & Bãi Tập Bắn `ch00` (`PLANNED — NEXT`)
+1. **Đại tu FP Rig & Ngón tay + Chuyển động 5 Vũ khí MilSim AAA (`TN-380` — `art-blender-lead`, `eng-gameplay`):**
+   - Căn khớp giải phẫu bàn tay, cổ tay, ngón cái và 4 ngón cầm (đặc biệt ngón trỏ đặt đúng vòng cò & co theo phát bắn) trực tiếp lên hình học mesh thật của cả 5 súng (`AKM`, `RPD`, `B41`, `M79`, `K54`) trong Blender `fp_arms.glb` và kiểm chứng qua ảnh cận cảnh Vulkan từng khẩu.
+   - Hệ thống **lò xo giảm chấn bậc 2 (second-order spring inertia)** theo trọng lượng riêng từng vũ khí (độ trễ khi lia tâm, bước đi/ngồi/nằm, giật tiếp đất, tốc độ ADS & rút/cất súng Draw/Holster riêng).
+   - Tách **Tactical Reload** (còn đạn trong nòng `+1` trên `AKM`/`K54`, không kéo quy-lát thừa) vs **Empty Reload** (hết đạn kéo quy-lát đầy đủ; `RPD`/`B41`/`M79` đúng cơ khí thật), kích hoạt đủ clip bắn/chạy theo từng súng và thêm động tác **Soi súng / Kiểm tra đạn (Weapon Inspect)**.
+2. **Đại tu Bảng Cài Đặt 4 Tab chuẩn FPS Mobile (`TN-381` — `eng-ux-av`, `eng-platform-devops`, `eng-gameplay`):**
+   - Tái thiết kế `PauseAndSettingsUI.gd` thành **4 Tab ngang gọn trên màn hình iPhone** (không cuộn dài mệt mỏi).
+   - **Độ nhạy & Gyroscope (Gọn nhẹ dễ dùng):** Tách **3 thanh độ nhạy chính** (*Vuốt màn hình Hipfire*, *Ngắm nòng súng ADS*, *Đang bắn Firing*) + **Đảo trục Y** + **Gyroscope iPhone** (`Tắt / Chỉ khi ADS / Luôn bật` + 1 thanh độ nhạy Gyro chung), tốc độ vuốt cố định (`Fixed Speed`) chuẩn hóa theo kích thước màn hình.
+   - **Đồ họa & Hiển thị (1 chạm theo Preset):** **4 Preset Đồ họa** (`Thấp / Trung bình / Cao / Cực cao`) thực sự điều khiển ngầm Render Scale, Bóng đổ, Khử răng cưa (`FXAA/MSAA`), Glow và trần mật độ VFX trong Forward Mobile/Metal + **FPS (`30 / 60 / 120` ProMotion)** + **Góc nhìn FOV (`65-90 độ`)** + **Độ sáng (Brightness)** + **Bộ đếm FPS**.
+   - **Độ khó chiến đấu:** 3 mức (**Chiến sĩ / Cựu binh / Thực tế**) tinh chỉnh độ chính xác, phản xạ và sát thương của AI địch.
+3. **Nghiêng Thủ Công & Sửa Lỗi Cốt Lõi Điều Khiển (`TN-382` — `eng-gameplay`, `eng-ux-av`):**
+   - Thêm **Nút Nghiêng Trái/Phải thủ công (Manual Peek/Lean)** có công tắc bật/tắt, chọn Chạm hoặc Giữ, tích hợp kéo thả trong `HUDLayoutEditorUI` song song với Auto-Peek.
+   - Sửa triệt để bug **Aim Assist kéo tâm xuyên tường** trong `PlayerController._compute_mobile_aim_assist()` (bắt buộc bắn raycast `MASK_AI_LOS`) và xóa biến chết `auto_fire_on_target`.
+4. **Nâng Cấp Thao Trường Thành Bãi Tập Bắn & Thử Độ Nhạy (`TN-383` — `eng-ai-world`, `ld-historian`):**
+   - Nâng cấp `ch00_thao_truong` với dãy bia chuẩn khoảng cách (`15m / 30m / 50m / 80m`), mục tiêu di động, phản hồi trúng đạn rõ ràng và giá đổi nhanh cả 5 vũ khí ngay tại chỗ để kiểm chứng ngón tay, độ giật, độ nhạy và đồ họa tức thì.
+
+#### Phiên Bản `v3.9.0` — AI Chiến Thuật 2.0, Gói Đồ Họa 2K PBR, Kiến Trúc Nội Thất & Khung Đạo Diễn (`PLANNED — STAGE A`)
+1. **AI Đồng đội & Địch 2.0 (`TN-390`):** Né lựu đạn có phản xạ thực tế, bọc sườn thông minh theo đội hình, nâng cấp tư thế cầm súng 2 tay & chuỗi phản ứng trúng đạn mượt hơn trên `CharacterRigAnimator` / `EnemyAIController` / `SquadAIController`.
+2. **Gói Đồ Họa 2K PBR & HDRI Nét `pack_hd_textures.pck` (`TN-391`):** Đóng gói tài sản 2K PBR + HDRI sắc nét chuẩn ASTC iOS và nối công tắc bật/tắt trực tiếp vào Tab Đồ họa.
+3. **Bộ Kiến Trúc Đông Dương Vào Được Bên Trong (`TN-392`):** Xây dựng bộ mô-đun nhà sàn gỗ có cầu thang bắn từ cửa sổ, hành lang thuộc địa và lô cốt chữ A có lỗ châu mai thực thụ, kiểm chứng hoàn chỉnh trên `ch00_thao_truong`.
+4. **Bộ Máy Đạo Diễn Setpiece & Hệ Thống Checkpoint (`TN-393`):** Hoàn thiện khung kỹ thuật kích hoạt sự kiện kịch bản (Setpiece Director) và lưu điểm hồi sinh giữa trận (Mid-Mission Checkpoint) sẵn sàng để mọi gói chương DLC Giai đoạn B cắm vào chạy sạch.
+
+#### Phiên Bản `v3.10.0+` — Quỹ Phiên Bản Mở Hoàn Thiện Nền Tảng Lõi (`OPEN RUNWAY — STAGE A`)
+- Không đóng khung số phiên bản Giai đoạn A; có thể tiếp tục tung thêm các bản `v3.10.0+` để mài giũa đạn đạo, tối ưu hiệu năng iPhone hoặc bổ sung cơ chế lõi mới cho đến khi Founder nghiệm thu hoàn toàn chất lượng nền tảng.
+
+### Giai Đoạn B — Chiến Dịch Cốt Truyện Chi Tiết, Bối Cảnh Lịch Sử & Địa Hình Vệ Tinh DLC (`DEFERRED — Version TBD`)
+> **Cổng Giai Đoạn (`ADR-0007`):** Chưa triển khai trong giai đoạn hiện tại và **không ràng buộc phải là `v4.0.0`**. Chỉ bắt đầu sau khi Founder chính thức ký chốt nền tảng lõi Giai đoạn A. Toàn bộ nội dung cốt truyện sâu và bản đồ lịch sử sẽ phát hành dạng các gói **Asset-Only `.pck`** mà không làm phình Base `.ipa < 150 MB`:
+
+- **Hạng mục hoạch định cho Giai đoạn B (`Version TBD`):**
+  1. **Chiến Dịch Lịch Sử Act I (`pack_ch01_xa_mat`, `pack_ch02_lo_go`, `pack_ch03_ba_chuc`):** Địa hình vệ tinh DEM/GIS đối chiếu thực địa, kiến trúc bản địa chi tiết, kịch bản cốt truyện sâu, setpiece chuẩn điện ảnh và lồng tiếng Việt từng chương.
+  2. **Chiến Dịch Lịch Sử Act II (`pack_ch04_ben_soi`, `pack_ch05_phnom_penh`):** Bối cảnh vượt Sông Vàm Cỏ Đông và tổng công kích cửa ngõ Phnôm Pênh với hiệp đồng binh chủng.
+  3. **Mở Rộng Chương 6-8 (`pack_ch06_neak_loeung`, `pack_ch07_moc_bai`, `pack_ch08_phu_quoc`):** Bến phà Neak Loeung (vượt Mê Kông), Đồn điền cao su Mộc Bài - Đường 22, và Hải quân đánh bộ Phú Quốc - Kông-pông Xom.
+  4. **Chế Độ Mở Rộng & Khí Tài Nâng Cao (Tùy Chọn Giai Đoạn Sau):** Chế độ Phòng Thủ Chốt Biên Giới chơi lại vô hạn, Phá hủy công sự 2.0 (vỡ cục bộ tường/lô cốt), và tương tác vận hành súng máy 12.7mm DShK / xạ thủ tháp pháo T-54.
 
 ---
 
@@ -176,8 +209,8 @@ Từ `v3.6.0` trở đi, bên cạnh 10 Slot Subagent lập trình song song, d�
 
 1. **Bước 1 — Chạy QA Gate đầy đủ tại `C:\ChienTruongTayNam77_FPS`:**
    - `python tools/ci/static_audit.py --require-assets` (`0` lỗi).
-   - `tools/ci/run_godot_guarded.ps1` chạy lần lượt `--import`, `test_wave1`..`test_wave8`, và live Vulkan audit (`< 350` Draw Calls trên mọi bản đồ, `0` leak, `0` crash).
-   - Tự soi toàn bộ ảnh cận cảnh Vulkan bằng `read_file` và nghiệm thu đạt 100%.
+   - `tools/ci/run_godot_guarded.ps1` (tuân thủ `ADR-0006`: truyền đủ `-ProjectPath`, `-TimeoutSec`, `-GodotArgs @(...)` và `NotificationTimeoutSeconds`) chạy lần lượt `--import`, `test_wave1`..`test_wave9+`, và live Vulkan audit (`< 350` Draw Calls trên mọi bản đồ, `0` leak, `0` crash).
+   - Bắt buộc có ký duyệt `PASS` độc lập từ cả 2 Subagent QA chỉ đọc (`qa-code-auditor` và `qa-gameplay-tester`), đồng thời tự soi toàn bộ ảnh cận cảnh Vulkan bằng `read_file` đạt 100%.
 2. **Bước 2 — Cập nhật `ROADMAP.md`:** Kiến trúc sư trưởng đánh dấu trạng thái `DONE` + ghi nhận thông số Draw Calls, số test PASS và dung lượng `.ipa`.
 3. **Bước 3 — Phát hành GitHub, SideStore & Gói DLC `.pck`:**
    - **Phát hành Base `.ipa`:** Đẩy `git push origin main` và tag `vX.Y.Z` -> `build-ios-ipa.yml` tự loại trừ `assets/packs/*`, biên dịch `.ipa < 150 MB` (hard-guard `< 160 MB`), tạo GitHub Release và cập nhật `apps.json` (`raw.githubusercontent.com`).

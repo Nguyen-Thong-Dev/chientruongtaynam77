@@ -53,8 +53,8 @@
 - **ICC-free Baseline JPEG (`quality=88, subsampling=0`):** Opaque sRGB albedos only. Always strip ICC profiles so Godot `libjpeg_turbo` imports with `0` errors.
 - **No Double-Compression:** Always start in-place PBR edits from clean original GLBs (`git checkout HEAD` or `_staging/`).
 - **Resolution Tiers:**
-  - Base `.ipa` assets: `512px` environment/props, `512-1024px` hero FP weapons & arms (total Base `.ipa < 150 MB`, target `60-120 MB`; `v3.6.0` shipped at `117.86 MB`).
-  - Optional `pack_hd_textures.pck` (`v4.0+`): `1024-2048px` PBR + sharp HDRIs, exported on iOS preset for pre-compressed ASTC VRAM.
+  - Base `.ipa` assets: `512px` environment/props, `512-1024px` hero FP weapons & arms (total Base `.ipa < 150 MB`, target `60-120 MB`; `v3.7.0` shipped at `118.38 MB`).
+  - Optional `pack_hd_textures.pck` (`v3.9.0`, Stage A Core): `1024-2048px` PBR + sharp HDRIs, exported on iOS preset for pre-compressed ASTC VRAM.
 
 ---
 

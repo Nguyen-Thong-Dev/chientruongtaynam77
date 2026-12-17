@@ -1,32 +1,49 @@
 # Sprint Board — Tay Nam 77 Game Studio
 
 > **Current Shipped Version:** `v3.7.0` (commit `3443717`, DLC sync `2b3c0c3`, SideStore sync `2d7fa3f`, Base IPA **118.38 MB**, `pack_audio_hq.pck` **8.11 MB**, 474/474 Headless + 214/214 Live Vulkan PASS, 172–193 combat / 237 pause Draw Calls).
-> **Active Focus:** `v3.7.0` HQ Combat Audio Engine & `pack_audio_hq.pck` shipped; ready to plan **`v4.0.0`** in a fresh workspace session.
+> **Active Focus:** **Stage A — Core Pure MilSim AAA Foundation (`ADR-0007`)**. `v3.7.0` HQ Combat Audio Engine shipped; next active milestone is **`v3.8.0`** (FP Rig/Finger Refit & 5-Weapon MilSim Kinesthetics, 4-Tab Mobile FPS Settings with 3-Slider Sensitivity/Gyro/1-Tap Graphics Presets/Difficulty, Manual Lean + Aim Assist LOS Fix, `ch00` Firing Range). **Stage B (Story & World DEM DLCs)** is strictly deferred (`Version TBD`) until Founder signs off Stage A.
 
 ---
 
-## Backlog (Prioritized for `v4.0.0+` — Pending Founder Sign-Off)
+## Backlog — Stage A: Core Pure MilSim Foundation (ACTIVE PRIORITY, `ADR-0007`)
+
+> **Rule:** Complete and polish Stage A across as many `v3.x+` milestones as needed until Founder approves the Stage A Core Gate. Pure MilSim Realism identity locked (NO Auto-Fire, NO 1-Tap ADS+Fire, NO arcade Slide).
 
 | ID | Milestone | Summary | Lead Dept | Supporting Depts |
 | :--- | :---: | :--- | :--- | :--- |
-| `TN-401` | `v4.0.0` | Satellite DEM heightmap + horizon pipeline for Ch01 Xa Mat (`pack_ch01_xa_mat.pck`) | `ld-historian` | `art-blender-lead`, `eng-ai-world` |
-| `TN-402` | `v4.0.0` | Enterable Indochina architecture (stilt house, Chua Phi Lai colonnade, A-frame bunker with firing slits) | `art-blender-lead` | `eng-ai-world` |
-| `TN-403` | `v4.0.0` | High-res `pack_hd_textures.pck` (2K PBR + sharp HDRIs) runtime override toggle in Settings | `art-blender-lead` | `eng-platform-devops`, `eng-ux-av` |
-| `TN-404` | `v4.0.0` | Vietnamese radio voice-over (PRC-25/P-105 filter) for `HUNG-30`, `NAM-32`, `DUNG-33` (`pack_audio_hq.pck`) | `ld-historian` | `eng-ux-av` |
-| `TN-405` | `v4.0.0` | Destruction 2.0 (localized breach openings) + mountable 12.7mm DShK & T-54 gunner interaction | `eng-gameplay` | `eng-ai-world`, `art-blender-lead` |
-| `TN-406` | `v4.1.0` | Chapters 6-8 expansion: Neak Loeung, Moc Bai, Phu Quoc - Kong-pong Xom (`.pck` DLC) | `ld-historian` | All |
-| `TN-407` | `v4.1.0` | Hardcore MilSim mode (no crosshair), iPhone Gyroscope ADS & Bluetooth gamepad support | `eng-gameplay` | `eng-ux-av` |
-| `TN-408` | `v4.2.0` | Endless Outpost Defense mode + leaderboards/personal bests (offline) | `eng-ai-world` | `eng-ux-av`, `eng-platform-devops` |
+| `TN-380` | `v3.8.0` | Anatomical FP Rig & finger/thumb/trigger refit in Blender (`fp_arms.glb` fitted to all 5 weapons) + MilSim AAA Weapon Kinesthetics (per-weapon weighted 2nd-order spring inertia, distinct ADS/Draw/Holster, Tactical vs Empty Reload with `+1` chambered on AKM/K54, Weapon Inspect / Mag Check) | `art-blender-lead` | `eng-gameplay` |
+| `TN-381` | `v3.8.0` | 4-Tab Mobile FPS Settings Overhaul (`PauseAndSettingsUI` + `CampaignState`): 3-slider sensitivity (Hipfire / ADS / Firing) + Invert Y + Fixed Speed viewport-normalized swipe + iPhone Gyroscope (`Off / ADS / Always` + 1 sensitivity); 1-tap 4-tier Graphics Presets (`Low / Medium / High / Ultra` driving Render Scale, Shadows, AA, Glow, VFX caps) + `30/60/120 FPS` + `FOV 65-90` + Brightness + FPS Counter; 3-tier Combat Difficulty (`Chien Si / Cuu Binh / Thuc Te`) | `eng-ux-av` | `eng-platform-devops`, `eng-gameplay` |
+| `TN-382` | `v3.8.0` | Manual Lean Left/Right buttons (toggleable Tap/Hold + `HUDLayoutEditorUI` integration alongside Auto-Peek), fix Aim Assist wallhack bug (strict `MASK_AI_LOS` raycast), and remove dead `auto_fire_on_target` flag | `eng-gameplay` | `eng-ux-av`, `eng-platform-devops` |
+| `TN-383` | `v3.8.0` | Upgrade `ch00_thao_truong` into a live MilSim Firing Range & Sensitivity Testbed (15m/30m/50m/80m targets, moving targets, instant 5-weapon swap rack) | `eng-ai-world` | `ld-historian`, `eng-ux-av` |
+| `TN-390` | `v3.9.0` | Squad & Enemy Tactical AI 2.0 (grenade evasion, smarter flanking, 2-hand AI weapon grip & smoother hit-reaction animations) | `eng-ai-world` | `art-blender-lead`, `eng-gameplay` |
+| `TN-391` | `v3.9.0` | Real 2K PBR & sharp HDRI `pack_hd_textures.pck` + live runtime toggle in Graphics tab | `art-blender-lead` | `eng-platform-devops`, `eng-ux-av` |
+| `TN-392` | `v3.9.0` | Modular enterable Indochina architecture kit (stilt house, colonnade, A-frame firing-slit bunker) verified on `ch00_thao_truong` | `art-blender-lead` | `eng-ai-world` |
+| `TN-393` | `v3.9.0` | Core Cinematic/Setpiece Director & Mid-Mission Checkpoint/Progression engine (plugin-ready for Stage B story DLCs) | `eng-ai-world` | `eng-platform-devops`, `ld-historian`, `eng-ux-av` |
+| `TN-3XX` | `v3.10.0+` | Open Stage A Core Polish Runway (additional MilSim core iterations based on iPhone playtests until Founder Stage Gate sign-off) | All | `qa-gameplay-tester`, `qa-code-auditor` |
+
+---
+
+## Backlog — Stage B: Story Campaign, Historical Worlds & Satellite DEM DLCs (DEFERRED — Version TBD)
+
+> **Stage Gate (`ADR-0007`):** Do NOT schedule or execute Stage B tickets until the Founder explicitly signs off Stage A and assigns Stage B's release version (not hardcoded to `v4.0.0`).
+
+| ID | Milestone | Summary | Lead Dept | Supporting Depts |
+| :--- | :---: | :--- | :--- | :--- |
+| `TN-B01` | `TBD` | Act I Historical Story & Satellite DEM DLC (`pack_ch01_xa_mat`, `pack_ch02_lo_go`, `pack_ch03_ba_chuc`) + scripted setpieces & chapter VO | `ld-historian` | `art-blender-lead`, `eng-ai-world`, `eng-ux-av` |
+| `TN-B02` | `TBD` | Act II Historical Story & Satellite DEM DLC (`pack_ch04_ben_soi`, `pack_ch05_phnom_penh`) + combined-arms setpieces | `ld-historian` | All |
+| `TN-B03` | `TBD` | Chapters 6-8 Expansion DLC: Neak Loeung, Moc Bai, Phu Quoc - Kong-pong Xom (`.pck`) | `ld-historian` | All |
+| `TN-B04` | `TBD` | Endless Outpost Defense mode + offline personal bests | `eng-ai-world` | `eng-ux-av`, `eng-platform-devops` |
+| `TN-B05` | `TBD` | Optional Advanced Combat Expansion: Destruction 2.0 (localized breach holes) + mountable 12.7mm DShK & T-54 gunner | `eng-gameplay` | `eng-ai-world`, `art-blender-lead` |
 
 ---
 
 ## Ready
-*(Empty — awaiting Founder approval of `v4.0.0` sprint scope via `/plan`.)*
+*(Empty — `v3.8.0` scope locked via `/grill-me` & `ADR-0007`; ready for `/plan` / `/goal` kickoff when Founder directs.)*
 
 ---
 
 ## In Progress
-*(Empty — `TN-370` (`v3.7.0`) shipped; ready for `v4.0.0` sprint kickoff.)*
+*(Empty — `TN-370` (`v3.7.0`) shipped; `v3.8.0` (`TN-380`..`TN-383`) queued next.)*
 
 ---
 
@@ -36,6 +53,8 @@
 ---
 
 ## Done (Recent Releases)
+- **`ADR-0007` (2026-12-17) — Core-First Pure MilSim Foundation Before Deferred Story & World DLCs:**
+  - Locked Pure MilSim Realism core feel (no Auto-Fire, no 1-Tap ADS+Fire, no arcade Slide), restructured `ROADMAP.md`, `SPRINT_BOARD.md`, `GDD.md`, `AGENTS.md`, plugin rules, `sprint-wave`, and `ld-historian` into active **Stage A (`v3.8.0` -> `v3.9.0` -> `v3.x+` open runway)** and deferred **Stage B (`Version TBD`)**.
 - **`TN-STD-002` (2026-12-17) — 3-Tier Anti-Hang Guard & Watchdog Self-Rescue Architecture (`ADR-0006`):**
   - **Tier 1 (Fail-Fast, Zero Stdin Blocking):** Refactored `tools/ci/run_godot_guarded.ps1` (removed `Mandatory=$true`, auto-resolved `$ProjectPath` to repo root, fail-fast `exit 2` in `< 0.3s` on missing `-GodotArgs` or invalid `-TimeoutSec`); upgraded `.agents/plugins/taynam77-studio/hooks/pre_tool_guard.py` (denies `run_godot_guarded.ps1` missing `-GodotArgs`/`-TimeoutSec`, interactive stdin commands `Read-Host`/`pause`/`cmd /k`/`choice`, and heavy scripts missing `NotificationTimeoutSeconds` in `1..900`).
   - **Tier 2 (Watchdog & Surgical Rescue):** Updated `sprint-wave` and `release-gate-qa` skills with mandatory Producer `480s` `schedule` Watchdog (`TimerCondition: "any"`), 8-minute transcript/PID/stale-log rescue protocol, and mandatory subagent `NotificationTimeoutSeconds` + `manage_task(Action="kill")` discipline.

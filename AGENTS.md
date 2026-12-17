@@ -11,7 +11,7 @@ Dedicated studio workspace for **Chiến Trường Tây Nam 77-79: Tiểu Đội
 - **SOP Skills** (`.agents/plugins/taynam77-studio/skills/`): `studio-boot`, `sprint-wave`, `release-gate-qa`, `blender-asset-pipeline`.
 
 ## 2. Single Source of Truth (Read On Demand)
-- `ROADMAP.md` — Master version registry (`v1.0.0` -> `v4.0.0+`) & 1977-1979 satellite coordinates.
+- `ROADMAP.md` — Master version registry (`v1.0.0` -> Stage A `v3.8.0+` Core -> Stage B `TBD` Story/World DLC) & 1977-1979 satellite coordinates.
 - `docs/studio/STUDIO_CHARTER.md` — Full RACI & file-level Write Whitelist ownership matrix.
 - `docs/studio/TECH_CONTRACTS.md` — Frozen autoloads, physics layers/masks, enums, `EventBus` signals, runtime invariants.
 - `docs/studio/GDD.md` — Pillars, speeds, weapons, Tieu Doi 3 roster, campaign chapters.
@@ -26,6 +26,7 @@ Dedicated studio workspace for **Chiến Trường Tây Nam 77-79: Tiểu Đội
 - **Performance:** Live Vulkan/Metal Draw Calls `< 350` (target `160-280`), 60 FPS iPhone, `0` ObjectDB/orphan leaks, `0` Godot import/UID/script errors.
 - **0-Emoji Gate:** Forbidden Unicode emoji/dingbat glyphs (`[\U0001F300-\U0001FAFF\u2600-\u27BF\u2300-\u23FF\u25A0-\u25FF\uFE0F]`) are banned in all code, JSON, shader, scene, config, and studio docs. Use `ui/VectorIconDrawer.gd`.
 - **Zero Parachute Flares:** Never add flares to any chapter.
+- **Core-First Pure MilSim Doctrine (`ADR-0007`):** Build and iterate an uncompromising Pure MilSim AAA mobile FPS core foundation in **Stage A (`v3.8.0` -> `v3.9.0` -> `v3.x+`, unbounded until Founder Stage Gate sign-off)** — grounded heavy pacing (no Auto-Fire, no 1-Tap ADS+Fire, no arcade Slide), anatomical 5-weapon FP rig & spring kinesthetics, clean 4-tab FPS Settings (3-slider sensitivity + Gyro, 1-tap 4-tier Graphics presets + 120 FPS/FOV/Brightness, Difficulty), Manual Lean, LOS-checked Aim Assist, `ch00` Firing Range, AI 2.0, 2K PBR `pack_hd_textures.pck`, enterable Indochina architecture kit, and Narrative/Checkpoint core. Keep **Stage B (detailed campaign story chapters, historical settings & satellite DEM world `.pck` DLCs)** strictly deferred (`Version TBD`, not locked to `v4.0.0`) until the Founder explicitly closes Stage A.
 - **Guarded Godot & Anti-Hang Execution (`ADR-0006`):** Always invoke Godot via fail-fast `tools/ci/run_godot_guarded.ps1` with `-ProjectPath`, `-TimeoutSec`, and `-GodotArgs @(...)` (PowerShell 5.1 syntax: `;` not `&&`). Never run stdin-blocking commands (`Read-Host`, standalone `pause`, `cmd /k`, `choice`). Always set `NotificationTimeoutSeconds` (`120`–`300`) on heavy/long `run_command` tasks (`run_godot_guarded.ps1`, `build_dlc_packs.py`, `generate_*_audio*.py`), and arm a Producer `schedule` Watchdog (`DurationSeconds: 480`, `TimerCondition: "any"`) on every `invoke_subagent` Wave or Dual QA dispatch.
 - **Single Blender MCP Lock:** Only `art-blender-lead` operates Blender MCP at a time; never call `bpy.ops.wm.read_factory_settings()`.
 - **SideStore Feeds:** Always use `https://raw.githubusercontent.com/Nguyen-Thong-Dev/chientruongtaynam77/main/apps.json` and `dlc_manifest.json` (never jsDelivr — repo > 50 MB).
