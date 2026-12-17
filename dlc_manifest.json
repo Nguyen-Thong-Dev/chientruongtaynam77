@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
-  "updated_at": "2026-12-17T13:23:31Z",
+  "updated_at": "2026-12-17T16:33:36Z",
   "engine_version": "4.7.2",
   "min_app_version": "3.5.0",
-  "release_tag": "dlc-v3.7.0",
+  "release_tag": "dlc-v3.9.0",
   "packs": [
     {
       "id": "pack_audio_hq",
@@ -14,7 +14,7 @@
       "engine_version": "4.7.2",
       "size_bytes": 8506764,
       "sha256": "c7de769cbedb814bddc4e93ac2a235b9f78c1c8ab734b858ddcf81773eb10afb",
-      "download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v3.7.0/pack_audio_hq.pck",
+      "download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v3.9.0/pack_audio_hq.pck",
       "replace_files": true,
       "required_for_chapters": [],
       "coming_soon": false
@@ -36,13 +36,13 @@
     {
       "id": "pack_hd_textures",
       "title_vi": "Gói Đồ Họa Cao Cấp (PBR 2K & Bầu Trời HD)",
-      "description_vi": "Nâng cấp bề mặt địa hình, vũ khí và công sự lên chuẩn PBR độ phân giải cao nén ASTC tối ưu cho Apple Metal.",
+      "description_vi": "Nâng cấp 7 bộ bề mặt địa hình/kiến trúc Đông Dương lên chuẩn PBR 2K (albedo 2048px JPEG, normal/roughness PNG không nén) và 5 bầu trời HDRI 2K sắc nét tối ưu cho Apple Metal.",
       "category": "graphics",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "engine_version": "4.7.2",
-      "size_bytes": 2064,
-      "sha256": "eeadaba6d6b94729e6d453ff7eb559650fa1a4bcf3170032dbe0ef66dee2e05e",
-      "download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v3.7.0/pack_hd_textures.pck",
+      "size_bytes": 76220628,
+      "sha256": "3041e1d4a6985d56302a254615775dab8c8bb4567f77a2217f13006c0d5f7967",
+      "download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v3.9.0/pack_hd_textures.pck",
       "replace_files": true,
       "required_for_chapters": [],
       "coming_soon": false
