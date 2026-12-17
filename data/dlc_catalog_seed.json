@@ -3,7 +3,7 @@
   "updated_at": "2026-12-17T00:00:00Z",
   "engine_version": "4.7.2",
   "min_app_version": "3.5.0",
-  "release_tag": "dlc-v3.10.0",
+  "release_tag": "dlc-v3.10.1",
   "packs": [
     {
       "id": "pack_hd_textures",
@@ -24,11 +24,11 @@
       "title_vi": "Gói Âm Thanh Chiến Trường AAA (Bản Thu Thật 44.1 kHz)",
       "description_vi": "Nâng cấp toàn diện 16 nhóm âm thanh chiến đấu bằng bản thu thật phòng thu & thực địa (44.1 kHz): súng AKM/RPD/B41/M79/K54 đa biến thể, vỏ đạn đồng thật, nổ pháo, va chạm 9 bề mặt, rừng mưa Tây Nam stereo 30-45s, bộ đàm PRC-25 thật và nhạc chiến thuật.",
       "category": "audio",
-      "version": "2.0.0",
+      "version": "2.0.1",
       "engine_version": "4.7.2",
       "size_bytes": 0,
       "sha256": "",
-      "download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v3.10.0/pack_audio_hq.pck",
+      "download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v3.10.1/pack_audio_hq.pck",
       "replace_files": true,
       "required_for_chapters": [],
       "coming_soon": true

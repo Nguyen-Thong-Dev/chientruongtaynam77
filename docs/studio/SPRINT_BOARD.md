@@ -1,7 +1,7 @@
 # Sprint Board — Tay Nam 77 Game Studio
 
-> **Current Shipped Version:** `v3.10.0` + `dlc-v3.10.0` (Stage A Core AAA Real-Recording Audio Overhaul: 100% pure CC0 1.0 / PD real live-fire & field recordings across `109` Base WAVs `8.03 MiB` + `pack_audio_hq.pck v2.0.0` `257` Asset-Only 44.1 kHz files with 6 real AK-47 takes, 12 real brass casing takes, 38-44s stereo Borneo rainforest/monsoon/war/CC0 music loops, real PRC-25 radio static with 0 robotic TTS voices; `AudioManager.gd` HDR Dynamic Mixing, Indoor vs Outdoor enterable acoustics & Close/Mid/Far distance layers; `700/700` Headless Waves 1-12 + `256/256` Live Vulkan PASS, Combat `190-197 / 350` DC, `0` leaks, Dual QA `PASS_WITH_P2` + `PASS`).
-> **Active Focus:** **Stage A — Open Core Runway (`v3.11.0+`, `ADR-0007`)**. `v3.8.0`, `v3.9.0`, and `v3.10.0` + `dlc-v3.10.0` are complete and signed off; ready for Founder iPhone playtests before queueing `v3.11.0+` or closing Stage A. **Stage B (Story & World DEM DLCs)** remains deferred (`Version TBD`) until Founder signs off Stage A.
+> **Current Shipped Version:** `v3.10.1` + `dlc-v3.10.1` (Stage A Core AAA 5-Bus Audio Mix Hotfix & Clean Zero-Screech `pack_audio_hq v2.0.1`: 5-bus Godot `AudioServer` architecture with Master `AudioEffectLimiter -0.5 dB`, `Weapons +3.0 dB` priority bus, `Ambience -6.0 dB` + `85 Hz HPF`, `Music -6.0 dB` + `80 Hz HPF`, Pure MilSim Zero-Battle-Music during combat `ch00..ch05`, `-12.0 dB` HDR weapon ducking, permanently removed `34 Hz` boom & `4.3 kHz` screech across `109` Base WAVs `7.99 MiB` + `pack_audio_hq.pck v2.0.1` `257` Asset-Only files `36.05 MiB` raw / `110` pure CC0 sources, crisp `0.12s / -24 dB` PTT radio, closed all `4/4` `v3.10.0` `P2`s; `708/708` Headless Waves 1-12 + `253/253` Live Vulkan PASS, Combat `197 / 350` DC, `0` leaks, Dual QA `PASS_WITH_P2` + `PASS`).
+> **Active Focus:** **Stage A — Open Core Runway (`v3.11.0+`, `ADR-0007`)**. `v3.8.0`, `v3.9.0`, `v3.10.0`, and `v3.10.1` + `dlc-v3.10.1` are complete and signed off; ready for Founder iPhone playtests before queueing `v3.11.0+` or closing Stage A. **Stage B (Story & World DEM DLCs)** remains deferred (`Version TBD`) until Founder signs off Stage A.
 
 ---
 
@@ -30,12 +30,12 @@
 ---
 
 ## Ready
-*(Open Stage A runway — awaiting Founder iPhone playtest feedback on `v3.10.0` before queueing `v3.11.0+` or signing off the Stage A Core Gate.)*
+*(Open Stage A runway — awaiting Founder iPhone playtest feedback on `v3.10.1` before queueing `v3.11.0+` or signing off the Stage A Core Gate.)*
 
 ---
 
 ## In Progress
-*(Empty — `v3.10.0` + `dlc-v3.10.0` complete.)*
+*(Empty — `v3.10.1` + `dlc-v3.10.1` complete.)*
 
 ---
 
@@ -45,6 +45,10 @@
 ---
 
 ## Done (Recent Releases)
+- **`v3.10.1` / `dlc-v3.10.1` (2026-12-18) — Stage A Core 5-Bus Audio Limiter/HPF Mix, Pure MilSim Zero-Battle-Music & Zero-Screech `pack_audio_hq v2.0.1` (`TN-3A4`):**
+  - **5-Bus AudioServer Architecture (`world/AudioManager.gd`, `core/GameConstants.gd`):** Created idempotent 5-bus topology (`Master` + `AudioEffectLimiter -0.5 dB` ceiling, `Weapons +3.0 dB` priority bus for all firearms/explosions/shells/impacts/whiz/debris, `SFX 0.0 dB`, `Ambience -6.0 dB` + `85 Hz HPF`, `Music -6.0 dB` + `80 Hz HPF`) preventing iPhone SmartAmp/AGC pumping and delivering `>= +23 dB` weapon-over-bed headroom; boosted hero weapon gains (`AKM +0.8 dB`, `RPD +1.0 dB`, `DShK +1.5 dB`, `B41 +1.6 dB`, `M79 +0.6 dB`, `T-54 +2.2 dB`), upgraded HDR ducking to **`-12.0 dB`**, enforced Pure MilSim Zero-Battle-Music in all combat chapters (`ch00..ch05`, warm tactical music on `"menu"` only), and muted `amb_jungle_insects` on `"menu"` & `"ch00"` (`1.00x` natural pitch).
+  - **Clean Zero-Screech Re-Mastering (`tools/audio/master_aaa_audio.py`, `pack_audio_hq v2.0.1`):** Permanently dropped infrasonic `oga_espionage` (`34 Hz` boom) and screeching `fs_cicadas_1` (`4.3 kHz`), rebuilt `amb_jungle_border` & `amb_jungle_insects` (`0.00%` `3.5-10 kHz` screech), rebuilt warm `mus_stealth_loop` & `mus_combat_loop` (`< 1.1%` `< 80 Hz`), tightened PRC-25 PTT cues (`0.13s` clicks, `0.12s / -24 dB` carrier), refreshed `109` Base WAVs (`7.99 MiB`, `0` clips) + **`pack_audio_hq v2.0.1`** (`257` Asset-Only files, `36.05 MiB` raw, `110` pure CC0 sources, `0` TTS, `0` clips), and closed all `4/4` prior `v3.10.0` `P2`s (`QA-V310-01` radio token guard, `QA-V310-03` native `AudioStreamWAV.LOOP_FORWARD`, `QA-V310-04` portable temp defaults) plus `QA-V3101-01`.
+  - **Verification:** Dual independent read-only QA sign-off (`qa-code-auditor`: **`PASS_WITH_P2`** `0 P0/P1`, `364/364` full-corpus spectral/clipping & `110/110` CC0 audit PASS; `qa-gameplay-tester`: **`PASS`** `0 P0/P1/P2`), **Wave 1-12 Headless `708/708` PASS**, **Live Vulkan Wave 12 `63/63` + Wave 9 `114/114` + Wave 11 `76/76` PASS**, Combat `197 / 350` DC (`186` Pause Tab 2), `0` orphan leaks.
 - **`v3.10.0` / `dlc-v3.10.0` (2026-12-18) — Stage A Core AAA Real-Recording Audio Overhaul & Dynamic Acoustic Engine (`TN-3A0`..`TN-3A3`):**
   - **`TN-3A0` / `TN-3A1` (100% Pure CC0 Real-World Recordings & Studio Mastering):** Authored `tools/audio/fetch_real_cc0_audio.py` & `master_aaa_audio.py` (using Blender 5.3 `libsndfile`, Hybrid MilSim + iPhone `85-160 Hz` punch mastering, `0` clips across all `364/364` audio files, `112`-row pure CC0 1.0/PD ledger in `docs/studio/AUDIO_LICENSES.md`) producing **`109` Base IPA real-recording WAVs** (`assets/audio/`, `8.03 MiB`, keeping Base `.ipa < 130 MB`) AND **`pack_audio_hq v2.0.0`** (`257` Asset-Only 44.1 kHz files, `39.55 MiB` raw: `99` SFX WAVs + `146` real multi-take variants incl. 6 AK-47 shots `crest 16.8 dB / bw99 14.1 kHz` & 12 brass casing takes `crest 25.3 dB` + `10` long `38-44s` seamless stereo OGG loops incl. Borneo rainforest, monsoon rain, distant war & CC0 tactical music, plus real PRC-25 radio static/squelch with **`vo/` TTS directory permanently deleted**), plus Before/After HTML5 Audition Board (`scratch/v310_audio_audition.html`).
   - **`TN-3A2` / `TN-3A3` (`AudioManager.gd` Dynamic Acoustics & `DLCManager` Subfolder Routing):** Added **HDR Dynamic Mixing** (`-8.5 dB` attack `15ms`/release `340ms`, strictly frozen when paused), **Indoor vs Outdoor Acoustics** wired to `BattleLevel` -> `LevelBuilder.is_point_inside_enterable()` (4 dedicated indoor tails), **Close/Mid/Far Distance-Layered Weapon Acoustics** (`28m / 75m`, 4 dedicated far crack streams stripping unreal distant bolt clicks), and zero-TTS PRC-25 radio carrier cues; upgraded `DLCManager.resolve_audio_path()` for `ambience/` & `sfx/` v2.0.0 subfolders.

@@ -1,7 +1,7 @@
 {
   "format_version": 2,
   "pack_id": "pack_audio_hq",
-  "pack_version": "2.0.0",
+  "pack_version": "2.0.1",
   "sample_rate_hz": 44100,
   "source_type": "real_recordings_mastered",
   "tts_vo_enabled": false,

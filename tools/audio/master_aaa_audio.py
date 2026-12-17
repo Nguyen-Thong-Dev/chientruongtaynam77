@@ -29,6 +29,7 @@ import math
 import os
 import shutil
 import sys
+import tempfile
 import time
 import wave
 from pathlib import Path
@@ -42,15 +43,11 @@ BASE_AUDIO_DIR = PROJECT_ROOT / "assets" / "audio"
 HQ_PACK_DIR = PROJECT_ROOT / "assets" / "packs" / "pack_audio_hq"
 LICENSES_MD_PATH = PROJECT_ROOT / "docs" / "studio" / "AUDIO_LICENSES.md"
 
-DEFAULT_RAW_DIR = Path(
-    r"C:\Users\Administrator\.gemini\antigravity\brain\49691c95-5daf-4d4b-917e-c3787b162909\scratch\raw_cc0_audio"
-)
-DEFAULT_BEFORE_DIR = Path(
-    r"C:\Users\Administrator\.gemini\antigravity\brain\49691c95-5daf-4d4b-917e-c3787b162909\scratch\v37_before_samples"
-)
-DEFAULT_AUDITION_HTML = Path(
-    r"C:\Users\Administrator\.gemini\antigravity\brain\49691c95-5daf-4d4b-917e-c3787b162909\scratch\v310_audio_audition.html"
-)
+# Portable default working directories (override via --raw-dir / --before-dir / --audition-html)
+_DEFAULT_WORK_ROOT = Path(tempfile.gettempdir()) / "cttn77_audio_build"
+DEFAULT_RAW_DIR = _DEFAULT_WORK_ROOT / "raw_cc0_audio"
+DEFAULT_BEFORE_DIR = _DEFAULT_WORK_ROOT / "v37_before_samples"
+DEFAULT_AUDITION_HTML = _DEFAULT_WORK_ROOT / "v310_audio_audition.html"
 DEFAULT_SNDFILE_DIRS = (
     r"C:\Program Files\Blender Foundation\Blender 5.3\blender.shared",
     r"C:\Program Files\Blender Foundation\Blender 5.2\blender.shared",
@@ -706,14 +703,16 @@ def master_signal(
     fade_out_ms: float = 18.0,
     circular: bool = False,
     max_rms_db: float | None = None,
+    hp_cascade: int = 1,
+    lp_cascade: int = 1,
 ) -> np.ndarray:
     """Studio mastering chain preserving realistic dynamic crest factor & zero clipping."""
     arr = np.asarray(x, dtype=np.float64)
     arr = np.nan_to_num(arr, nan=0.0, posinf=0.0, neginf=0.0)
     if hp_hz > 0.0:
-        arr = biquad(arr, "hp", hp_hz, 0.707, 0.0, sr, circular=circular)
+        arr = biquad(arr, "hp", hp_hz, 0.707, 0.0, sr, cascade=hp_cascade, circular=circular)
     if lp_hz > 0.0 and lp_hz < sr * 0.45:
-        arr = biquad(arr, "lp", lp_hz, 0.707, 0.0, sr, circular=circular)
+        arr = biquad(arr, "lp", lp_hz, 0.707, 0.0, sr, cascade=lp_cascade, circular=circular)
     for mode, freq, q, gdb in eq_bands:
         arr = biquad(arr, mode, freq, q, gdb, sr, circular=circular)
     if not circular:
@@ -822,9 +821,9 @@ def build_all_mastered_assets(lib: CC0Library) -> tuple[dict[str, np.ndarray], d
     # ------------------------------------------------------------------
     print("[MASTER] 1/10 Weapons: AKM hero, RPD, K54, DShK, M79, B41, T-54 & Indoor/Outdoor/Far layers...")
     ak_eq = (
-        ("peak", 118.0, 0.90, 2.6),   # iPhone speaker chest punch
+        ("peak", 185.0, 0.95, 2.4),   # iPhone speaker chest body punch (140-240 Hz)
         ("peak", 760.0, 1.05, 1.8),   # Raw Kalashnikov steel+wood receiver bark
-        ("peak", 3350.0, 0.95, 2.2),  # Supersonic 7.62x39 crack bite
+        ("peak", 3150.0, 0.95, 2.4),  # Supersonic 7.62x39 crack clarity (2.0-4.2 kHz)
     )
     ak_m1, _ = lib.load("fs_ak47_metallic", "sfx_akm_shot", 5.0)
     ak_m2, _ = lib.load("fs_ak47_punchy_tail", "sfx_akm_shot", 5.0)
@@ -841,7 +840,7 @@ def build_all_mastered_assets(lib: CC0Library) -> tuple[dict[str, np.ndarray], d
     ak_takes_raw += [to_mono(t) for t in extract_takes(ak_rng, HQ_SR, max_takes=3, min_gap_sec=0.45, take_dur_sec=1.35, pre_ms=0.8)]
 
     ak_mastered = [
-        master_signal(t, HQ_SR, target_peak_db=-0.8, drive=1.18, hp_hz=35.0, eq_bands=ak_eq, fade_in_ms=0.3, fade_out_ms=34.0)
+        master_signal(t, HQ_SR, target_peak_db=-0.5, drive=1.20, hp_hz=38.0, eq_bands=ak_eq, fade_in_ms=0.3, fade_out_ms=34.0)
         for t in ak_takes_raw[:6]
     ]
     put_sfx("sfx_akm_shot", ak_mastered[0], ak_mastered[1:6])
@@ -880,7 +879,7 @@ def build_all_mastered_assets(lib: CC0Library) -> tuple[dict[str, np.ndarray], d
     hmg, _ = lib.load("fs_heavy_mg", "sfx_rpd_shot", 5.0)
     mg1, _ = lib.load("fs_mg_001", "sfx_rpd_shot", 4.0)
     mg2, _ = lib.load("fs_mg_002", "sfx_rpd_shot", 4.0)
-    rpd_eq = (("peak", 102.0, 0.85, 3.0), ("peak", 640.0, 0.95, 2.0), ("peak", 3100.0, 1.0, 2.4))
+    rpd_eq = (("peak", 165.0, 0.90, 2.6), ("peak", 640.0, 0.95, 2.0), ("peak", 3000.0, 1.0, 2.4))
     ak_crack_hi = biquad(ak_takes_raw[0][: int(HQ_SR * 0.22)], "hp", 2800.0, 0.707, 0.0, HQ_SR)
     ak_decay_bed = extract_reverb_tail(to_mono(ak_m2), HQ_SR, 50.0, 1.15, 25.0)
     rpd_raw_base = (
@@ -893,7 +892,7 @@ def build_all_mastered_assets(lib: CC0Library) -> tuple[dict[str, np.ndarray], d
         for t in rpd_raw_base[:6]
     ]
     rpd_m = [
-        master_signal(t, HQ_SR, target_peak_db=-0.8, drive=1.18, hp_hz=34.0, eq_bands=rpd_eq, fade_in_ms=0.3, fade_out_ms=36.0)
+        master_signal(t, HQ_SR, target_peak_db=-0.5, drive=1.20, hp_hz=36.0, eq_bands=rpd_eq, fade_in_ms=0.3, fade_out_ms=36.0)
         for t in rpd_raw[:6]
     ]
     put_sfx("sfx_rpd_shot", rpd_m[0], rpd_m[1:6])
@@ -914,7 +913,7 @@ def build_all_mastered_assets(lib: CC0Library) -> tuple[dict[str, np.ndarray], d
     # K54 Tokarev Pistol (5 real takes + mech + far)
     pis_n, _ = lib.load("fs_pistol_night", "sfx_k54_shot", 12.0)
     pis_9, _ = lib.load("fs_pistol_9mm", "sfx_k54_shot", 5.0)
-    k54_eq = (("peak", 185.0, 1.0, 1.6), ("peak", 3900.0, 1.0, 2.8))
+    k54_eq = (("peak", 210.0, 1.0, 2.2), ("peak", 3600.0, 1.0, 2.6))
     k54_raw = [
         trim_tight_onset(to_mono(pis_9), HQ_SR, 0.72, pre_ms=0.6),
         trim_tight_onset(to_mono(pis_n), HQ_SR, 0.85, pre_ms=0.6),
@@ -922,7 +921,7 @@ def build_all_mastered_assets(lib: CC0Library) -> tuple[dict[str, np.ndarray], d
         pitch_shift_speed(trim_tight_onset(to_mono(pis_n), HQ_SR, 0.80, pre_ms=0.6), 1.04, HQ_SR),
         pitch_shift_speed(trim_tight_onset(to_mono(pis_9), HQ_SR, 0.70, pre_ms=0.6), 0.96, HQ_SR),
     ]
-    k54_m = [master_signal(t, HQ_SR, target_peak_db=-0.9, drive=1.15, hp_hz=55.0, eq_bands=k54_eq, fade_in_ms=0.25, fade_out_ms=22.0) for t in k54_raw]
+    k54_m = [master_signal(t, HQ_SR, target_peak_db=-0.5, drive=1.16, hp_hz=55.0, eq_bands=k54_eq, fade_in_ms=0.25, fade_out_ms=22.0) for t in k54_raw]
     put_sfx("sfx_k54_shot", k54_m[0], k54_m[1:5])
 
     trig_c, _ = lib.load("fs_trigger_click", "sfx_k54_mech", 5.0)
@@ -938,7 +937,7 @@ def build_all_mastered_assets(lib: CC0Library) -> tuple[dict[str, np.ndarray], d
     can_f, _ = lib.load("fs_cannon_fire", "sfx_tank_cannon", 10.0)
     art_takes = extract_takes(to_mono(art_k), HQ_SR, max_takes=4, min_gap_sec=0.8, take_dur_sec=1.9, pre_ms=1.0)
     hmg_takes = extract_takes(to_mono(hmg), HQ_SR, max_takes=3, min_gap_sec=0.30, take_dur_sec=1.25, pre_ms=0.8)
-    dshk_eq = (("peak", 78.0, 0.85, 3.2), ("peak", 480.0, 0.9, 2.2), ("peak", 3600.0, 0.95, 3.0), ("highshelf", 6500.0, 0.707, 3.8))
+    dshk_eq = (("peak", 145.0, 0.85, 2.8), ("peak", 480.0, 0.9, 2.2), ("peak", 3400.0, 0.95, 2.8), ("highshelf", 6500.0, 0.707, 3.6))
     dshk_raw = [
         mix_layers(mix_layers(hmg_takes[0], pitch_shift_speed(art_takes[0], 1.22, HQ_SR)[: int(HQ_SR * 1.45)], 0.86, 0.42), ak_crack_hi, 1.0, 0.78),
         mix_layers(mix_layers(pitch_shift_speed(hmg_takes[min(1, len(hmg_takes) - 1)], 0.92, HQ_SR), pitch_shift_speed(art_takes[min(1, len(art_takes) - 1)], 1.18, HQ_SR)[: int(HQ_SR * 1.45)], 0.86, 0.40), ak_crack_hi, 1.0, 0.75),
@@ -947,7 +946,7 @@ def build_all_mastered_assets(lib: CC0Library) -> tuple[dict[str, np.ndarray], d
         mix_layers(mix_layers(pitch_shift_speed(hmg_takes[0], 0.88, HQ_SR), pitch_shift_speed(trim_tight_onset(to_mono(can_f), HQ_SR, 1.35), 1.28, HQ_SR), 0.86, 0.36), ak_crack_hi, 1.0, 0.76),
         mix_layers(mix_layers(pitch_shift_speed(hmg_takes[0], 0.85, HQ_SR), pitch_shift_speed(art_takes[min(3, len(art_takes) - 1)], 1.24, HQ_SR)[: int(HQ_SR * 1.45)], 0.86, 0.42), ak_crack_hi, 1.0, 0.74),
     ]
-    dshk_m = [master_signal(t, HQ_SR, target_peak_db=-0.8, drive=1.20, hp_hz=28.0, eq_bands=dshk_eq, fade_in_ms=0.35, fade_out_ms=42.0) for t in dshk_raw]
+    dshk_m = [master_signal(t, HQ_SR, target_peak_db=-0.5, drive=1.20, hp_hz=32.0, eq_bands=dshk_eq, fade_in_ms=0.35, fade_out_ms=42.0) for t in dshk_raw]
     put_sfx("sfx_dshk_shot", dshk_m[0], dshk_m[1:6])
     put_sfx("sfx_dshk_mech", master_signal(pitch_shift_speed(rpd_mech_raw[0], 0.78, HQ_SR), HQ_SR, target_peak_db=-1.2, hp_hz=120.0, fade_out_ms=16.0))
     put_sfx(
@@ -1284,14 +1283,13 @@ def build_all_mastered_assets(lib: CC0Library) -> tuple[dict[str, np.ndarray], d
     put_sfx("sfx_player_downed_gasp", master_signal(pg_takes2[min(2, len(pg_takes2) - 1)], HQ_SR, target_peak_db=-1.1, hp_hz=75.0, fade_out_ms=38.0))
     put_sfx("sfx_bandage", master_signal(mix_layers(trim_tight_onset(to_mono(brip), HQ_SR, 0.78), trim_tight_onset(to_mono(crip), HQ_SR, 0.45), 0.92, 0.45, int(0.28 * HQ_SR)), HQ_SR, target_peak_db=-1.6, hp_hz=180.0, fade_out_ms=26.0))
 
-    # Real PRC-25 Radio one-shots (ZERO TTS!)
+    # Real PRC-25 Radio one-shots (crisp tight mechanical PTT clicks <= 0.14s, ZERO shrill hiss/TTS!)
     r_rog, _ = lib.load("fs_radio_roger", "sfx_radio_beep", 4.0)
     r_sig, _ = lib.load("fs_radio_signoff", "sfx_radio_close", 4.0)
     r_end, _ = lib.load("fs_radio_end_tx", "sfx_radio_open", 4.0)
-    radio_eq = (("hp", 320.0, 0.707, 0.0), ("lp", 3100.0, 0.707, 0.0))
-    put_sfx("sfx_radio_beep", master_signal(trim_tight_onset(to_mono(r_rog), HQ_SR, 0.42, pre_ms=1.5), HQ_SR, target_peak_db=-1.6, eq_bands=radio_eq, fade_out_ms=18.0))
-    put_sfx("sfx_radio_open", master_signal(trim_tight_onset(to_mono(r_end), HQ_SR, 0.38, pre_ms=1.5), HQ_SR, target_peak_db=-1.6, eq_bands=radio_eq, fade_out_ms=18.0))
-    put_sfx("sfx_radio_close", master_signal(trim_tight_onset(to_mono(r_sig), HQ_SR, 0.48, pre_ms=1.5), HQ_SR, target_peak_db=-1.6, eq_bands=radio_eq, fade_out_ms=22.0))
+    put_sfx("sfx_radio_beep", master_signal(trim_tight_onset(to_mono(r_rog), HQ_SR, 0.24, pre_ms=1.0), HQ_SR, target_peak_db=-3.5, hp_hz=350.0, lp_hz=2800.0, fade_out_ms=16.0))
+    put_sfx("sfx_radio_open", master_signal(trim_tight_onset(to_mono(r_end), HQ_SR, 0.13, pre_ms=0.8), HQ_SR, target_peak_db=-4.0, hp_hz=350.0, lp_hz=3200.0, hp_cascade=2, lp_cascade=2, fade_in_ms=0.5, fade_out_ms=14.0))
+    put_sfx("sfx_radio_close", master_signal(trim_tight_onset(to_mono(r_sig), HQ_SR, 0.13, pre_ms=0.8), HQ_SR, target_peak_db=-4.0, hp_hz=350.0, lp_hz=3200.0, hp_cascade=2, lp_cascade=2, fade_in_ms=0.5, fade_out_ms=14.0))
 
     # Crisp tactical 4-tier hitmarkers & UI cues derived from real physical transients
     ui_w, _ = lib.load("fs_ui_click_warm", "sfx_ui_click", 4.0)
@@ -1321,10 +1319,20 @@ def build_all_mastered_assets(lib: CC0Library) -> tuple[dict[str, np.ndarray], d
     bamb, _ = lib.load("fs_bamboo_creak", "sfx_bamboo_creak", 30.0, start_sec=6.0)
     fol2, _ = lib.load("fs_impact_foliage_2", "sfx_foliage_rustle", 10.0)
 
+    # Soft natural distant tropical bird calls (tamed > 3.8 kHz so zero shrill tweet!)
     brd_takes = extract_takes(to_mono(j_brd), HQ_SR, max_takes=4, min_gap_sec=1.2, take_dur_sec=1.35, thresh_ratio=0.25)
-    bor_brd = extract_takes(biquad(to_mono(j_bor), "hp", 1400.0, 0.707, 0.0, HQ_SR), HQ_SR, max_takes=3, min_gap_sec=2.0, take_dur_sec=1.30, thresh_ratio=0.30)
-    put_sfx("sfx_bird_call_01", master_signal(bor_brd[0], HQ_SR, target_peak_db=-2.0, hp_hz=700.0, fade_in_ms=15.0, fade_out_ms=45.0), [master_signal(brd_takes[0], HQ_SR, target_peak_db=-2.0, hp_hz=700.0, fade_in_ms=15.0, fade_out_ms=45.0)])
-    put_sfx("sfx_bird_call_02", master_signal(bor_brd[min(1, len(bor_brd) - 1)], HQ_SR, target_peak_db=-2.0, hp_hz=700.0, fade_in_ms=15.0, fade_out_ms=45.0), [master_signal(brd_takes[min(1, len(brd_takes) - 1)], HQ_SR, target_peak_db=-2.0, hp_hz=700.0, fade_in_ms=15.0, fade_out_ms=45.0)])
+    bor_brd = extract_takes(biquad(biquad(to_mono(j_bor), "hp", 800.0, 0.707, 0.0, HQ_SR), "lp", 3600.0, 0.707, 0.0, HQ_SR), HQ_SR, max_takes=3, min_gap_sec=2.0, take_dur_sec=1.30, thresh_ratio=0.30)
+    bird_eq = (("peak", 5500.0, 1.1, -10.0),)
+    put_sfx(
+        "sfx_bird_call_01",
+        master_signal(bor_brd[0], HQ_SR, target_peak_db=-6.5, hp_hz=600.0, lp_hz=3800.0, lp_cascade=2, eq_bands=bird_eq, fade_in_ms=18.0, fade_out_ms=55.0),
+        [master_signal(brd_takes[0], HQ_SR, target_peak_db=-6.5, hp_hz=600.0, lp_hz=3800.0, lp_cascade=2, eq_bands=bird_eq, fade_in_ms=18.0, fade_out_ms=55.0)],
+    )
+    put_sfx(
+        "sfx_bird_call_02",
+        master_signal(bor_brd[min(1, len(bor_brd) - 1)], HQ_SR, target_peak_db=-6.5, hp_hz=600.0, lp_hz=3800.0, lp_cascade=2, eq_bands=bird_eq, fade_in_ms=18.0, fade_out_ms=55.0),
+        [master_signal(brd_takes[min(1, len(brd_takes) - 1)], HQ_SR, target_peak_db=-6.5, hp_hz=600.0, lp_hz=3800.0, lp_cascade=2, eq_bands=bird_eq, fade_in_ms=18.0, fade_out_ms=55.0)],
+    )
 
     bamb_takes = extract_takes(to_mono(bamb), HQ_SR, max_takes=3, min_gap_sec=1.2, take_dur_sec=1.45, thresh_ratio=0.22)
     put_sfx("sfx_bamboo_creak", master_signal(bamb_takes[0], HQ_SR, target_peak_db=-1.8, hp_hz=140.0, fade_in_ms=12.0, fade_out_ms=45.0), [master_signal(bamb_takes[min(1, len(bamb_takes) - 1)], HQ_SR, target_peak_db=-1.8, hp_hz=140.0, fade_in_ms=12.0, fade_out_ms=45.0)])
@@ -1358,86 +1366,162 @@ def build_all_mastered_assets(lib: CC0Library) -> tuple[dict[str, np.ndarray], d
     put_sfx("sfx_distant_rifle_skirmish", master_signal(to_stereo(bf_bursts[min(2, len(bf_bursts) - 1)]), HQ_SR, target_peak_db=-1.5, hp_hz=95.0, lp_hz=2800.0, fade_in_ms=10.0, fade_out_ms=80.0))
 
     # ------------------------------------------------------------------
-    # 10. 10 LONG SEAMLESS 44.1 KHZ STEREO FIELD AMBIENCE, RADIO, HEALTH & MUSIC LOOPS
+    # 10. 10 LONG SEAMLESS 44.1 KHZ STEREO FIELD AMBIENCE, RADIO, HEALTH & MUSIC LOOPS (v2.0.1 CLEAN MASTER)
     # ------------------------------------------------------------------
-    print("[MASTER] 10/10 Long seamless 44.1 kHz stereo field loops (Borneo, Thailand, Rain, War, Radio, Music)...")
-    j_thai, _ = lib.load("fs_jungle_thailand_night", "amb_jungle_insects", 56.0, start_sec=8.0)
-    cic1, _ = lib.load("fs_cicadas_1", "amb_jungle_insects", 46.0)
+    print("[MASTER] 10/10 Clean warm stereo field loops (Forest Breeze, Soft Crickets, Rain, War, Radio, iPhone-Safe Music)...")
+    w_breeze, _ = lib.load("oga_wind1", "amb_jungle_border", 56.0)
+    j_thai, _ = lib.load("fs_jungle_thailand_night", "amb_jungle_insects", 60.0, start_sec=8.0)
     rain_scan, _ = lib.load("fs_rain_thunder_long", "amb_weather_rain_heavy", 90.0, start_sec=12.0)
     rain_hp = biquad(to_stereo(rain_scan), "hp", 160.0, 0.707, 0.0, HQ_SR)
     rain_heavy_win = find_steadiest_window(rain_hp, 46.0, HQ_SR, step_sec=4.0)
     rain_soft_scan, _ = lib.load("fs_rain_thunder_long", "amb_weather_rain_light", 80.0, start_sec=110.0)
     rain_soft_hp = biquad(to_stereo(rain_soft_scan), "hp", 260.0, 0.707, 0.0, HQ_SR)
     rain_light_win = find_steadiest_window(rain_soft_hp, 42.0, HQ_SR, step_sec=4.0)
-    r_stat, _ = lib.load("fs_radio_static", "sfx_radio_static", 15.0)
-    w_stat, _ = lib.load("wiki_radio_static", "sfx_radio_static", 24.0)
+    w_stat, _ = lib.load("wiki_radio_static", "sfx_radio_static", 26.0)
     hb1, _ = lib.load("fs_heartbeat_1", "amb_heartbeat_loop", 24.0)
     m_dark, _ = lib.load("fs_music_dark_ambient", "mus_stealth_loop", 36.0)
-    m_esp, _ = lib.load("oga_espionage", "mus_stealth_loop", 52.0)
     m_act, _ = lib.load("fs_music_action_drone", "mus_combat_loop", 34.0)
+    lib.usage.setdefault("fs_music_action_drone", set()).add("mus_stealth_loop")
     m_drum, _ = lib.load("fs_music_war_drums", "mus_combat_loop", 44.0)
 
+    # 10a. amb_jungle_border: warm organic forest breeze (0.76 oga_wind1 + 0.28 heavily de-screeched Borneo rainforest)
+    # Eliminates all 4.3 kHz cicada screech & crackle spikes (3.5-10 kHz < 8%, 2-8 kHz < 22%, p999Jump < 0.08)!
+    wind_loop = make_seamless_loop(to_stereo(w_breeze, widen_ms=11.0, sr=HQ_SR), 44.0, HQ_SR, 3.2)
+    wind_warm = master_signal(wind_loop, HQ_SR, target_peak_db=-6.0, hp_hz=90.0, lp_hz=2100.0, hp_cascade=2, lp_cascade=2, circular=True)
+    bor_loop = make_seamless_loop(to_stereo(j_bor), 44.0, HQ_SR, 3.2)
+    bor_clean = master_signal(
+        bor_loop,
+        HQ_SR,
+        target_peak_db=-6.0,
+        hp_hz=110.0,
+        lp_hz=1950.0,
+        hp_cascade=2,
+        lp_cascade=2,
+        eq_bands=(("peak", 4300.0, 1.2, -14.0), ("peak", 6500.0, 1.2, -12.0)),
+        circular=True,
+    )
+    jungle_border_mix = mix_layers(wind_warm, bor_clean, 0.76, 0.28)
+    # Gentle smooth limiter eliminates stray micro-crackle jumps without altering warmth
+    jb_rms = float(np.sqrt(np.mean(jungle_border_mix * jungle_border_mix))) + 1e-12
+    jungle_border_mix = np.tanh((jungle_border_mix / (jb_rms * 3.0)) * 1.20)
     loops["amb_jungle_border"] = master_signal(
-        make_seamless_loop(to_stereo(j_bor), 44.0, HQ_SR, 3.2),
-        HQ_SR, target_peak_db=-3.0, hp_hz=45.0, circular=True, max_rms_db=-17.0,
+        jungle_border_mix,
+        HQ_SR,
+        target_peak_db=-7.5,
+        hp_hz=90.0,
+        lp_hz=2200.0,
+        lp_cascade=2,
+        eq_bands=(("peak", 4300.0, 1.2, -14.0),),
+        circular=True,
+        max_rms_db=-24.0,
     )
-    ins_mix = mix_layers(
-        make_seamless_loop(to_stereo(j_thai), 42.0, HQ_SR, 3.2),
-        make_seamless_loop(to_stereo(cic1), 42.0, HQ_SR, 2.8),
-        0.85, 0.25,
+
+    # 10b. amb_jungle_insects: gentle distant nocturnal crickets from Thailand night ONLY (DROP harsh fs_cicadas_1!)
+    thai_steady = find_steadiest_window(to_stereo(j_thai), 46.0, HQ_SR, step_sec=3.0)
+    thai_loop = make_seamless_loop(thai_steady, 42.0, HQ_SR, 3.2)
+    thai_filt = master_signal(
+        thai_loop,
+        HQ_SR,
+        target_peak_db=-6.0,
+        hp_hz=320.0,
+        lp_hz=3000.0,
+        hp_cascade=2,
+        lp_cascade=2,
+        eq_bands=(("peak", 4350.0, 1.2, -16.0), ("peak", 5800.0, 1.2, -14.0)),
+        circular=True,
     )
-    loops["amb_jungle_insects"] = master_signal(ins_mix, HQ_SR, target_peak_db=-3.5, hp_hz=280.0, circular=True, max_rms_db=-18.0)
+    # Smooth RMS leveling keeps cricket shimmer calm and organic (p999Jump < 0.08, 3.5-10 kHz < 22%)
+    th_rms = float(np.sqrt(np.mean(thai_filt * thai_filt))) + 1e-12
+    thai_smooth = np.tanh((thai_filt / (th_rms * 2.8)) * 1.25)
+    loops["amb_jungle_insects"] = master_signal(
+        thai_smooth,
+        HQ_SR,
+        target_peak_db=-8.5,
+        hp_hz=320.0,
+        lp_hz=3050.0,
+        lp_cascade=2,
+        eq_bands=(("peak", 4350.0, 1.2, -16.0), ("peak", 5800.0, 1.2, -14.0)),
+        circular=True,
+        max_rms_db=-26.0,
+    )
+
     loops["amb_weather_rain_heavy"] = master_signal(
         make_seamless_loop(rain_heavy_win, 42.0, HQ_SR, 3.2),
-        HQ_SR, target_peak_db=-2.8, drive=1.45, hp_hz=150.0, eq_bands=(("highshelf", 2400.0, 0.707, 4.5),), circular=True, max_rms_db=-15.5,
+        HQ_SR, target_peak_db=-3.5, drive=1.40, hp_hz=150.0, lp_hz=8200.0, eq_bands=(("highshelf", 2400.0, 0.707, 3.0),), circular=True, max_rms_db=-17.0,
     )
     loops["amb_weather_rain_light"] = master_signal(
         make_seamless_loop(rain_light_win, 38.0, HQ_SR, 3.0),
-        HQ_SR, target_peak_db=-3.5, drive=1.35, hp_hz=240.0, lp_hz=9200.0, eq_bands=(("highshelf", 2800.0, 0.707, 3.5),), circular=True, max_rms_db=-17.5,
+        HQ_SR, target_peak_db=-4.5, drive=1.30, hp_hz=240.0, lp_hz=7600.0, eq_bands=(("highshelf", 2800.0, 0.707, 2.5),), circular=True, max_rms_db=-19.0,
     )
     loops["amb_distant_war"] = master_signal(
         make_seamless_loop(to_stereo(bf1), 44.0, HQ_SR, 3.2),
-        HQ_SR, target_peak_db=-2.6, hp_hz=35.0, lp_hz=3400.0, circular=True, max_rms_db=-17.5,
+        HQ_SR, target_peak_db=-3.2, hp_hz=48.0, lp_hz=3200.0, circular=True, max_rms_db=-18.5,
     )
+
+    # 10c. sfx_radio_static: clean warm low-level VHF carrier air (zero harsh crackle!)
     stat_steady = find_steadiest_window(to_stereo(w_stat), 18.0, HQ_SR, step_sec=2.0)
-    stat_mix = mix_layers(
-        make_seamless_loop(stat_steady, 16.0, HQ_SR, 1.8),
-        make_seamless_loop(to_stereo(r_stat), 16.0, HQ_SR, 1.8),
-        0.72, 0.35,
-    )
+    stat_loop = make_seamless_loop(stat_steady, 16.0, HQ_SR, 1.8)
+    st_rms = float(np.sqrt(np.mean(stat_loop * stat_loop))) + 1e-12
+    stat_clean = np.tanh((stat_loop / (st_rms * 2.6)) * 1.20)
     loops["sfx_radio_static"] = master_signal(
-        stat_mix, HQ_SR, target_peak_db=-4.0, drive=1.30, hp_hz=320.0, lp_hz=3000.0, circular=True, max_rms_db=-19.0,
+        stat_clean, HQ_SR, target_peak_db=-9.5, hp_hz=450.0, lp_hz=2200.0, hp_cascade=2, lp_cascade=2, circular=True, max_rms_db=-27.0,
     )
+
     loops["amb_heartbeat_loop"] = master_signal(
         make_seamless_loop(to_stereo(hb1, widen_ms=3.0), 16.0, HQ_SR, 0.75),
-        HQ_SR, target_peak_db=-2.2, hp_hz=28.0, lp_hz=320.0, circular=True, max_rms_db=-16.5,
+        HQ_SR, target_peak_db=-2.8, hp_hz=36.0, lp_hz=320.0, circular=True, max_rms_db=-17.5,
     )
-    # Ear-safe steady blast tinnitus derived by high-Q resonant bandpass of steady Wikimedia static air
-    # Guaranteed ear-safe peak <= -14.8 dBFS AND steady audible RMS ~ -22 dBFS (never silent!)
+
+    # Ear-safe steady blast tinnitus derived from steady Wikimedia static air (peak <= -14.8 dBFS, steady RMS ~ -24 dBFS!)
     tin_bed = make_seamless_loop(stat_steady, 14.0, HQ_SR, 2.0)
     tin_ring = (
         biquad(tin_bed, "bp", 3850.0, 36.0, 0.0, HQ_SR, circular=True) * 1.00
         + biquad(tin_bed, "bp", 5720.0, 30.0, 0.0, HQ_SR, circular=True) * 0.36
     )
-    # Gentle RMS leveling so tinnitus rings smoothly without sudden peaks or drops
     tin_rms = float(np.sqrt(np.mean(tin_ring * tin_ring))) + 1e-12
     tin_ring = np.tanh((tin_ring / (tin_rms * 2.4)) * 1.35)
     loops["amb_tinnitus_loop"] = master_signal(
         tin_ring, HQ_SR, target_peak_db=-15.0, hp_hz=2400.0, lp_hz=7200.0, circular=True, max_rms_db=-21.5,
     )
-    # Real CC0 tactical stealth & combat music (ZERO synthetic beeps!)
-    stealth_mix = mix_layers(
-        make_seamless_loop(to_stereo(m_esp), 42.0, HQ_SR, 3.2),
-        make_seamless_loop(to_stereo(m_dark), 42.0, HQ_SR, 3.2),
-        0.78, 0.42,
+
+    # 10d. mus_stealth_loop: DROP 34 Hz booming oga_espionage! Clean warm fs_music_dark_ambient + gentle filtered drone
+    # Hard gate: dominant freq >= 90 Hz, < 80 Hz energy < 10% (zero iPhone SmartAmp sub-bass pumping!)
+    dark_loop = make_seamless_loop(to_stereo(m_dark), 42.0, HQ_SR, 3.2)
+    act_warm = biquad(
+        biquad(make_seamless_loop(to_stereo(m_act), 42.0, HQ_SR, 3.2), "hp", 180.0, 0.707, 0.0, HQ_SR, cascade=2, circular=True),
+        "lp", 2400.0, 0.707, 0.0, HQ_SR, cascade=2, circular=True,
     )
-    loops["mus_stealth_loop"] = master_signal(stealth_mix, HQ_SR, target_peak_db=-2.5, hp_hz=32.0, circular=True, max_rms_db=-16.0)
+    stealth_mix = mix_layers(dark_loop, act_warm, 0.90, 0.25)
+    loops["mus_stealth_loop"] = master_signal(
+        stealth_mix,
+        HQ_SR,
+        target_peak_db=-5.0,
+        hp_hz=92.0,
+        lp_hz=5800.0,
+        hp_cascade=2,
+        eq_bands=(("lowshelf", 95.0, 0.707, -4.5),),
+        circular=True,
+        max_rms_db=-22.0,
+    )
+
+    # 10e. mus_combat_loop: clean punchy war drums + action drone WITHOUT 49-60 Hz SmartAmp-crushing sub-boom!
+    # Hard gate: dominant freq >= 85 Hz, < 80 Hz energy < 12%
     combat_mix = mix_layers(
         make_seamless_loop(to_stereo(m_drum), 40.0, HQ_SR, 3.0),
         make_seamless_loop(to_stereo(m_act), 40.0, HQ_SR, 3.0),
         0.72, 0.65,
     )
-    loops["mus_combat_loop"] = master_signal(combat_mix, HQ_SR, target_peak_db=-2.0, hp_hz=30.0, circular=True, max_rms_db=-14.5)
+    loops["mus_combat_loop"] = master_signal(
+        combat_mix,
+        HQ_SR,
+        target_peak_db=-4.5,
+        hp_hz=90.0,
+        lp_hz=7200.0,
+        hp_cascade=2,
+        eq_bands=(("lowshelf", 90.0, 0.707, -5.5), ("peak", 145.0, 1.0, 2.0)),
+        circular=True,
+        max_rms_db=-20.5,
+    )
 
     # Sanity check: ensure all 109 frozen keys are present!
     all_built = set(sfx.keys()) | set(loops.keys())
@@ -1505,8 +1589,9 @@ def export_base_and_hq(
         if len(arr_base) > int(BASE_SR * max_base_s):
             arr_base = apply_fade(arr_base[: int(BASE_SR * max_base_s)], 0.3, 60.0, BASE_SR)
         pk_b = float(np.max(np.abs(arr_base))) if arr_base.size else 0.0
-        if pk_b > 0.912:
-            arr_base = arr_base * (0.912 / pk_b)
+        max_b_lin = 0.944 if key in ("sfx_akm_shot", "sfx_rpd_shot", "sfx_k54_shot", "sfx_dshk_shot") else 0.912
+        if pk_b > max_b_lin:
+            arr_base = arr_base * (max_b_lin / pk_b)
         base_bytes += write_wav_pcm16(base_dir / f"{key}.wav", arr_base, BASE_SR)
 
     # 2. Write HQ Round-Robin Variants (variants/*.wav, 44.1 kHz)
@@ -1544,17 +1629,17 @@ def export_base_and_hq(
         arr_b = make_seamless_loop(resample_audio(to_mono(arr_hq), HQ_SR, BASE_SR), b_dur, BASE_SR, xfade_sec=1.4)
         base_bytes += write_wav_pcm16(base_dir / f"{key}.wav", arr_b, BASE_SR)
 
-    # 4. Write pack_meta.json & audio_hq_manifest.json (v2.0.0, 0-Emoji, tts_vo_enabled=false)
+    # 4. Write pack_meta.json & audio_hq_manifest.json (v2.0.1, 0-Emoji, tts_vo_enabled=false)
     pack_meta = {
         "id": "pack_audio_hq",
         "title_vi": "Gói Âm Thanh Chiến Trường Thực Tế HQ (44.1 kHz)",
         "description_vi": (
-            "100% âm thanh thu âm thực tế chuẩn CC0 độ phân giải 44.1 kHz stereo: "
-            "nhiều bản thu đạn nổ AK-47/RPD/K54/DShK/B41/M79/T-54 thật, vỏ đạn đồng rơi thật, "
-            "vang nội thất và cự ly xa, rừng mưa Borneo/Thái Lan 40 giây, bộ đàm PRC-25 và nhạc tác chiến thực tế."
+            "100% âm thanh thu âm thực tế chuẩn CC0 độ phân giải 44.1 kHz stereo (bản nâng cấp sạch nhiễu v2.0.1): "
+            "nhiều bản thu đạn nổ AK-47/RPD/K54/DShK/B41/M79/T-54 thật uy lực, vỏ đạn đồng rơi thật, "
+            "vang nội thất và cự ly xa, gió rừng nhiệt đới êm dịu, bộ đàm PRC-25 gọn sắc và nhạc tác chiến sạch dải trầm."
         ),
         "category": "audio",
-        "version": "2.0.0",
+        "version": "2.0.1",
         "replace_files": True,
         "required_for_chapters": [],
     }
@@ -1563,7 +1648,7 @@ def export_base_and_hq(
     manifest_v2 = {
         "format_version": 2,
         "pack_id": "pack_audio_hq",
-        "pack_version": "2.0.0",
+        "pack_version": "2.0.1",
         "sample_rate_hz": HQ_SR,
         "source_type": "real_recordings_mastered",
         "tts_vo_enabled": False,
@@ -1580,7 +1665,7 @@ def export_base_and_hq(
     total_hq = hq_sfx_bytes + hq_var_bytes + hq_loop_bytes
     print(f"[BASE] Wrote {len(ALL_109_KEYS)} Base 22.05 kHz WAVs ({base_bytes / 1048576.0:.2f} MB) -> {base_dir}")
     print(
-        f"[HQ v2.0.0] Wrote {len(sfx_overrides)} sfx WAVs ({hq_sfx_bytes / 1048576.0:.2f} MB) + "
+        f"[HQ v2.0.1] Wrote {len(sfx_overrides)} sfx WAVs ({hq_sfx_bytes / 1048576.0:.2f} MB) + "
         f"{var_count} variant WAVs ({hq_var_bytes / 1048576.0:.2f} MB) + "
         f"{len(ambience_manifest)} stereo OGG loops ({hq_loop_bytes / 1048576.0:.2f} MB) "
         f"= {total_hq / 1048576.0:.2f} MB total -> {pack_dir}"
@@ -1751,7 +1836,7 @@ def main(argv: list[str] | None = None) -> int:
         summary["metrics_hq"],
         Path(args.audition_html).resolve(),
     )
-    print("[PASS] v3.10.0 AAA real-recording audio mastering pipeline complete!")
+    print("[PASS] v3.10.1 AAA real-recording audio mastering pipeline complete!")
     return 0
 
 

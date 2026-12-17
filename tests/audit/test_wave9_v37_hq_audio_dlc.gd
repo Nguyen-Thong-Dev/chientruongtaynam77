@@ -733,7 +733,10 @@ func _run() -> void:
 	var ch04_dw: float = float(audio.get("_chapter_distant_war_gain_db"))
 	audio.call("start_chapter_ambience", "ch05_phnom_penh_1979")
 	var ch05_dw: float = float(audio.get("_chapter_distant_war_gain_db"))
-	_assert(ch04_dw >= -12.0 and ch05_dw >= -10.0, "ch04/ch05 profiles: high distant-war ambience (ch04=%.1f dB, ch05=%.1f dB)" % [ch04_dw, ch05_dw])
+	_assert(
+		ch04_dw >= -18.0 and ch05_dw >= -16.0 and ch05_dw > ch04_dw,
+		"ch04/ch05 profiles: elevated distant-war ambience (ch04=%.1f dB, ch05=%.1f dB)" % [ch04_dw, ch05_dw]
+	)
 
 	audio.call("start_chapter_ambience", "ch00_thao_truong")
 	var ch00_wild: bool = bool(audio.get("_chapter_wildlife_enabled"))
@@ -812,7 +815,7 @@ func _run() -> void:
 
 	_assert(hq_loaded, "AudioManager.is_hq_audio_loaded() == true after hot-reload")
 	_assert(hq_count >= 109, "AudioManager.get_hq_stream_count() >= 109 (got %d)" % hq_count)
-	_assert(pack_ver == "2.0.0" and not tts_enabled, "pack_audio_hq v2.0.0 active with Zero-TTS (ver='%s', tts=%s)" % [pack_ver, str(tts_enabled)])
+	_assert(pack_ver.begins_with("2.") and not tts_enabled, "pack_audio_hq v2.x active with Zero-TTS (ver='%s', tts=%s)" % [pack_ver, str(tts_enabled)])
 	_assert(radio_vo_by_id_count == 0 and chatter_cats == 0, "Zero robotic TTS manifest entries in v2.0.0 (radio_by_id=%d, chatter_cats=%d)" % [radio_vo_by_id_count, chatter_cats])
 	_assert(variant_loaded >= 140, "HQ 44.1kHz real-recording multi-take variants loaded >= 140 (got %d)" % variant_loaded)
 
@@ -1231,7 +1234,7 @@ func _install_isolated_hq_audio_pck(dlc: Node, cs: Node) -> Dictionary:
 		"state_version": 1,
 		"installed": {
 			GameConstants.DLC_PACK_AUDIO_HQ: {
-				"version": "2.0.0",
+				"version": "2.0.1",
 				"engine_version": eng_ver,
 				"size_bytes": pck_bytes.size(),
 				"sha256": sha_hex,
@@ -1255,18 +1258,18 @@ func _install_isolated_hq_audio_pck(dlc: Node, cs: Node) -> Dictionary:
 		"updated_at": "2026-12-17T00:00:00Z",
 		"engine_version": eng_ver,
 		"min_app_version": "3.5.0",
-		"release_tag": "dlc-v3.10.0",
+		"release_tag": "dlc-v3.10.1",
 		"packs": [
 			{
 				"id": GameConstants.DLC_PACK_AUDIO_HQ,
 				"title_vi": "Gói Âm Thanh Chiến Trường AAA (Bản Thu Thật 44.1 kHz)",
-				"description_vi": "QA Gate 9 isolated pack_audio_hq v2.0.0 mount fixture.",
+				"description_vi": "QA Gate 9 isolated pack_audio_hq v2.0.1 mount fixture.",
 				"category": "audio",
-				"version": "2.0.0",
+				"version": "2.0.1",
 				"engine_version": eng_ver,
 				"size_bytes": pck_bytes.size(),
 				"sha256": sha_hex,
-				"download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v3.10.0/pack_audio_hq.pck",
+				"download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v3.10.1/pack_audio_hq.pck",
 				"replace_files": false,
 				"required_for_chapters": [],
 				"coming_soon": false,

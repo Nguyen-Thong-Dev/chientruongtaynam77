@@ -36,7 +36,6 @@ recordings. Zero synthetic toy weapons and zero robotic TTS voiceovers are shipp
 | `fs_cannon_exp_4` | Freesound | `621003` | SamsterBirdies | CC0 1.0 Universal | sfx_tank_cannon | https://freesound.org/people/SamsterBirdies/sounds/621003/ |
 | `fs_cannon_fire` | Freesound | `553240` | t-man95 | CC0 1.0 Universal | sfx_tank_cannon | https://freesound.org/people/t-man95/sounds/553240/ |
 | `fs_chime_notify` | Freesound | `879787` | Qvantor | CC0 1.0 Universal | sfx_revive_done | https://freesound.org/people/Qvantor/sounds/879787/ |
-| `fs_cicadas_1` | Freesound | `320113` | laughatlantic | CC0 1.0 Universal | amb_jungle_insects | https://freesound.org/people/laughatlantic/sounds/320113/ |
 | `fs_cloth_1` | Freesound | `435293` | zazz.sound.design | CC0 1.0 Universal | sfx_gear_rattle_step | https://freesound.org/people/zazz.sound.design/sounds/435293/ |
 | `fs_cloth_2` | Freesound | `435289` | zazz.sound.design | CC0 1.0 Universal | sfx_gear_rattle_sprint | https://freesound.org/people/zazz.sound.design/sounds/435289/ |
 | `fs_cloth_3` | Freesound | `435296` | zazz.sound.design | CC0 1.0 Universal | sfx_gear_stance_change | https://freesound.org/people/zazz.sound.design/sounds/435296/ |
@@ -87,7 +86,7 @@ recordings. Zero synthetic toy weapons and zero robotic TTS voiceovers are shipp
 | `fs_mortar_in_1` | Freesound | `241840` | Zagge28 | CC0 1.0 Universal | sfx_mortar_whistle | https://freesound.org/people/Zagge28/sounds/241840/ |
 | `fs_mortar_in_2` | Freesound | `241839` | Zagge28 | CC0 1.0 Universal | sfx_mortar_whistle | https://freesound.org/people/Zagge28/sounds/241839/ |
 | `fs_mortar_in_3` | Freesound | `241838` | Zagge28 | CC0 1.0 Universal | sfx_mortar_whistle | https://freesound.org/people/Zagge28/sounds/241838/ |
-| `fs_music_action_drone` | Freesound | `155139` | burning-mir | CC0 1.0 Universal | mus_combat_loop | https://freesound.org/people/burning-mir/sounds/155139/ |
+| `fs_music_action_drone` | Freesound | `155139` | burning-mir | CC0 1.0 Universal | mus_combat_loop, mus_stealth_loop | https://freesound.org/people/burning-mir/sounds/155139/ |
 | `fs_music_dark_ambient` | Freesound | `371277` | goulven | CC0 1.0 Universal | mus_stealth_loop | https://freesound.org/people/goulven/sounds/371277/ |
 | `fs_music_war_drums` | Freesound | `632099` | nicovize | CC0 1.0 Universal | mus_combat_loop | https://freesound.org/people/nicovize/sounds/632099/ |
 | `fs_pain_grunt_1` | Freesound | `547209` | MrFossy | CC0 1.0 Universal | sfx_player_hurt_light | https://freesound.org/people/MrFossy/sounds/547209/ |
@@ -97,7 +96,6 @@ recordings. Zero synthetic toy weapons and zero robotic TTS voiceovers are shipp
 | `fs_radio_end_tx` | Freesound | `760245` | LukaCafuka | CC0 1.0 Universal | sfx_radio_open | https://freesound.org/people/LukaCafuka/sounds/760245/ |
 | `fs_radio_roger` | Freesound | `321906` | bruce965 | CC0 1.0 Universal | sfx_radio_beep | https://freesound.org/people/bruce965/sounds/321906/ |
 | `fs_radio_signoff` | Freesound | `524205` | JovianSounds | CC0 1.0 Universal | sfx_radio_close | https://freesound.org/people/JovianSounds/sounds/524205/ |
-| `fs_radio_static` | Freesound | `154654` | crcavol | CC0 1.0 Universal | sfx_radio_static | https://freesound.org/people/crcavol/sounds/154654/ |
 | `fs_rain_thunder_long` | Freesound | `376810` | Alex_hears_things | CC0 1.0 Universal | amb_weather_rain_heavy, amb_weather_rain_light | https://freesound.org/people/Alex_hears_things/sounds/376810/ |
 | `fs_ricochet_1` | Freesound | `478345` | Joao_Janz | CC0 1.0 Universal | sfx_bullet_whiz, sfx_impact_metal, sfx_impact_rock | https://freesound.org/people/Joao_Janz/sounds/478345/ |
 | `fs_ricochet_2` | Freesound | `30932` | aust_paul | CC0 1.0 Universal | sfx_bullet_whiz_crack, sfx_impact_rock | https://freesound.org/people/aust_paul/sounds/30932/ |
@@ -121,9 +119,9 @@ recordings. Zero synthetic toy weapons and zero robotic TTS voiceovers are shipp
 | `fs_ui_click_warm` | Freesound | `883407` | SignatureSoundsOrg | CC0 1.0 Universal | sfx_ui_click | https://freesound.org/people/SignatureSoundsOrg/sounds/883407/ |
 | `fs_visceral_impacts` | Freesound | `423301` | u1769092 | CC0 1.0 Universal | sfx_hitmarker_kill, sfx_impact_brick, sfx_impact_flesh, sfx_impact_wood | https://freesound.org/people/u1769092/sounds/423301/ |
 | `oga_ak47` | OpenGameArt | `oga_ak47` | OpenGameArt CC0 contributor | CC0 1.0 Universal | sfx_akm_shot | https://opengameart.org/content/ak47-sound-effect |
-| `oga_espionage` | OpenGameArt | `oga_espionage` | OpenGameArt CC0 contributor | CC0 1.0 Universal | mus_stealth_loop | https://opengameart.org/content/espionage |
 | `oga_handgun_reload` | OpenGameArt | `oga_handgun_reload` | OpenGameArt CC0 contributor | CC0 1.0 Universal | sfx_reload_k54 | https://opengameart.org/content/handgun-reload-sound-effect |
 | `oga_steps_zip` | OpenGameArt | `oga_steps_zip` | kdd (OpenGameArt) | CC0 1.0 Universal | sfx_footstep, sfx_footstep_foliage, sfx_footstep_stone, sfx_footstep_wood | https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud |
+| `oga_wind1` | OpenGameArt | `oga_wind1` | OpenGameArt CC0 contributor | CC0 1.0 Universal | amb_jungle_border | https://opengameart.org/content/wind-1 |
 | `wiki_radio_static` | Wikimedia Commons | `wiki_radio_static` | Wikimedia Commons Public Domain | Public Domain / CC0 | sfx_radio_static | https://commons.wikimedia.org/wiki/File:Radiostatictstorm.wav |
 
-Total verified CC0/PD source recordings referenced: **112**.
+Total verified CC0/PD source recordings referenced: **110**.

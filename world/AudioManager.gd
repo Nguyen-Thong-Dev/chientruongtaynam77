@@ -1,9 +1,10 @@
 extends Node
 
-# Full v3.10.0 AAA Real-Recording Multi-Layer Dynamic Acoustic Engine (Autoload: AudioManager)
-# Zero-allocation pooled 3D/2D voices + HDR Dynamic Mixing + Indoor/Outdoor reflections
+# Full v3.10.1 AAA 5-Bus Multi-Layer Dynamic Acoustic Engine (Autoload: AudioManager)
+# 5-Bus Limiter/HPF Mixing (Master/Weapons/SFX/Ambience/Music) + Pure MilSim Zero-Battle-Music
+# + Zero-allocation pooled 3D/2D voices + HDR Dynamic Mixing (-12 dB) + Indoor/Outdoor reflections
 # + Close/Mid/Far distance-layered weapon acoustics + 9-material surface ballistics
-# + layered jungle/weather/distant-war soundscapes + zero-TTS real PRC-25 military radio cues
+# + clean layered jungle/weather/distant-war soundscapes + crisp zero-TTS PRC-25 radio PTT
 # + instant pack_audio_hq.pck hot-reload + suppression/tinnitus ducking for 60 FPS iOS Metal.
 
 const POOL_3D_SIZE: int = 36
@@ -14,6 +15,20 @@ const SILENT_DB: float = -80.0
 const MAX_DELAYED_CUES: int = 48
 const MAX_VO_CACHE_SIZE: int = 24
 const HQ_PACK_PREFIX: String = "res://assets/packs/pack_audio_hq/"
+
+const LOOPING_STREAM_KEYS: PackedStringArray = [
+	"amb_jungle_border",
+	"amb_jungle_insects",
+	"amb_weather_rain_heavy",
+	"amb_weather_rain_light",
+	"amb_distant_war",
+	"mus_stealth_loop",
+	"mus_combat_loop",
+	"amb_heartbeat_loop",
+	"amb_tinnitus_loop",
+	"sfx_breath_heavy",
+	"sfx_radio_static",
+]
 
 const SURFACE_ROCK_ID: int = 7
 const SURFACE_FOLIAGE_ID: int = 8
@@ -221,7 +236,8 @@ var _was_player_downed: bool = false
 
 var _radio_vo_playing: bool = false
 var _radio_static_active: bool = false
-var _radio_static_gain_db: float = -19.5
+var _radio_static_gain_db: float = -24.0
+var _radio_carrier_token: int = 0
 var _radio_vo_callsign: String = ""
 var _chatter_3d_callsign: String = ""
 
@@ -301,6 +317,7 @@ func _dlc() -> Node:
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_setup_audio_buses()
 	_load_all_streams()
 	_init_voice_pools()
 	_init_music_and_ambience_players()
@@ -335,7 +352,8 @@ func _shutdown_all_audio() -> void:
 	_was_player_downed = false
 	_radio_vo_playing = false
 	_radio_static_active = false
-	_radio_static_gain_db = -19.5
+	_radio_static_gain_db = GameConstants.AUDIO_RADIO_PTT_STATIC_DB
+	_radio_carrier_token += 1
 	_radio_vo_callsign = ""
 	_chatter_3d_callsign = ""
 	_hdr_duck_db = 0.0
@@ -490,6 +508,13 @@ func _configure_looping_stream(stream_res: AudioStream, enable_loop: bool = true
 		return
 	if stream_res is AudioStreamOggVorbis:
 		(stream_res as AudioStreamOggVorbis).loop = enable_loop
+	elif stream_res is AudioStreamWAV:
+		var wav: AudioStreamWAV = stream_res as AudioStreamWAV
+		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD if enable_loop else AudioStreamWAV.LOOP_DISABLED
+		if enable_loop:
+			wav.loop_begin = 0
+			if wav.mix_rate > 0 and wav.get_length() > 0.0:
+				wav.loop_end = int(round(wav.get_length() * float(wav.mix_rate)))
 
 
 func _load_all_streams() -> void:
@@ -541,7 +566,7 @@ func _load_all_streams() -> void:
 			resolved_path = base_path
 			stream_res = _load_audio_stream(base_path)
 		if stream_res != null:
-			if is_amb_loop:
+			if is_amb_loop or LOOPING_STREAM_KEYS.has(key):
 				_configure_looping_stream(stream_res, true)
 			_streams[key] = stream_res
 			if resolved_path.begins_with(HQ_PACK_PREFIX):
@@ -648,7 +673,8 @@ func reload_audio_streams() -> void:
 		_chatter_3d_player.stream = null
 	_radio_vo_playing = false
 	_radio_static_active = false
-	_radio_static_gain_db = -19.5
+	_radio_static_gain_db = GameConstants.AUDIO_RADIO_PTT_STATIC_DB
+	_radio_carrier_token += 1
 	_radio_vo_callsign = ""
 	_chatter_3d_callsign = ""
 	_last_radio_msec = -1000
@@ -743,10 +769,84 @@ func _get_vo_stream(rel_or_res_path: String) -> AudioStream:
 
 
 # ==============================================================================
-# VOICE POOLS & DEDICATED PLAYERS INITIALIZATION
+# AAA 5-BUS AUDIO ARCHITECTURE, VOICE POOLS & DEDICATED PLAYERS INITIALIZATION
 # ==============================================================================
 
+func _setup_audio_buses() -> void:
+	if AudioServer.get_bus_count() <= 0:
+		return
+
+	# Bus 0: Master + soft-clipping brickwall AudioEffectLimiter (prevents iPhone SmartAmp AGC crushing gunshots)
+	var has_limiter: bool = false
+	for ei in range(AudioServer.get_bus_effect_count(0)):
+		var eff: AudioEffect = AudioServer.get_bus_effect(0, ei)
+		if eff is AudioEffectLimiter:
+			var lim: AudioEffectLimiter = eff as AudioEffectLimiter
+			lim.ceiling_db = -0.5
+			lim.threshold_db = -1.5
+			lim.soft_clip_db = 2.0
+			lim.soft_clip_ratio = 8.0
+			has_limiter = true
+			break
+	if not has_limiter:
+		var limiter: AudioEffectLimiter = AudioEffectLimiter.new()
+		limiter.ceiling_db = -0.5
+		limiter.threshold_db = -1.5
+		limiter.soft_clip_db = 2.0
+		limiter.soft_clip_ratio = 8.0
+		AudioServer.add_bus_effect(0, limiter)
+
+	# Priority #1 combat authority bus (+3.0 dB -> Master)
+	_ensure_audio_bus(GameConstants.AUDIO_BUS_WEAPONS, GameConstants.AUDIO_BUS_MASTER, GameConstants.AUDIO_WEAPONS_BUS_GAIN_DB)
+
+	# General tactical SFX, footsteps, foley, radio & UI bus (0.0 dB -> Master)
+	_ensure_audio_bus(GameConstants.AUDIO_BUS_SFX, GameConstants.AUDIO_BUS_MASTER, 0.0)
+
+	# Environmental ambience bus (-6.0 dB + 85 Hz HPF so low rumble never steals speaker headroom from weapons)
+	var amb_idx: int = _ensure_audio_bus(GameConstants.AUDIO_BUS_AMBIENCE, GameConstants.AUDIO_BUS_MASTER, GameConstants.AUDIO_AMBIENCE_BUS_GAIN_DB)
+	_ensure_bus_hpf(amb_idx, GameConstants.AUDIO_AMBIENCE_HPF_HZ, 0.5)
+
+	# Menu music bus (-6.0 dB + 80 Hz HPF; silenced in combat chapters under Pure MilSim doctrine)
+	var mus_idx: int = _ensure_audio_bus(GameConstants.AUDIO_BUS_MUSIC, GameConstants.AUDIO_BUS_MASTER, GameConstants.AUDIO_MUSIC_BUS_GAIN_DB)
+	_ensure_bus_hpf(mus_idx, GameConstants.AUDIO_MUSIC_HPF_HZ, 0.5)
+
+
+func _ensure_audio_bus(bus_name: StringName, send_to: StringName, volume_db: float) -> int:
+	var idx: int = AudioServer.get_bus_index(bus_name)
+	if idx < 0:
+		idx = AudioServer.get_bus_count()
+		AudioServer.add_bus(idx)
+		AudioServer.set_bus_name(idx, bus_name)
+	if idx > 0 and send_to != &"":
+		AudioServer.set_bus_send(idx, send_to)
+	AudioServer.set_bus_volume_db(idx, volume_db)
+	return idx
+
+
+func _ensure_bus_hpf(bus_idx: int, cutoff_hz: float, resonance: float) -> void:
+	if bus_idx < 0 or bus_idx >= AudioServer.get_bus_count():
+		return
+	for ei in range(AudioServer.get_bus_effect_count(bus_idx)):
+		var eff: AudioEffect = AudioServer.get_bus_effect(bus_idx, ei)
+		if eff is AudioEffectHighPassFilter:
+			var hpf_existing: AudioEffectHighPassFilter = eff as AudioEffectHighPassFilter
+			hpf_existing.cutoff_hz = cutoff_hz
+			hpf_existing.resonance = resonance
+			return
+	var hpf: AudioEffectHighPassFilter = AudioEffectHighPassFilter.new()
+	hpf.cutoff_hz = cutoff_hz
+	hpf.resonance = resonance
+	AudioServer.add_bus_effect(bus_idx, hpf)
+
+
+func _resolve_valid_bus(bus_name: StringName) -> StringName:
+	if AudioServer.get_bus_index(bus_name) >= 0:
+		return bus_name
+	return GameConstants.AUDIO_BUS_MASTER
+
+
 func _init_voice_pools() -> void:
+	var default_sfx_bus: StringName = _resolve_valid_bus(GameConstants.AUDIO_BUS_SFX)
 	if _pool_3d.is_empty():
 		for i in range(POOL_3D_SIZE):
 			var p3d: AudioStreamPlayer3D = AudioStreamPlayer3D.new()
@@ -757,7 +857,7 @@ func _init_voice_pools() -> void:
 			p3d.max_db = 4.0
 			p3d.panning_strength = 1.0
 			p3d.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
-			p3d.bus = &"Master"
+			p3d.bus = default_sfx_bus
 			add_child(p3d)
 			_pool_3d.append(p3d)
 
@@ -765,15 +865,15 @@ func _init_voice_pools() -> void:
 		for i in range(POOL_2D_SIZE):
 			var p2d: AudioStreamPlayer = AudioStreamPlayer.new()
 			p2d.name = "StereoVoice2D_%02d" % i
-			p2d.bus = &"Master"
+			p2d.bus = default_sfx_bus
 			add_child(p2d)
 			_pool_2d.append(p2d)
 
 
-func _create_dedicated_2d_player(node_name: String, finished_cb: Callable) -> AudioStreamPlayer:
+func _create_dedicated_2d_player(node_name: String, finished_cb: Callable, bus_name: StringName = GameConstants.AUDIO_BUS_SFX) -> AudioStreamPlayer:
 	var p: AudioStreamPlayer = AudioStreamPlayer.new()
 	p.name = node_name
-	p.bus = &"Master"
+	p.bus = _resolve_valid_bus(bus_name)
 	p.volume_db = SILENT_DB
 	if finished_cb.is_valid():
 		p.finished.connect(finished_cb)
@@ -783,27 +883,27 @@ func _create_dedicated_2d_player(node_name: String, finished_cb: Callable) -> Au
 
 func _init_music_and_ambience_players() -> void:
 	if _amb_player == null:
-		_amb_player = _create_dedicated_2d_player("AmbienceTrack", _on_amb_finished)
+		_amb_player = _create_dedicated_2d_player("AmbienceTrack", _on_amb_finished, GameConstants.AUDIO_BUS_AMBIENCE)
 	if _amb_insects_player == null:
-		_amb_insects_player = _create_dedicated_2d_player("AmbienceInsectsTrack", _on_amb_insects_finished)
+		_amb_insects_player = _create_dedicated_2d_player("AmbienceInsectsTrack", _on_amb_insects_finished, GameConstants.AUDIO_BUS_AMBIENCE)
 	if _amb_rain_player == null:
-		_amb_rain_player = _create_dedicated_2d_player("AmbienceRainTrack", _on_amb_rain_finished)
+		_amb_rain_player = _create_dedicated_2d_player("AmbienceRainTrack", _on_amb_rain_finished, GameConstants.AUDIO_BUS_AMBIENCE)
 	if _amb_distant_war_player == null:
-		_amb_distant_war_player = _create_dedicated_2d_player("AmbienceDistantWarTrack", _on_amb_distant_war_finished)
+		_amb_distant_war_player = _create_dedicated_2d_player("AmbienceDistantWarTrack", _on_amb_distant_war_finished, GameConstants.AUDIO_BUS_AMBIENCE)
 	if _mus_stealth_player == null:
-		_mus_stealth_player = _create_dedicated_2d_player("MusicStealthTrack", _on_mus_stealth_finished)
+		_mus_stealth_player = _create_dedicated_2d_player("MusicStealthTrack", _on_mus_stealth_finished, GameConstants.AUDIO_BUS_MUSIC)
 	if _mus_combat_player == null:
-		_mus_combat_player = _create_dedicated_2d_player("MusicCombatTrack", _on_mus_combat_finished)
+		_mus_combat_player = _create_dedicated_2d_player("MusicCombatTrack", _on_mus_combat_finished, GameConstants.AUDIO_BUS_MUSIC)
 	if _heartbeat_player == null:
-		_heartbeat_player = _create_dedicated_2d_player("HeartbeatTrack", _on_heartbeat_finished)
+		_heartbeat_player = _create_dedicated_2d_player("HeartbeatTrack", _on_heartbeat_finished, GameConstants.AUDIO_BUS_SFX)
 	if _tinnitus_player == null:
-		_tinnitus_player = _create_dedicated_2d_player("TinnitusTrack", _on_tinnitus_finished)
+		_tinnitus_player = _create_dedicated_2d_player("TinnitusTrack", _on_tinnitus_finished, GameConstants.AUDIO_BUS_SFX)
 	if _breath_player == null:
-		_breath_player = _create_dedicated_2d_player("BreathTrack", _on_breath_finished)
+		_breath_player = _create_dedicated_2d_player("BreathTrack", _on_breath_finished, GameConstants.AUDIO_BUS_SFX)
 	if _radio_vo_player == null:
-		_radio_vo_player = _create_dedicated_2d_player("RadioVOTrack", _on_radio_vo_finished)
+		_radio_vo_player = _create_dedicated_2d_player("RadioVOTrack", _on_radio_vo_finished, GameConstants.AUDIO_BUS_SFX)
 	if _radio_static_player == null:
-		_radio_static_player = _create_dedicated_2d_player("RadioStaticTrack", _on_radio_static_finished)
+		_radio_static_player = _create_dedicated_2d_player("RadioStaticTrack", _on_radio_static_finished, GameConstants.AUDIO_BUS_SFX)
 
 	if _chatter_3d_player == null:
 		_chatter_3d_player = AudioStreamPlayer3D.new()
@@ -814,7 +914,7 @@ func _init_music_and_ambience_players() -> void:
 		_chatter_3d_player.max_db = 4.0
 		_chatter_3d_player.panning_strength = 1.0
 		_chatter_3d_player.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
-		_chatter_3d_player.bus = &"Master"
+		_chatter_3d_player.bus = _resolve_valid_bus(GameConstants.AUDIO_BUS_SFX)
 		_chatter_3d_player.volume_db = SILENT_DB
 		_chatter_3d_player.finished.connect(_on_chatter_3d_finished)
 		add_child(_chatter_3d_player)
@@ -1046,27 +1146,33 @@ func _execute_delayed_cue(cue: Dictionary) -> void:
 	var kind: String = str(cue.get("kind", ""))
 	match kind:
 		"sfx_2d":
+			var bus_2d: StringName = StringName(str(cue.get("bus", GameConstants.AUDIO_BUS_SFX)))
 			_play_2d_sfx(
 				str(cue.get("key", "")),
 				float(cue.get("gain_db", -4.0)),
 				float(cue.get("pitch", 1.0)),
-				bool(cue.get("duck", false))
+				bool(cue.get("duck", false)),
+				bus_2d
 			)
 		"sfx_3d":
+			var bus_3d: StringName = StringName(str(cue.get("bus", GameConstants.AUDIO_BUS_SFX)))
 			_play_3d_sfx(
 				str(cue.get("key", "")),
 				cue.get("pos", Vector3.ZERO) as Vector3,
 				float(cue.get("gain_db", -4.0)),
 				float(cue.get("pitch", 1.0)),
 				float(cue.get("unit_sz", DEFAULT_UNIT_SIZE_3D)),
-				float(cue.get("max_dist", DEFAULT_MAX_DISTANCE_3D))
+				float(cue.get("max_dist", DEFAULT_MAX_DISTANCE_3D)),
+				bus_3d
 			)
 		"debris_fall":
 			play_debris_fall(cue.get("pos", Vector3.ZERO) as Vector3, str(cue.get("material", "dirt")))
 		"radio_close_base":
+			if int(cue.get("token", -1)) != _radio_carrier_token:
+				return
 			if not _radio_vo_playing:
 				_stop_radio_static()
-				_play_2d_sfx("sfx_radio_close", -4.8, randf_range(0.97, 1.03), false)
+				_play_2d_sfx("sfx_radio_close", -10.5, randf_range(0.97, 1.03), false, GameConstants.AUDIO_BUS_SFX)
 
 
 func _process_environment_schedulers(delta: float) -> void:
@@ -1075,30 +1181,30 @@ func _process_environment_schedulers(delta: float) -> void:
 
 	var listener: Vector3 = _get_listener_pos()
 
-	# 1. 3D Jungle Wildlife (birds & bamboo creaks — silenced when gunfire/blasts scare them!)
+	# 1. 3D Jungle Wildlife (softened birds & bamboo creaks on Ambience bus — silenced when gunfire/blasts scare them)
 	if _chapter_wildlife_enabled and _wildlife_scared_timer <= 0.0:
 		_wildlife_timer -= delta
 		if _wildlife_timer <= 0.0:
 			_wildlife_timer = randf_range(_chapter_wildlife_interval.x, _chapter_wildlife_interval.y)
 			var roll: float = randf()
 			var w_key: String = "sfx_bird_call_01"
-			var w_gain: float = -12.5
+			var w_gain: float = -18.0
 			if roll < 0.42:
 				w_key = "sfx_bird_call_01"
-				w_gain = -12.0
+				w_gain = -18.0
 			elif roll < 0.78:
 				w_key = "sfx_bird_call_02"
-				w_gain = -12.5
+				w_gain = -18.0
 			else:
 				w_key = "sfx_bamboo_creak"
-				w_gain = -14.0
+				w_gain = -19.0
 			var az: float = randf() * TAU
 			var rad: float = randf_range(18.0, 40.0)
 			var elev: float = randf_range(3.5, 11.0) if w_key != "sfx_bamboo_creak" else randf_range(0.5, 3.0)
 			var w_pos: Vector3 = listener + Vector3(cos(az) * rad, elev, sin(az) * rad)
-			_play_3d_sfx(w_key, w_pos, w_gain, randf_range(0.92, 1.08), 16.0, 75.0)
+			_play_3d_sfx(w_key, w_pos, w_gain, randf_range(0.92, 1.08), 16.0, 75.0, GameConstants.AUDIO_BUS_AMBIENCE)
 
-	# 2. Periodic 3D Monsoon Thunder
+	# 2. Periodic 3D Monsoon Thunder (Ambience bus)
 	if _chapter_thunder_enabled:
 		_thunder_timer -= delta
 		if _thunder_timer <= 0.0:
@@ -1109,9 +1215,9 @@ func _process_environment_schedulers(delta: float) -> void:
 			var az: float = randf() * TAU
 			var rad: float = randf_range(50.0, 105.0)
 			var t_pos: Vector3 = listener + Vector3(cos(az) * rad, 32.0, sin(az) * rad)
-			_play_3d_sfx(t_key, t_pos, t_gain, randf_range(0.90, 1.06), 65.0, 260.0)
+			_play_3d_sfx(t_key, t_pos, t_gain, randf_range(0.90, 1.06), 65.0, 260.0, GameConstants.AUDIO_BUS_AMBIENCE)
 
-	# 3. 3D Horizon Distant War Events (artillery, MG bursts, rifle skirmishes)
+	# 3. 3D Horizon Distant War Events (artillery, MG bursts, rifle skirmishes on Ambience bus)
 	if _chapter_distant_war_events_enabled:
 		_distant_war_timer -= delta
 		if _distant_war_timer <= 0.0:
@@ -1128,7 +1234,7 @@ func _process_environment_schedulers(delta: float) -> void:
 			var az: float = randf() * TAU
 			var rad: float = randf_range(65.0, 120.0)
 			var dw_pos: Vector3 = listener + Vector3(cos(az) * rad, randf_range(2.0, 6.0), sin(az) * rad)
-			_play_3d_sfx(dw_key, dw_pos, dw_gain, randf_range(0.92, 1.08), 58.0, 280.0)
+			_play_3d_sfx(dw_key, dw_pos, dw_gain, randf_range(0.92, 1.08), 58.0, 280.0, GameConstants.AUDIO_BUS_AMBIENCE)
 
 
 func _update_loop_track_mix() -> void:
@@ -1173,7 +1279,9 @@ func _update_loop_track_mix() -> void:
 
 	if is_instance_valid(_mus_stealth_player) and is_instance_valid(_mus_combat_player):
 		if _music_active and _music_volume > 0.001:
-			# Smooth equal-power crossfade between stealth & combat stems
+			# Smooth equal-power crossfade between stealth & combat stems (gentle -8.0 dB menu trim on -6.0 dB Music bus)
+			var norm_ch: String = _current_chapter_id.strip_edges().to_lower()
+			var menu_trim_db: float = -8.0 if (norm_ch.is_empty() or norm_ch == "menu" or norm_ch == "briefing") else 0.0
 			var t: float = clampf(_current_combat_intensity, 0.0, 1.0)
 			var stealth_weight: float = cos(t * PI * 0.5)
 			var combat_weight: float = sin(t * PI * 0.5)
@@ -1181,8 +1289,8 @@ func _update_loop_track_mix() -> void:
 			var stealth_lin: float = _music_volume * master_scale * stealth_weight * 0.62
 			var combat_lin: float = _music_volume * master_scale * combat_weight * 0.72
 
-			_mus_stealth_player.volume_db = clampf(_linear_to_safe_db(stealth_lin) + stealth_duck_db, SILENT_DB, 2.0)
-			_mus_combat_player.volume_db = clampf(_linear_to_safe_db(combat_lin) + combat_duck_db, SILENT_DB, 2.0)
+			_mus_stealth_player.volume_db = clampf(_linear_to_safe_db(stealth_lin) + stealth_duck_db + menu_trim_db, SILENT_DB, 2.0)
+			_mus_combat_player.volume_db = clampf(_linear_to_safe_db(combat_lin) + combat_duck_db + menu_trim_db, SILENT_DB, 2.0)
 		else:
 			_mus_stealth_player.volume_db = SILENT_DB
 			_mus_combat_player.volume_db = SILENT_DB
@@ -1323,7 +1431,7 @@ func _on_radio_vo_finished() -> void:
 	_radio_vo_callsign = ""
 	_stop_radio_static()
 	if was_playing:
-		_play_2d_sfx("sfx_radio_close", -4.2, randf_range(0.97, 1.03), false)
+		_play_2d_sfx("sfx_radio_close", -10.5, randf_range(0.97, 1.03), false, GameConstants.AUDIO_BUS_SFX)
 
 
 func _on_chatter_3d_finished() -> void:
@@ -1332,6 +1440,7 @@ func _on_chatter_3d_finished() -> void:
 
 func _stop_radio_static() -> void:
 	_radio_static_active = false
+	_radio_carrier_token += 1
 	if is_instance_valid(_radio_static_player):
 		_radio_static_player.stop()
 		_radio_static_player.stream_paused = false
@@ -1364,7 +1473,7 @@ func play_weapon_shot(weapon_id: String, world_pos: Vector3, is_player: bool = t
 	var outdoor_tail_key: String = "sfx_tail_rifle_urban" if is_urban else "sfx_tail_rifle_jungle"
 	var indoor_tail_key: String = "sfx_tail_rifle_indoor"
 	var base_pitch: float = 1.0
-	var gain_db: float = -1.0
+	var gain_db: float = 0.8
 	var unit_sz: float = 15.0
 	var max_dist: float = 150.0
 	var hdr_intensity: float = 0.78
@@ -1375,7 +1484,7 @@ func play_weapon_shot(weapon_id: String, world_pos: Vector3, is_player: bool = t
 		mech_key = "sfx_rpd_mech"
 		outdoor_tail_key = "sfx_tail_heavy_valley"
 		indoor_tail_key = "sfx_tail_heavy_indoor"
-		gain_db = -0.6
+		gain_db = 1.0
 		unit_sz = 18.0
 		max_dist = 165.0
 		hdr_intensity = 0.85
@@ -1385,7 +1494,7 @@ func play_weapon_shot(weapon_id: String, world_pos: Vector3, is_player: bool = t
 		mech_key = "sfx_dshk_mech"
 		outdoor_tail_key = "sfx_tail_heavy_valley"
 		indoor_tail_key = "sfx_tail_heavy_indoor"
-		gain_db = 0.6
+		gain_db = 1.5
 		unit_sz = 24.0
 		max_dist = 185.0
 		hdr_intensity = 0.90
@@ -1395,7 +1504,7 @@ func play_weapon_shot(weapon_id: String, world_pos: Vector3, is_player: bool = t
 		mech_key = "sfx_b41_mech"
 		outdoor_tail_key = "sfx_tail_launcher"
 		indoor_tail_key = "sfx_tail_launcher_indoor"
-		gain_db = 0.4
+		gain_db = 1.6
 		unit_sz = 22.0
 		max_dist = 175.0
 		hdr_intensity = 0.96
@@ -1405,7 +1514,7 @@ func play_weapon_shot(weapon_id: String, world_pos: Vector3, is_player: bool = t
 		mech_key = "sfx_m79_mech"
 		outdoor_tail_key = "sfx_tail_launcher"
 		indoor_tail_key = "sfx_tail_launcher_indoor"
-		gain_db = -0.8
+		gain_db = 0.6
 		unit_sz = 16.0
 		max_dist = 150.0
 		hdr_intensity = 0.88
@@ -1415,7 +1524,7 @@ func play_weapon_shot(weapon_id: String, world_pos: Vector3, is_player: bool = t
 		mech_key = "sfx_k54_mech"
 		outdoor_tail_key = "sfx_tail_pistol"
 		indoor_tail_key = "sfx_tail_pistol_indoor"
-		gain_db = -2.0
+		gain_db = 0.0
 		unit_sz = 11.0
 		max_dist = 120.0
 		hdr_intensity = 0.72
@@ -1425,7 +1534,7 @@ func play_weapon_shot(weapon_id: String, world_pos: Vector3, is_player: bool = t
 		mech_key = ""
 		outdoor_tail_key = "sfx_tail_heavy_valley"
 		indoor_tail_key = "sfx_tail_heavy_indoor"
-		gain_db = 2.0
+		gain_db = 2.2
 		unit_sz = 34.0
 		max_dist = 220.0
 		hdr_intensity = 1.00
@@ -1458,36 +1567,36 @@ func play_weapon_shot(weapon_id: String, world_pos: Vector3, is_player: bool = t
 	if hdr_intensity * hdr_scale > 0.08:
 		_impulse_hdr_duck(hdr_intensity * hdr_scale, 0.07)
 
-	# Layer 1: Primary Blast (Distance-Layered Close / Mid Crossfade / Pure Far)
+	# Layer 1: Primary Blast (Distance-Layered Close / Mid Crossfade / Pure Far on Priority Weapons Bus)
 	var played_shot_key: String = stream_key
 	var used_hq_var: bool = false
 	var layers_fired: int = 1
 
 	if is_player:
-		_play_2d_sfx(stream_key, gain_db, pitch, false)
+		_play_2d_sfx(stream_key, gain_db, pitch, false, GameConstants.AUDIO_BUS_WEAPONS)
 		used_hq_var = _last_pick_used_hq_variant
 	elif dist_band == "far":
 		if has_far_stream:
 			played_shot_key = far_key
-			_play_3d_sfx(far_key, world_pos, gain_db - 0.6, pitch, maxf(unit_sz * 1.6, 28.0), 280.0)
+			_play_3d_sfx(far_key, world_pos, gain_db - 0.6, pitch, maxf(unit_sz * 1.6, 28.0), 280.0, GameConstants.AUDIO_BUS_WEAPONS)
 			used_hq_var = _last_pick_used_hq_variant
 		else:
-			_play_3d_sfx(stream_key, world_pos, gain_db - 5.5, pitch, maxf(unit_sz * 1.4, 24.0), 260.0)
+			_play_3d_sfx(stream_key, world_pos, gain_db - 5.5, pitch, maxf(unit_sz * 1.4, 24.0), 260.0, GameConstants.AUDIO_BUS_WEAPONS)
 			used_hq_var = _last_pick_used_hq_variant
 	elif dist_band == "mid":
 		var t_mid: float = clampf((dist_m - far_start_m) / maxf(1.0, far_full_m - far_start_m), 0.0, 1.0)
 		var close_fade_db: float = lerpf(0.0, -7.5, t_mid)
-		_play_3d_sfx(stream_key, world_pos, gain_db - 1.2 + close_fade_db, pitch, unit_sz, max_dist)
+		_play_3d_sfx(stream_key, world_pos, gain_db - 1.2 + close_fade_db, pitch, unit_sz, max_dist, GameConstants.AUDIO_BUS_WEAPONS)
 		used_hq_var = _last_pick_used_hq_variant
 		if has_far_stream:
 			var far_fade_db: float = lerpf(-9.0, 0.0, t_mid)
-			_play_3d_sfx(far_key, world_pos, gain_db - 1.2 + far_fade_db, pitch, maxf(unit_sz * 1.4, 24.0), maxf(max_dist, 240.0))
+			_play_3d_sfx(far_key, world_pos, gain_db - 1.2 + far_fade_db, pitch, maxf(unit_sz * 1.4, 24.0), maxf(max_dist, 240.0), GameConstants.AUDIO_BUS_WEAPONS)
 			used_hq_var = used_hq_var or _last_pick_used_hq_variant
 	else:
-		_play_3d_sfx(stream_key, world_pos, gain_db - 1.2, pitch, unit_sz, max_dist)
+		_play_3d_sfx(stream_key, world_pos, gain_db - 1.2, pitch, unit_sz, max_dist, GameConstants.AUDIO_BUS_WEAPONS)
 		used_hq_var = _last_pick_used_hq_variant
 
-	# Layer 2: Mechanical Bolt/Action (full in close, -6 dB in mid, omitted in far)
+	# Layer 2: Mechanical Bolt/Action (full in close, -6 dB in mid, omitted in far; Weapons bus)
 	var played_mech_key: String = ""
 	if not mech_key.is_empty() and dist_band != "far":
 		played_mech_key = mech_key
@@ -1498,6 +1607,7 @@ func play_weapon_shot(weapon_id: String, world_pos: Vector3, is_player: bool = t
 				"gain_db": gain_db - 7.5,
 				"pitch": randf_range(0.96, 1.04),
 				"duck": false,
+				"bus": GameConstants.AUDIO_BUS_WEAPONS,
 			})
 		else:
 			var mech_dist_trim: float = -6.0 if dist_band == "mid" else 0.0
@@ -1509,10 +1619,11 @@ func play_weapon_shot(weapon_id: String, world_pos: Vector3, is_player: bool = t
 				"pitch": randf_range(0.95, 1.05),
 				"unit_sz": 7.5,
 				"max_dist": 65.0 if dist_band == "mid" else 28.0,
+				"bus": GameConstants.AUDIO_BUS_WEAPONS,
 			})
 		layers_fired += 1
 
-	# Layer 3: Indoor Room Slapback / Outdoor Valley Reflection Tail
+	# Layer 3: Indoor Room Slapback / Outdoor Valley Reflection Tail (Weapons bus)
 	var played_tail_key: String = ""
 	if not tail_key.is_empty():
 		played_tail_key = tail_key
@@ -1524,6 +1635,7 @@ func play_weapon_shot(weapon_id: String, world_pos: Vector3, is_player: bool = t
 				"gain_db": gain_db - 5.2 + tail_boost_db,
 				"pitch": randf_range(0.96, 1.04),
 				"duck": true,
+				"bus": GameConstants.AUDIO_BUS_WEAPONS,
 			})
 		else:
 			var tail_delay_ai: float = 0.020 if (indoor and dist_band != "far") else 0.035
@@ -1536,6 +1648,7 @@ func play_weapon_shot(weapon_id: String, world_pos: Vector3, is_player: bool = t
 				"pitch": randf_range(0.94, 1.04),
 				"unit_sz": maxf(unit_sz * (1.7 if dist_band == "far" else 1.45), 30.0 if dist_band == "far" else 24.0),
 				"max_dist": 280.0 if dist_band == "far" else 240.0,
+				"bus": GameConstants.AUDIO_BUS_WEAPONS,
 			})
 		layers_fired += 1
 
@@ -1623,7 +1736,7 @@ func play_explosion(world_pos: Vector3, intensity: float = 1.0, damage_type: int
 	var pitch: float = clampf(1.06 - clamped_int * 0.10, 0.82, 1.08) * randf_range(0.95, 1.05)
 	var unit_sz: float = clampf(20.0 * clamped_int, 15.0, 42.0)
 	var max_dist: float = clampf(155.0 * maxf(clamped_int, 1.0), 155.0, 240.0)
-	_play_3d_sfx(stream_key, world_pos, gain_db, pitch, unit_sz, max_dist)
+	_play_3d_sfx(stream_key, world_pos, gain_db, pitch, unit_sz, max_dist, GameConstants.AUDIO_BUS_WEAPONS)
 
 	var listener: Vector3 = _get_listener_pos()
 	var dist: float = world_pos.distance_to(listener)
@@ -1636,7 +1749,7 @@ func play_explosion(world_pos: Vector3, intensity: float = 1.0, damage_type: int
 	if exp_hdr > 0.08:
 		_impulse_hdr_duck(exp_hdr, 0.12)
 
-	# Schedule shrapnel whiz + falling debris rain
+	# Schedule shrapnel whiz + falling debris rain (Weapons bus)
 	if dist < 26.0:
 		var mid_pos: Vector3 = world_pos.lerp(listener, 0.45)
 		_schedule_delayed_cue(0.18, {
@@ -1647,6 +1760,7 @@ func play_explosion(world_pos: Vector3, intensity: float = 1.0, damage_type: int
 			"pitch": randf_range(0.92, 1.10),
 			"unit_sz": 14.0,
 			"max_dist": 45.0,
+			"bus": GameConstants.AUDIO_BUS_WEAPONS,
 		})
 
 	_schedule_delayed_cue(0.35, {
@@ -1676,7 +1790,7 @@ func play_debris_fall(world_pos: Vector3, material_kind: String = "dirt") -> voi
 	var key: String = "sfx_debris_fall_dirt"
 	if norm.contains("wood") or norm.contains("brick") or norm.contains("stone") or norm.contains("urban"):
 		key = "sfx_debris_fall_wood_brick"
-	_play_3d_sfx(key, world_pos, -4.8, randf_range(0.90, 1.10), 14.0, 85.0)
+	_play_3d_sfx(key, world_pos, -4.8, randf_range(0.90, 1.10), 14.0, 85.0, GameConstants.AUDIO_BUS_WEAPONS)
 
 
 # Domain 3: Distinct 9-Material Surface Impacts
@@ -1752,7 +1866,7 @@ func play_impact(world_pos: Vector3, surface_material: int) -> void:
 			gain_db = -4.8
 			pitch = randf_range(0.92, 1.10)
 
-	_play_3d_sfx(stream_key, world_pos, gain_db, pitch, unit_sz, max_dist)
+	_play_3d_sfx(stream_key, world_pos, gain_db, pitch, unit_sz, max_dist, GameConstants.AUDIO_BUS_WEAPONS)
 
 
 # Domain 13: 4-Tier Hitmarker (Body / Armor / Kill / Headshot)
@@ -1789,7 +1903,7 @@ func play_bullet_whiz(world_pos: Vector3, is_close_snap: bool = false) -> void:
 	var key: String = "sfx_bullet_whiz_crack" if close else "sfx_bullet_whiz"
 	var gain: float = -0.4 if close else -1.5
 	var unit_sz: float = 14.0 if close else 12.0
-	_play_3d_sfx(key, world_pos, gain, randf_range(0.92, 1.12), unit_sz, 52.0)
+	_play_3d_sfx(key, world_pos, gain, randf_range(0.92, 1.12), unit_sz, 52.0, GameConstants.AUDIO_BUS_WEAPONS)
 
 
 func play_ui_click() -> void:
@@ -1804,16 +1918,16 @@ func play_radio_beep() -> void:
 	_play_2d_sfx("sfx_radio_beep", -4.5, randf_range(0.98, 1.02), false)
 
 
-# Domain 11: Real PRC-25 Military Radio Cues (Zero-TTS in v3.10.0, Stage B Human VA Hook Preserved)
+# Domain 11: Real PRC-25 Military Radio Cues (Zero-TTS in v3.10.1, Stage B Human VA Hook Preserved)
 func play_radio_vo(line_id: String, callsign: String = "") -> bool:
 	if _is_shutting_down:
 		return false
 	var clean_id: String = line_id.strip_edges()
 	var cs_norm: String = callsign.strip_edges().to_upper()
 
-	# PRC-25 military PTT open click
+	# Crisp PRC-25 military PTT open click (SFX bus)
 	var open_key: String = "sfx_radio_open" if _streams.has("sfx_radio_open") else "sfx_radio_beep"
-	_play_2d_sfx(open_key, -3.8, randf_range(0.98, 1.02), false)
+	_play_2d_sfx(open_key, -9.5, randf_range(0.98, 1.02), false, GameConstants.AUDIO_BUS_SFX)
 
 	# Optional Stage B custom human VA lookup via radio_vo_by_id
 	var vo_rel: String = ""
@@ -1829,6 +1943,7 @@ func play_radio_vo(line_id: String, callsign: String = "") -> bool:
 				_chatter_3d_player.stop()
 				_chatter_3d_player.stream_paused = false
 				_chatter_3d_callsign = ""
+			_radio_carrier_token += 1
 			_configure_looping_stream(vo_stream, false)
 			_radio_vo_player.stop()
 			_radio_vo_player.stream_paused = false
@@ -1842,21 +1957,23 @@ func play_radio_vo(line_id: String, callsign: String = "") -> bool:
 			_radio_vo_played_count += 1
 			_radio_vo_player.play(0.0)
 			if is_instance_valid(_radio_static_player) and _radio_static_player.stream != null:
-				_radio_static_gain_db = -19.5
+				_radio_static_gain_db = GameConstants.AUDIO_RADIO_PTT_STATIC_DB
 				_radio_static_active = true
 				_update_loop_track_mix()
 				if not _radio_static_player.playing:
 					_radio_static_player.play(0.0)
 			return true
 
-	# Standard v3.10.0 zero-TTS real PRC-25 radio carrier: brief modulated static (-12 dB) + close squelch
+	# Standard v3.10.1 zero-TTS crisp PRC-25 radio carrier (-24 dB, 0.12s) + QA-V310-01 generation token guard
+	_radio_carrier_token += 1
+	var tok: int = _radio_carrier_token
 	if is_instance_valid(_radio_static_player) and _radio_static_player.stream != null and not _radio_vo_playing:
-		_radio_static_gain_db = -12.0
+		_radio_static_gain_db = GameConstants.AUDIO_RADIO_PTT_STATIC_DB
 		_radio_static_active = true
 		_update_loop_track_mix()
 		if not _radio_static_player.playing:
 			_radio_static_player.play(0.0)
-	_schedule_delayed_cue(0.42, {"kind": "radio_close_base"})
+	_schedule_delayed_cue(GameConstants.AUDIO_RADIO_PTT_CARRIER_SEC, {"kind": "radio_close_base", "token": tok})
 	return true
 
 
@@ -1879,9 +1996,9 @@ func play_radio_transmission(
 	_last_radio_msec = now_msec
 	_last_radio_text = clean_text
 
-	# PRC-25 PTT open squelch
+	# Crisp PRC-25 PTT open squelch (SFX bus)
 	var open_key: String = "sfx_radio_open" if _streams.has("sfx_radio_open") else "sfx_radio_beep"
-	_play_2d_sfx(open_key, -3.8, randf_range(0.98, 1.02), false)
+	_play_2d_sfx(open_key, -9.5, randf_range(0.98, 1.02), false, GameConstants.AUDIO_BUS_SFX)
 
 	var vo_rel: String = _lookup_radio_vo_path(clean_text)
 	if _hq_audio_active and not vo_rel.is_empty():
@@ -1892,6 +2009,7 @@ func play_radio_transmission(
 				_chatter_3d_player.stop()
 				_chatter_3d_player.stream_paused = false
 				_chatter_3d_callsign = ""
+			_radio_carrier_token += 1
 			_configure_looping_stream(vo_stream, false)
 			_radio_vo_player.stop()
 			_radio_vo_player.stream_paused = false
@@ -1905,23 +2023,25 @@ func play_radio_transmission(
 			_radio_vo_played_count += 1
 			_radio_vo_player.play(0.0)
 
-			# Subtle PRC-25 carrier static beneath live VO
+			# Whisper-quiet PRC-25 carrier static beneath live VO
 			if is_instance_valid(_radio_static_player) and _radio_static_player.stream != null:
-				_radio_static_gain_db = -19.5
+				_radio_static_gain_db = GameConstants.AUDIO_RADIO_PTT_STATIC_DB
 				_radio_static_active = true
 				_update_loop_track_mix()
 				if not _radio_static_player.playing:
 					_radio_static_player.play(0.0)
 			return
 
-	# Zero-TTS real PRC-25 radio carrier: brief modulated static (-12 dB) + PTT close squelch
+	# Zero-TTS crisp PRC-25 radio carrier (-24 dB, 0.12s) + QA-V310-01 generation token guard
+	_radio_carrier_token += 1
+	var tok: int = _radio_carrier_token
 	if is_instance_valid(_radio_static_player) and _radio_static_player.stream != null and not _radio_vo_playing:
-		_radio_static_gain_db = -12.0
+		_radio_static_gain_db = GameConstants.AUDIO_RADIO_PTT_STATIC_DB
 		_radio_static_active = true
 		_update_loop_track_mix()
 		if not _radio_static_player.playing:
 			_radio_static_player.play(0.0)
-	_schedule_delayed_cue(0.42, {"kind": "radio_close_base"})
+	_schedule_delayed_cue(GameConstants.AUDIO_RADIO_PTT_CARRIER_SEC, {"kind": "radio_close_base", "token": tok})
 
 
 func _lookup_radio_vo_path(clean_text: String) -> String:
@@ -2143,7 +2263,7 @@ func play_shell_casing(world_pos: Vector3, surface_material: int = 0, weapon_id:
 	elif norm_w.contains("dshk"):
 		w_pitch = 0.82
 
-	_play_3d_sfx(stream_key, world_pos, -9.2, w_pitch * randf_range(0.92, 1.12), 5.0, 22.0)
+	_play_3d_sfx(stream_key, world_pos, -9.2, w_pitch * randf_range(0.92, 1.12), 5.0, 22.0, GameConstants.AUDIO_BUS_WEAPONS)
 
 
 # Domain 9: Breathing, Exertion & Player Injury
@@ -2249,7 +2369,7 @@ func play_ping() -> void:
 
 
 func play_mortar_whistle(world_pos: Vector3) -> void:
-	_play_3d_sfx("sfx_mortar_whistle", world_pos, 0.5, randf_range(0.94, 1.06), 24.0, 175.0)
+	_play_3d_sfx("sfx_mortar_whistle", world_pos, 0.5, randf_range(0.94, 1.06), 24.0, 175.0, GameConstants.AUDIO_BUS_WEAPONS)
 
 
 func play_revive_sound(completed: bool) -> void:
@@ -2267,19 +2387,21 @@ func set_suppression(level: float) -> void:
 	_target_suppression = clampf(level, 0.0, 1.0)
 
 
-# Domain 10: Layered Jungle, Weather & Distant War Chapter Ambience
+# Domain 10: Layered Jungle, Weather & Distant War Chapter Ambience (Pure MilSim Zero-Battle-Music + Clean Mix)
 func start_chapter_ambience(chapter_id: String) -> void:
 	if _is_shutting_down:
 		return
 	_current_chapter_id = chapter_id
 	_ambience_active = true
-	_music_active = true
+	var norm_ch: String = chapter_id.strip_edges().to_lower()
+	var is_menu_music: bool = (norm_ch.is_empty() or norm_ch == "menu" or norm_ch == "briefing")
+	_music_active = is_menu_music
 	_wildlife_scared_timer = 0.0
 
-	# Default profile
+	# Clean non-fatiguing default profile (zero insect screech)
 	_chapter_amb_pitch = 1.00
-	_chapter_amb_gain_db = -7.5
-	_chapter_insects_gain_db = -13.0
+	_chapter_amb_gain_db = -14.0
+	_chapter_insects_gain_db = SILENT_DB
 	_chapter_rain_key = ""
 	_chapter_rain_gain_db = SILENT_DB
 	_chapter_distant_war_gain_db = SILENT_DB
@@ -2295,27 +2417,27 @@ func start_chapter_ambience(chapter_id: String) -> void:
 	match chapter_id:
 		"menu":
 			_chapter_amb_pitch = 1.00
-			_chapter_amb_gain_db = -8.5
-			_chapter_insects_gain_db = -16.0
+			_chapter_amb_gain_db = -14.0
+			_chapter_insects_gain_db = SILENT_DB
 		"ch00_thao_truong":
-			# Bright daytime training range: lively cicadas, birds, bamboo, light range fire
-			_chapter_amb_pitch = 1.04
-			_chapter_amb_gain_db = -8.0
-			_chapter_insects_gain_db = -11.0
-			_chapter_distant_war_gain_db = -24.0
+			# Bright daytime training range: clean wind, softened birds/bamboo, zero cicada screech, light range fire
+			_chapter_amb_pitch = 1.00
+			_chapter_amb_gain_db = -14.0
+			_chapter_insects_gain_db = SILENT_DB
+			_chapter_distant_war_gain_db = -26.0
 			_chapter_wildlife_enabled = true
 			_chapter_wildlife_interval = Vector2(8.0, 16.0)
 			_chapter_distant_war_events_enabled = true
 			_chapter_distant_war_interval = Vector2(18.0, 30.0)
 			_chapter_distant_war_heavy_weight = 0.15
 		"ch01_xa_mat_1977":
-			# Monsoon border night: heavy rain, periodic 3D thunder, night insects, border skirmish
+			# Monsoon border night: heavy rain, periodic 3D thunder, ultra-subtle de-screeched night crickets, border skirmish
 			_chapter_amb_pitch = 1.00
-			_chapter_amb_gain_db = -9.0
-			_chapter_insects_gain_db = -14.5
+			_chapter_amb_gain_db = -15.0
+			_chapter_insects_gain_db = -22.0
 			_chapter_rain_key = "amb_weather_rain_heavy"
-			_chapter_rain_gain_db = -7.5
-			_chapter_distant_war_gain_db = -15.5
+			_chapter_rain_gain_db = -12.0
+			_chapter_distant_war_gain_db = -19.0
 			_chapter_wildlife_enabled = true
 			_chapter_wildlife_interval = Vector2(16.0, 28.0)
 			_chapter_thunder_enabled = true
@@ -2325,24 +2447,24 @@ func start_chapter_ambience(chapter_id: String) -> void:
 			_chapter_distant_war_interval = Vector2(11.0, 20.0)
 			_chapter_distant_war_heavy_weight = 0.35
 		"ch02_lo_go_1977":
-			# Dawn dipterocarp jungle: dense foliage wind, cicadas, 3D birds & bamboo, frontline rumble
+			# Dawn dipterocarp jungle: clean foliage wind, subtle de-screeched insects, 3D birds & bamboo, frontline rumble
 			_chapter_amb_pitch = 0.96
-			_chapter_amb_gain_db = -6.5
-			_chapter_insects_gain_db = -10.0
-			_chapter_distant_war_gain_db = -14.0
+			_chapter_amb_gain_db = -13.5
+			_chapter_insects_gain_db = -22.0
+			_chapter_distant_war_gain_db = -18.5
 			_chapter_wildlife_enabled = true
 			_chapter_wildlife_interval = Vector2(9.0, 17.0)
 			_chapter_distant_war_events_enabled = true
 			_chapter_distant_war_interval = Vector2(10.0, 18.0)
 			_chapter_distant_war_heavy_weight = 0.45
 		"ch03_ba_chuc_1978":
-			# Overcast misty morning: light drizzle, distant thunder, urban echoes, tense distant war
+			# Overcast misty morning: light drizzle, distant thunder, urban echoes, zero insects, tense distant war
 			_chapter_amb_pitch = 0.92
-			_chapter_amb_gain_db = -8.0
-			_chapter_insects_gain_db = -18.0
+			_chapter_amb_gain_db = -15.0
+			_chapter_insects_gain_db = SILENT_DB
 			_chapter_rain_key = "amb_weather_rain_light"
-			_chapter_rain_gain_db = -10.5
-			_chapter_distant_war_gain_db = -13.5
+			_chapter_rain_gain_db = -14.5
+			_chapter_distant_war_gain_db = -18.0
 			_chapter_thunder_enabled = true
 			_chapter_thunder_interval = Vector2(24.0, 42.0)
 			_chapter_thunder_close_chance = 0.15
@@ -2350,22 +2472,22 @@ func start_chapter_ambience(chapter_id: String) -> void:
 			_chapter_distant_war_interval = Vector2(10.0, 19.0)
 			_chapter_distant_war_heavy_weight = 0.45
 		"ch04_ben_soi_1978":
-			# River crossing sunset: breezy foliage + insects, heavy distant armored/artillery war
+			# River crossing sunset: breezy foliage + whisper-quiet insects, heavy distant armored/artillery war
 			_chapter_amb_pitch = 0.94
-			_chapter_amb_gain_db = -6.0
-			_chapter_insects_gain_db = -12.5
-			_chapter_distant_war_gain_db = -10.5
+			_chapter_amb_gain_db = -13.5
+			_chapter_insects_gain_db = -24.0
+			_chapter_distant_war_gain_db = -16.0
 			_chapter_wildlife_enabled = true
 			_chapter_wildlife_interval = Vector2(14.0, 24.0)
 			_chapter_distant_war_events_enabled = true
 			_chapter_distant_war_interval = Vector2(6.0, 13.0)
 			_chapter_distant_war_heavy_weight = 0.65
 		"ch05_phnom_penh_1979":
-			# Urban offensive climax: dry wind, urban echoes, intense distant artillery & firefights
+			# Urban offensive climax: dry wind, urban echoes, zero insects, intense distant artillery & firefights
 			_chapter_amb_pitch = 0.88
-			_chapter_amb_gain_db = -7.5
+			_chapter_amb_gain_db = -14.5
 			_chapter_insects_gain_db = SILENT_DB
-			_chapter_distant_war_gain_db = -9.0
+			_chapter_distant_war_gain_db = -15.0
 			_chapter_distant_war_events_enabled = true
 			_chapter_distant_war_interval = Vector2(5.0, 11.0)
 			_chapter_distant_war_heavy_weight = 0.72
@@ -2409,17 +2531,27 @@ func start_chapter_ambience(chapter_id: String) -> void:
 		else:
 			_amb_distant_war_player.stop()
 
-	# Start stealth & combat stems synchronously so D-minor bars stay locked during crossfade
-	var restart_stems: bool = false
-	if is_instance_valid(_mus_stealth_player) and not _mus_stealth_player.playing:
-		restart_stems = true
-	if is_instance_valid(_mus_combat_player) and not _mus_combat_player.playing:
-		restart_stems = true
-	if restart_stems:
-		if is_instance_valid(_mus_stealth_player) and _mus_stealth_player.stream != null:
-			_mus_stealth_player.play(0.0)
-		if is_instance_valid(_mus_combat_player) and _mus_combat_player.stream != null:
-			_mus_combat_player.play(0.0)
+	# Pure MilSim Policy: menu music plays in menu/briefing only; silence stems completely in active combat chapters
+	if _music_active:
+		var restart_stems: bool = false
+		if is_instance_valid(_mus_stealth_player) and not _mus_stealth_player.playing:
+			restart_stems = true
+		if is_instance_valid(_mus_combat_player) and not _mus_combat_player.playing:
+			restart_stems = true
+		if restart_stems:
+			if is_instance_valid(_mus_stealth_player) and _mus_stealth_player.stream != null:
+				_mus_stealth_player.play(0.0)
+			if is_instance_valid(_mus_combat_player) and _mus_combat_player.stream != null:
+				_mus_combat_player.play(0.0)
+	else:
+		if is_instance_valid(_mus_stealth_player):
+			_mus_stealth_player.stop()
+			_mus_stealth_player.stream_paused = false
+			_mus_stealth_player.volume_db = SILENT_DB
+		if is_instance_valid(_mus_combat_player):
+			_mus_combat_player.stop()
+			_mus_combat_player.stream_paused = false
+			_mus_combat_player.volume_db = SILENT_DB
 
 	_update_loop_track_mix()
 
@@ -2441,7 +2573,8 @@ func stop_all_gameplay_audio() -> void:
 	_was_player_downed = false
 	_radio_vo_playing = false
 	_radio_static_active = false
-	_radio_static_gain_db = -19.5
+	_radio_static_gain_db = GameConstants.AUDIO_RADIO_PTT_STATIC_DB
+	_radio_carrier_token += 1
 	_radio_vo_callsign = ""
 	_chatter_3d_callsign = ""
 	_hdr_duck_db = 0.0
@@ -2558,7 +2691,8 @@ func _play_3d_sfx(
 	gain_db: float,
 	pitch: float,
 	unit_sz: float = DEFAULT_UNIT_SIZE_3D,
-	max_dist: float = DEFAULT_MAX_DISTANCE_3D
+	max_dist: float = DEFAULT_MAX_DISTANCE_3D,
+	bus_name: StringName = GameConstants.AUDIO_BUS_SFX
 ) -> void:
 	if _is_shutting_down or _sfx_volume <= 0.001 or _master_volume <= 0.001:
 		return
@@ -2575,6 +2709,7 @@ func _play_3d_sfx(
 
 	player.stop()
 	player.stream_paused = false
+	player.bus = _resolve_valid_bus(bus_name)
 	player.stream = stream_res
 	player.unit_size = unit_sz
 	player.max_distance = max_dist
@@ -2587,7 +2722,13 @@ func _play_3d_sfx(
 	player.play(0.0)
 
 
-func _play_2d_sfx(stream_key: String, gain_db: float, pitch: float, apply_suppression_duck: bool = false) -> void:
+func _play_2d_sfx(
+	stream_key: String,
+	gain_db: float,
+	pitch: float,
+	apply_suppression_duck: bool = false,
+	bus_name: StringName = GameConstants.AUDIO_BUS_SFX
+) -> void:
 	if _is_shutting_down or _sfx_volume <= 0.001 or _master_volume <= 0.001:
 		return
 	var stream_res: AudioStream = _pick_stream(stream_key)
@@ -2604,6 +2745,7 @@ func _play_2d_sfx(stream_key: String, gain_db: float, pitch: float, apply_suppre
 
 	player.stop()
 	player.stream_paused = false
+	player.bus = _resolve_valid_bus(bus_name)
 	player.stream = stream_res
 	player.pitch_scale = clampf(pitch, 0.5, 2.0)
 	player.volume_db = clampf(base_db + gain_db + duck_db, SILENT_DB, 4.0)
@@ -2658,6 +2800,38 @@ func get_hq_stream_count() -> int:
 
 func get_hdr_duck_db() -> float:
 	return _hdr_duck_db
+
+
+func get_audio_bus_names() -> PackedStringArray:
+	var names: PackedStringArray = PackedStringArray()
+	for i in range(AudioServer.get_bus_count()):
+		names.append(AudioServer.get_bus_name(i))
+	return names
+
+
+func has_master_limiter() -> bool:
+	if AudioServer.get_bus_count() <= 0:
+		return false
+	for i in range(AudioServer.get_bus_effect_count(0)):
+		if AudioServer.get_bus_effect(0, i) is AudioEffectLimiter:
+			return true
+	return false
+
+
+func is_battle_music_silenced() -> bool:
+	var norm_ch: String = _current_chapter_id.strip_edges().to_lower()
+	return (not norm_ch.is_empty() and norm_ch != "menu" and norm_ch != "briefing" and not _music_active)
+
+
+func get_bus_gain_db(bus_name: StringName) -> float:
+	var idx: int = AudioServer.get_bus_index(bus_name)
+	if idx < 0:
+		return 0.0
+	return AudioServer.get_bus_volume_db(idx)
+
+
+func get_radio_carrier_token() -> int:
+	return _radio_carrier_token
 
 
 func get_last_shot_indoor() -> bool:
@@ -2729,6 +2903,10 @@ func get_audio_feature_telemetry() -> Dictionary:
 		"hq_stream_count": _hq_stream_count,
 		"audio_pack_version": get_audio_pack_version(),
 		"tts_vo_enabled": is_tts_vo_enabled(),
+		"audio_buses": get_audio_bus_names(),
+		"has_master_limiter": has_master_limiter(),
+		"battle_music_silenced": is_battle_music_silenced(),
+		"radio_carrier_token": _radio_carrier_token,
 		"hdr_duck_db": _hdr_duck_db,
 		"last_shot_indoor": _last_shot_indoor,
 		"last_shot_distance_band": _last_shot_distance_band,

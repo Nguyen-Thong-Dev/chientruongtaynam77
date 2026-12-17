@@ -401,6 +401,7 @@ def check_v37_hq_audio_pack(require_assets: bool) -> list[str]:
             f"[HQ AUDIO ZERO-TTS FAIL] Legacy TTS directory assets/packs/pack_audio_hq/vo/ must not exist (audio_files={len(vo_audio_files)})"
         )
 
+    meta_ver_display = "2.x"
     if not os.path.isfile(meta_path):
         errors.append("[HQ AUDIO PACK MISSING] assets/packs/pack_audio_hq/pack_meta.json")
     else:
@@ -409,10 +410,15 @@ def check_v37_hq_audio_pack(require_assets: bool) -> list[str]:
                 meta = json.load(f)
             if not isinstance(meta, dict) or meta.get("id") != "pack_audio_hq":
                 errors.append("[HQ AUDIO META INVALID] assets/packs/pack_audio_hq/pack_meta.json: id must be 'pack_audio_hq'")
-            elif meta.get("version") != "2.0.0":
-                errors.append(
-                    f"[HQ AUDIO META INVALID] assets/packs/pack_audio_hq/pack_meta.json: version={meta.get('version')!r}, expected '2.0.0'"
-                )
+            else:
+                raw_ver = str(meta.get("version", "")).strip()
+                semver_m = re.match(r"^(\d+)\.(\d+)\.(\d+)$", raw_ver)
+                if not semver_m or int(semver_m.group(1)) < 2:
+                    errors.append(
+                        f"[HQ AUDIO META INVALID] assets/packs/pack_audio_hq/pack_meta.json: version={raw_ver!r}, expected semver >= 2.0.0"
+                    )
+                else:
+                    meta_ver_display = raw_ver
         except Exception as exc:
             errors.append(f"[HQ AUDIO META JSON FAIL] assets/packs/pack_audio_hq/pack_meta.json: {exc}")
 
@@ -533,7 +539,7 @@ def check_v37_hq_audio_pack(require_assets: bool) -> list[str]:
         errors.append(f"[HQ AUDIO OGG INSUFFICIENT] Found {hq_oggs} HQ OGGs in pack_audio_hq, expected >= 10.")
 
     print(
-        f"[AUDIT] V3.10.0 HQ Audio DLC Pack (pack_audio_hq v2.0.0): HQ WAVs={hq_wavs}, "
+        f"[AUDIT] V3.10.x HQ Audio DLC Pack (pack_audio_hq v{meta_ver_display}): HQ WAVs={hq_wavs}, "
         f"HQ OGGs={hq_oggs}, manifest refs verified={len(unique_refs)}, zero_tts={zero_tts_ok}."
     )
     return errors

@@ -75,10 +75,14 @@ Frozen masks:
   - `ENTERABLE_STILT_HOUSE_GLB = "res://assets/models/env/indochina_stilt_house_enterable.glb"`
   - `ENTERABLE_COLONNADE_GLB = "res://assets/models/env/indochina_colonnade_enterable.glb"`
   - `ENTERABLE_BUNKER_AFRAME_GLB = "res://assets/models/env/indochina_bunker_aframe_enterable.glb"`
-- **v3.10.0 AAA Real-Recording Audio & Dynamic Acoustic Engine Constants (`GameConstants.gd`):**
+- **v3.10.0 / v3.10.1 AAA Real-Recording Audio, 5-Bus Mix & Dynamic Acoustic Engine Constants (`GameConstants.gd`):**
   - `AUDIO_HQ_PACK_FORMAT_VERSION = 2` (`AUDIO_HQ_PACK_MIN_FORMAT_VERSION = 2`)
-  - `AUDIO_HDR_DUCK_MAX_DB = -8.5`, `AUDIO_HDR_ATTACK_SEC = 0.015`, `AUDIO_HDR_RELEASE_SEC = 0.34`
+  - `AUDIO_HDR_DUCK_MAX_DB = -12.0`, `AUDIO_HDR_ATTACK_SEC = 0.015`, `AUDIO_HDR_RELEASE_SEC = 0.34`
   - `AUDIO_WEAPON_FAR_START_M = 28.0`, `AUDIO_WEAPON_FAR_FULL_M = 75.0`, `AUDIO_INDOOR_TAIL_GAIN_DB = 1.5`
+  - `AUDIO_BUS_MASTER = &"Master"`, `AUDIO_BUS_WEAPONS = &"Weapons"`, `AUDIO_BUS_SFX = &"SFX"`, `AUDIO_BUS_AMBIENCE = &"Ambience"`, `AUDIO_BUS_MUSIC = &"Music"`
+  - `AUDIO_WEAPONS_BUS_GAIN_DB = 3.0`, `AUDIO_AMBIENCE_BUS_GAIN_DB = -6.0`, `AUDIO_MUSIC_BUS_GAIN_DB = -6.0`
+  - `AUDIO_AMBIENCE_HPF_HZ = 85.0`, `AUDIO_MUSIC_HPF_HZ = 80.0`
+  - `AUDIO_RADIO_PTT_CARRIER_SEC = 0.12`, `AUDIO_RADIO_PTT_STATIC_DB = -24.0`
 
 ---
 
@@ -157,15 +161,27 @@ Frozen masks:
       - Preserves all `101` legacy WAV keys and adds `8` new acoustic keys (`total = 109`):
         - Indoor reflections (`4`): `sfx_tail_rifle_indoor`, `sfx_tail_heavy_indoor`, `sfx_tail_pistol_indoor`, `sfx_tail_launcher_indoor`.
         - Distance-layered far weapon cracks (`4`): `sfx_akm_shot_far`, `sfx_rpd_shot_far`, `sfx_k54_shot_far`, `sfx_dshk_shot_far`.
-    - **`pack_audio_hq.pck` `v2.0.0` (`dlc-v3.10.0`, ~40-80 MB, 44.1 kHz, strictly Asset-Only):**
+    - **`pack_audio_hq.pck` `v2.0.1` (`dlc-v3.10.1`, ~40-80 MB, 44.1 kHz, strictly Asset-Only):**
       - `audio_hq_manifest.json` schema fields: `format_version: 2`, `tts_vo_enabled: false`, `source_type: "real_recordings_mastered"`, `radio_vo_by_id: {}`, `battle_chatter_by_category: {}`.
       - All robotic Vietnamese TTS voiceovers (`vo/radio/` and `vo/chatter/`) are permanently removed (`0` TTS voice files); empty optional schema maps are preserved so real human voice acting can plug in cleanly in Stage B.
-      - Provides `4-6` round-robin real weapon takes per firearm, `30-45s` stereo field ambience loops, real PRC-25 military radio static/squelch recordings, and CC0 tactical atmospheric music, with `0` Asset-Only Gate violations.
+      - Provides `4-6` round-robin real weapon takes per firearm, `30-45s` stereo field ambience loops, real PRC-25 military radio static/squelch recordings, and clean warm atmospheric Menu/Briefing music, with `0` Asset-Only Gate violations.
+    - **v3.10.1 5-Bus AAA Audio Architecture (Anti-iPhone-SmartAmp-Crush):**
+      - `Master`: `AudioEffectLimiter` prevents clipping and stabilizes iPhone speaker loudness.
+      - `Weapons` (`+3.0 dB` via `AUDIO_WEAPONS_BUS_GAIN_DB`): dedicated loud firearm/explosion headroom so shots always dominate the battlefield mix.
+      - `SFX` (`0.0 dB`): tactical foley, impacts, footsteps, reloads, UI, and short PRC-25 PTT squelch (`AUDIO_RADIO_PTT_CARRIER_SEC = 0.12s`, `AUDIO_RADIO_PTT_STATIC_DB = -24.0 dB`).
+      - `Ambience` (`-6.0 dB` via `AUDIO_AMBIENCE_BUS_GAIN_DB` + High-Pass Filter `85.0 Hz` via `AUDIO_AMBIENCE_HPF_HZ`): removes sub-bass rumble that triggers mobile AGC; dynamically ducked up to `AUDIO_HDR_DUCK_MAX_DB = -12.0 dB` during gunfire/explosions.
+      - `Music` (`-6.0 dB` via `AUDIO_MUSIC_BUS_GAIN_DB` + High-Pass Filter `80.0 Hz` via `AUDIO_MUSIC_HPF_HZ`): dynamically ducked up to `-12.0 dB` during loud events.
+    - **v3.10.1 Pure MilSim Zero-Battle-Music & Clean De-Screeched Ambience:**
+      - **Zero-Battle-Music:** Clean warm atmospheric music plays ONLY on Menu / Briefing (`"menu"`); music is strictly silenced during active combat chapters (`ch00..ch05`) so authentic gunfire, footsteps, and distant combat own the mix.
+      - **Clean De-Screeched Ambience:** `amb_jungle_insects` is muted on `"menu"` and `"ch00_thao_truong"` (no `4.3 kHz` screeching cicada buzz on entry); `amb_jungle_border` uses warm wind/foliage recordings with `< 12%` spectral energy in `3.5-10 kHz` and natural `1.0x` playback pitch.
     - **`AudioManager.gd` Dynamic Acoustic Engine Public API & QA Getters:**
       - `set_level_builder(lb)` — binds active `LevelBuilder` so indoor vs outdoor acoustics query `LevelBuilder.is_point_inside_enterable(world_pos)`.
-      - `get_hdr_duck_db() -> float` — live HDR dynamic mix bus attenuation (bounded by `AUDIO_HDR_DUCK_MAX_DB = -8.5 dB`, `AUDIO_HDR_ATTACK_SEC = 0.015s`, `AUDIO_HDR_RELEASE_SEC = 0.34s`).
+      - `get_hdr_duck_db() -> float` — live HDR dynamic mix bus attenuation (bounded by `AUDIO_HDR_DUCK_MAX_DB = -12.0 dB`, `AUDIO_HDR_ATTACK_SEC = 0.015s`, `AUDIO_HDR_RELEASE_SEC = 0.34s`).
       - `is_position_indoor(world_pos: Vector3) -> bool` — evaluates interior acoustics for weapon reflections (`AUDIO_INDOOR_TAIL_GAIN_DB = +1.5 dB`).
       - `get_last_shot_indoor() -> bool` — returns whether the most recent shot triggered indoor tail reflections.
       - `get_last_shot_distance_band() -> String` — returns `"close"`, `"mid"`, or `"far"` using `AUDIO_WEAPON_FAR_START_M = 28.0m` and `AUDIO_WEAPON_FAR_FULL_M = 75.0m`.
-      - `is_tts_vo_enabled() -> bool` — reflects manifest `tts_vo_enabled` (`false` in `v2.0.0`).
-      - `get_audio_pack_version() -> String` — returns mounted `pack_audio_hq` semantic version (e.g. `"2.0.0"`, or `"base"` when unmounted).
+      - `is_tts_vo_enabled() -> bool` — reflects manifest `tts_vo_enabled` (`false` in `v2.0.x`).
+      - `get_audio_pack_version() -> String` — returns mounted `pack_audio_hq` semantic version (e.g. `"2.0.1"`, or `"base"` when unmounted).
+      - `get_audio_bus_names() -> PackedStringArray` — returns active Godot `AudioServer` bus names (`["Master", "Weapons", "SFX", "Ambience", "Music"]`).
+      - `has_master_limiter() -> bool` — returns `true` when `AudioEffectLimiter` is active on `Master`.
+      - `is_battle_music_silenced() -> bool` — returns `true` whenever active chapter is a combat chapter (`ch00..ch05`) and battle music stems are silenced.
