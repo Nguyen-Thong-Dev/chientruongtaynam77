@@ -32,6 +32,8 @@ signal enemy_killed(enemy_id: String, enemy_role: String, world_pos: Vector3, by
 signal bullet_impact(world_pos: Vector3, normal: Vector3, surface_material: int, is_explosive: bool)
 signal explosion_occurred(world_pos: Vector3, radius: float, intensity: float, damage_type: int)
 signal smoke_cloud_spawned(world_pos: Vector3, radius: float, duration: float)
+signal grenade_threat_active(grenade_id: int, world_pos: Vector3, blast_radius: float, faction: String, fuse_remaining: float)
+signal grenade_threat_cleared(grenade_id: int)
 
 # --- Tactical Destruction ---
 signal destructible_damaged(prop_id: String, stage: int, hp_ratio: float, world_pos: Vector3)
@@ -61,6 +63,9 @@ signal objective_updated(objective_id: String, title: String, subtitle: String, 
 signal radio_message(speaker: String, callsign: String, text: String, duration: float, priority: int)
 signal combat_intensity_changed(intensity: float) # 0.0 stealth/calm -> 1.0 full firefight/climax
 signal setpiece_triggered(setpiece_id: String, description: String)
+signal checkpoint_reached(checkpoint_id: String, objective_index: int, label_vi: String)
+signal request_reload_checkpoint()
+signal cinematic_banner_shown(title: String, subtitle: String, duration: float)
 signal mission_completed(chapter_id: String, stats: Dictionary)
 signal mission_failed(chapter_id: String, reason: String)
 signal request_pause_toggle()
@@ -114,4 +119,5 @@ signal dlc_pack_installed(pack_id: String)
 signal dlc_pack_deleted(pack_id: String, freed_bytes: int)
 signal dlc_pack_error(pack_id: String, error_code: String, message_vi: String)
 signal dlc_audio_hq_toggled(enabled: bool)
+signal dlc_hd_textures_toggled(enabled: bool)
 signal request_open_resource_manager(focus_pack_id: String, auto_start_download: bool)

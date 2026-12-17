@@ -37,6 +37,7 @@ const MAX_40MM_LIFETIME: float = 6.5
 const M79_SAFE_ARM_DIST: float = 6.0
 const M79_DUD_DAMAGE: float = 45.0
 const TRACER_CONVERGE_TIME: float = 0.045
+const GRENADE_THREAT_BROADCAST_INTERVAL: float = 0.20
 const HIDDEN_XFORM: Transform3D = Transform3D(Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO), Vector3(0.0, -2000.0, 0.0))
 
 
@@ -66,6 +67,7 @@ class BulletSlot extends RefCounted:
 
 var _projectiles: Array[Dictionary] = []
 var _smoke_clouds: Array[Dictionary] = []
+var _next_grenade_id: int = 1
 
 var _bullet_pool: Array[BulletSlot] = []
 var _bullet_cursor: int = 0
@@ -553,23 +555,34 @@ func spawn_frag_grenade(
 	add_child(visual)
 	visual.global_position = origin
 
+	var gid: int = _next_grenade_id
+	_next_grenade_id += 1
+	var safe_fuse: float = maxf(fuse_time, 0.1)
+	var blast_rad: float = 6.5
+
 	var entry: Dictionary = {
 		"kind": ProjectileKind.FRAG_GRENADE,
+		"grenade_id": gid,
 		"node": visual,
 		"pos": origin,
 		"vel": velocity,
 		"gravity": GRAVITY_THROWN,
 		"blast_damage": 165.0,
-		"blast_radius": 6.5,
+		"blast_radius": blast_rad,
 		"damage_type": GameConstants.DamageType.EXPLOSIVE,
 		"owner_faction": owner_faction,
 		"owner_name": owner_name,
 		"weapon_name": "Luu dan F1",
-		"life": maxf(fuse_time, 0.1),
+		"life": safe_fuse,
+		"threat_broadcast_timer": GRENADE_THREAT_BROADCAST_INTERVAL,
+		"threat_cleared": false,
 		"settled": false,
 		"spin": Vector3(randf_range(4.0, 8.0), randf_range(-5.0, 5.0), randf_range(3.0, 7.0)),
 	}
 	_projectiles.append(entry)
+	var eb_gt: Node = _eb()
+	if eb_gt != null and eb_gt.has_signal("grenade_threat_active"):
+		eb_gt.emit_signal("grenade_threat_active", gid, origin, blast_rad, owner_faction, safe_fuse)
 	return visual
 
 
@@ -652,6 +665,8 @@ func spawn_artillery_shell(
 
 func clear_all_projectiles() -> void:
 	for entry in _projectiles:
+		if int(entry.get("kind", -1)) == ProjectileKind.FRAG_GRENADE:
+			_emit_grenade_threat_cleared(entry)
 		var n: Node = entry.get("node", null) as Node
 		if is_instance_valid(n):
 			n.queue_free()
@@ -1113,10 +1128,13 @@ func _step_projectile(p: Dictionary, delta: float, space_state: PhysicsDirectSpa
 				visual.rotation += spin * delta
 
 	if pos.y < -50.0:
+		if kind == ProjectileKind.FRAG_GRENADE:
+			_emit_grenade_threat_cleared(p)
 		return true
 
 	if life <= 0.0:
 		if kind == ProjectileKind.FRAG_GRENADE:
+			_emit_grenade_threat_cleared(p)
 			_detonate(
 				pos + Vector3(0.0, 0.15, 0.0),
 				float(p.get("blast_radius", 6.5)),
@@ -1134,7 +1152,37 @@ func _step_projectile(p: Dictionary, delta: float, space_state: PhysicsDirectSpa
 			)
 		return true
 
+	if kind == ProjectileKind.FRAG_GRENADE:
+		var t_bt: float = float(p.get("threat_broadcast_timer", 0.0)) - delta
+		if t_bt <= 0.0:
+			t_bt = GRENADE_THREAT_BROADCAST_INTERVAL
+			var gid: int = int(p.get("grenade_id", 0))
+			if gid > 0:
+				var eb_live: Node = _eb()
+				if eb_live != null and eb_live.has_signal("grenade_threat_active"):
+					eb_live.emit_signal(
+						"grenade_threat_active",
+						gid,
+						pos,
+						float(p.get("blast_radius", 6.5)),
+						owner_faction,
+						maxf(life, 0.0)
+					)
+		p["threat_broadcast_timer"] = t_bt
+
 	return false
+
+
+func _emit_grenade_threat_cleared(p: Dictionary) -> void:
+	if bool(p.get("threat_cleared", false)):
+		return
+	p["threat_cleared"] = true
+	var gid: int = int(p.get("grenade_id", 0))
+	if gid <= 0:
+		return
+	var eb_clr: Node = _eb()
+	if eb_clr != null and eb_clr.has_signal("grenade_threat_cleared"):
+		eb_clr.emit_signal("grenade_threat_cleared", gid)
 
 
 func _handle_m79_dud_impact(p: Dictionary, col_obj: Object, hit_pos: Vector3, hit_normal: Vector3) -> void:

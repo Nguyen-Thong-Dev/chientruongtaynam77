@@ -33,6 +33,10 @@ const DEATH_CLIPS: Array[String] = [
 # Calibrated local quaternion inside hand_r bone space so mounted weapons point dead-straight -Z with +Y up
 # in aim_fire and follow hand motion naturally through all 14 animations.
 const HAND_R_ALIGN_QUAT: Quaternion = Quaternion(0.2567, 0.3305, -0.5848, 0.6949)
+const DEFAULT_BLEND_SEC: float = 0.14
+const CRISP_BLEND_SEC: float = 0.06
+const FLINCH_SPRING_OMEGA: float = 16.5
+const FLINCH_SPRING_ZETA: float = 0.78
 
 var is_dead: bool = false
 
@@ -56,6 +60,11 @@ var _geometry_nodes: Array[GeometryInstance3D] = []
 var _base_weapon_pos: Vector3 = Vector3.ZERO
 var _recoil_kick: float = 0.0
 
+# Directional procedural upper-body/root hit-flinch damped spring
+var _flinch_spring_rot: Vector3 = Vector3.ZERO
+var _flinch_spring_vel: Vector3 = Vector3.ZERO
+var _flinch_impulse_strength: float = 0.0
+
 
 func _process(delta: float) -> void:
 	if _recoil_kick > 0.0001:
@@ -65,10 +74,38 @@ func _process(delta: float) -> void:
 		if is_instance_valid(_weapon_node):
 			_weapon_node.position = _base_weapon_pos + Vector3(0.0, _recoil_kick * 0.14, _recoil_kick * 0.65)
 
+	if is_dead:
+		if _flinch_spring_rot != Vector3.ZERO or _flinch_spring_vel != Vector3.ZERO or _flinch_impulse_strength > 0.0:
+			_reset_flinch_spring()
+		return
+
+	if _flinch_spring_rot.length_squared() > 0.000001 or _flinch_spring_vel.length_squared() > 0.000001:
+		var clamped_dt: float = clampf(delta, 0.0, 0.10)
+		if clamped_dt > 0.00001:
+			var substeps: int = maxi(1, int(ceil(clamped_dt / 0.0167)))
+			var step_dt: float = clamped_dt / float(substeps)
+			var omega_sq: float = FLINCH_SPRING_OMEGA * FLINCH_SPRING_OMEGA
+			var damp_k: float = 2.0 * FLINCH_SPRING_ZETA * FLINCH_SPRING_OMEGA
+			for _i in range(substeps):
+				var acc: Vector3 = -_flinch_spring_rot * omega_sq - _flinch_spring_vel * damp_k
+				_flinch_spring_vel += acc * step_dt
+				_flinch_spring_rot += _flinch_spring_vel * step_dt
+			if _flinch_spring_rot.length_squared() < 0.00000025 and _flinch_spring_vel.length_squared() < 0.00001:
+				_flinch_spring_rot = Vector3.ZERO
+				_flinch_spring_vel = Vector3.ZERO
+			if is_instance_valid(_body_root):
+				_body_root.rotation = _flinch_spring_rot
+	elif is_instance_valid(_body_root) and _body_root.rotation != Vector3.ZERO:
+		_body_root.rotation = Vector3.ZERO
+
+	if _flinch_impulse_strength > 0.0:
+		_flinch_impulse_strength = maxf(_flinch_impulse_strength - delta * 3.2, 0.0)
+
 
 func _exit_tree() -> void:
 	if is_instance_valid(_anim_player):
 		_anim_player.stop()
+	_reset_flinch_spring()
 	_geometry_nodes.clear()
 	_anim_name_map.clear()
 
@@ -80,6 +117,9 @@ func setup(body_glb_path: String, weapon_glb_path: String = "") -> bool:
 	_body_glb_path = body_glb_path
 	_weapon_glb_path = ""
 	_recoil_kick = 0.0
+	_flinch_spring_rot = Vector3.ZERO
+	_flinch_spring_vel = Vector3.ZERO
+	_flinch_impulse_strength = 0.0
 
 	var loaded_scene: PackedScene = null
 	if body_glb_path != "" and ResourceLoader.exists(body_glb_path):
@@ -219,7 +259,7 @@ func get_muzzle_world_pos() -> Vector3:
 	return base_p + Vector3(0.0, 1.28, 0.0) + fwd * 0.65
 
 
-func play_state(anim_name: String, blend_sec: float = 0.16, force_restart: bool = false) -> void:
+func play_state(anim_name: String, blend_sec: float = -1.0, force_restart: bool = false) -> void:
 	if anim_name == "":
 		return
 
@@ -230,6 +270,9 @@ func play_state(anim_name: String, blend_sec: float = 0.16, force_restart: bool 
 
 	if is_death_clip:
 		is_dead = true
+		_reset_flinch_spring()
+	elif anim_name == "hit_flinch" and _flinch_spring_rot.length_squared() < 0.0004 and _flinch_impulse_strength < 0.10:
+		_inject_flinch_impulse(Vector3(0.0, 0.0, -1.0), false)
 
 	if not is_instance_valid(_anim_player):
 		_current_anim = anim_name
@@ -245,19 +288,88 @@ func play_state(anim_name: String, blend_sec: float = 0.16, force_restart: bool 
 		if is_death_clip or _anim_player.is_playing():
 			return
 
-	var safe_blend: float = maxf(blend_sec, 0.0)
+	var effective_blend: float = blend_sec
+	if effective_blend < 0.0:
+		effective_blend = CRISP_BLEND_SEC if (anim_name == "hit_flinch" or anim_name == "aim_fire") else DEFAULT_BLEND_SEC
+	var safe_blend: float = maxf(effective_blend, 0.0)
 	if force_restart and _current_anim == anim_name:
-		_anim_player.stop()
-		_anim_player.play(resolved_key, 0.0)
-		_anim_player.seek(0.0, true)
+		if is_death_clip:
+			_anim_player.stop()
+			_anim_player.play(resolved_key, 0.0)
+			_anim_player.seek(0.0, true)
+		else:
+			_anim_player.seek(0.0, true)
+			_anim_player.play(resolved_key, safe_blend)
 	else:
 		_anim_player.play(resolved_key, safe_blend)
 
 	_current_anim = anim_name
 
 
+func trigger_hit_flinch(hit_from_world: Vector3 = Vector3.ZERO, is_headshot: bool = false) -> void:
+	if is_dead:
+		return
+
+	var local_from: Vector3 = Vector3(0.0, 0.0, -1.0)
+	if hit_from_world != Vector3.ZERO and is_inside_tree():
+		var world_vec: Vector3 = hit_from_world - global_position
+		world_vec.y = 0.0
+		if world_vec.length_squared() > 0.0001:
+			var inv_dir: Vector3 = global_transform.basis.inverse() * world_vec.normalized()
+			inv_dir.y = 0.0
+			if inv_dir.length_squared() > 0.0001:
+				local_from = inv_dir.normalized()
+
+	_inject_flinch_impulse(local_from, is_headshot)
+	play_state("hit_flinch", CRISP_BLEND_SEC, true)
+
+
+func play_hit_flinch(hit_from_world: Vector3 = Vector3.ZERO, is_headshot: bool = false) -> void:
+	trigger_hit_flinch(hit_from_world, is_headshot)
+
+
+func get_flinch_impulse_strength() -> float:
+	if is_dead:
+		return 0.0
+	var spring_ratio: float = clampf(_flinch_spring_rot.length() / deg_to_rad(22.0), 0.0, 1.0)
+	return clampf(maxf(_flinch_impulse_strength, spring_ratio), 0.0, 1.0)
+
+
+func _inject_flinch_impulse(local_from: Vector3, is_headshot: bool) -> void:
+	# local_from points from character toward attacker in character local space (-Z = front, +X = right)
+	var pitch_mag: float = deg_to_rad(20.0 if is_headshot else 12.5)
+	var yaw_mag: float = deg_to_rad(13.0 if is_headshot else 11.0)
+	var roll_mag: float = deg_to_rad(9.5 if is_headshot else 8.0)
+
+	# Front hit (-Z) snaps torso backward (+X pitch); right hit (+X) twists right shoulder back (-Y yaw) & leans left (+Z roll)
+	var impulse_rot: Vector3 = Vector3(
+		-local_from.z * pitch_mag + (deg_to_rad(5.0) if is_headshot else 0.0),
+		-local_from.x * yaw_mag,
+		local_from.x * roll_mag
+	)
+	_flinch_spring_rot = Vector3(
+		clampf(_flinch_spring_rot.x + impulse_rot.x * 0.55, deg_to_rad(-24.0), deg_to_rad(28.0)),
+		clampf(_flinch_spring_rot.y + impulse_rot.y * 0.55, deg_to_rad(-20.0), deg_to_rad(20.0)),
+		clampf(_flinch_spring_rot.z + impulse_rot.z * 0.55, deg_to_rad(-18.0), deg_to_rad(18.0))
+	)
+	var vel_scale: float = 11.0 if is_headshot else 7.5
+	_flinch_spring_vel += impulse_rot * vel_scale
+	_flinch_impulse_strength = clampf(maxf(_flinch_impulse_strength, 1.0 if is_headshot else 0.65), 0.0, 1.0)
+	if is_instance_valid(_body_root):
+		_body_root.rotation = _flinch_spring_rot
+
+
+func _reset_flinch_spring() -> void:
+	_flinch_spring_rot = Vector3.ZERO
+	_flinch_spring_vel = Vector3.ZERO
+	_flinch_impulse_strength = 0.0
+	if is_instance_valid(_body_root):
+		_body_root.rotation = Vector3.ZERO
+
+
 func reset_dead_lock() -> void:
 	is_dead = false
+	_reset_flinch_spring()
 
 
 func is_dead_locked() -> bool:
@@ -301,7 +413,7 @@ func _configure_animations() -> void:
 	if not is_instance_valid(_anim_player):
 		return
 
-	_anim_player.playback_default_blend_time = 0.16
+	_anim_player.playback_default_blend_time = DEFAULT_BLEND_SEC
 	var anim_list: PackedStringArray = _anim_player.get_animation_list()
 	for raw_name_v in anim_list:
 		var full_name: String = str(raw_name_v)

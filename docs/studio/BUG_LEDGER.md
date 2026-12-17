@@ -6,14 +6,14 @@
 ---
 
 ## Open Defects
-*(0 open `P0`, 0 open `P1` as of `v3.8.0` Dual QA sign-off; 4 minor non-blocking `P2` polish items documented below.)*
+*(0 open `P0`, 0 open `P1` as of `v3.9.0` Dual QA sign-off; 4 minor non-blocking cosmetic `P2` polish items documented below.)*
 
 | ID | Sev | Found In | Owner | Summary | Status |
 | :--- | :---: | :---: | :--- | :--- | :---: |
-| `QA-V38-07` | P2 | `v3.8.0` QA | `eng-ux-av` / `eng-gameplay` | Same-frame mortar-cancel edge case when tapping `RangeWeaponBar` while 82mm mortar binoculars are open requires second tap to complete swap (mortar cancels cleanly with zero stuck state). | OPEN |
 | `QA-V38-B41-ADS` | P2 | `v3.8.0` QA | `eng-gameplay` | Pre-existing B41 `ads_pos.x == 0.0` centers tube rather than left-mounted iron sight tower (~`+0.038m` X offset polish). | OPEN |
 | `QA-V38-RPD-INSP` | P2 | `v3.8.0` QA | `art-blender-lead` | Left wrist lightly brushes RPD drum carrying wire loop around `prog 0.45` in `inspect_rpd`. | OPEN |
 | `QA-V38-PRONE-GRAZE` | P2 | `v3.8.0` QA | `eng-ux-av` | Minor ~4px border graze between circular Prone button and ammo pill corner at `1280x720` (`19.5:9` mobile aspect is cleanly separated). | OPEN |
+| `QA-V39-G02` | P2 | `v3.9.0` QA | `art-blender-lead` | Close-up (`1.4m`) `soldier_vn_body.glb` cosmetic polish: floating neck collar torus, low iris eye contrast, and slightly jagged sleeve-to-wrist edge (2-hand AKM grip verified clean). | OPEN |
 
 ---
 
@@ -48,3 +48,11 @@
 | `QA-V38-04` | P2 | `v3.8.0` QA | `eng-ux-av` | Hiding Manual Lean buttons in Settings cleared held lean only, leaving Tap-mode lean tilted. | Emitted `touch_lean_toggled(0)` in `TouchControlsOverlay._release_all_held_lean_inputs()`. | CLOSED |
 | `QA-V38-05` | P2 | `v3.8.0` QA | `eng-gameplay` | Manual lean lacked lateral wall-clearance raycast (`0.28m` offset + `0.05m` near plane vs `0.30m` capsule). | Added lateral `MASK_COVER_CHECK` raycast (`PEEK_CAMERA_OFFSET_X + 0.08`) scaling `target_lean` cleanly in `PlayerController._update_auto_peek()`. | CLOSED |
 | `QA-V38-06` | P2 | `v3.8.0` QA | `eng-ux-av` | Dead unreachable legacy `Stance.SLIDING` (`"TRƯỢT"`) branch remained in `TacticalHUD.gd`. | Removed legacy `SLIDING` branches in `TacticalHUD.gd` (0 arcade slide copy across codebase). | CLOSED |
+| `QA-V38-07` | P2 | `v3.8.0` QA | `eng-ux-av` | Tapping `RangeWeaponBar` while 82mm mortar binoculars were open canceled mortar but left `set_actions_blocked(true)` requiring a second tap. | Cleared `ws.set_actions_blocked(false)` after canceling mortar in `BattleLevel._request_range_weapon_swap()` and synced highlight via `_on_weapon_changed()`. Guard: `test_wave11_v39_core_systems.gd`. | CLOSED |
+| `QA-V39-01` | P1 | `v3.9.0` QA | `eng-ai-world` / `eng-ux-av` | Checkpoint reload revived KIA/downed squadmates without resetting `rig_animator.is_dead`, `bleedout_timer`, evade/drag/cover state, or HUD status. | Added `SquadAIController.restore_checkpoint_state()` (`reset_dead_lock()` + `play_state("idle_ready")` + full state/bleedout/HUD reset) wired from `BattleLevel._restore_squad_from_checkpoint()`. Guard: `test_wave11_v39_core_systems.gd`. | CLOSED |
+| `QA-V39-02` | P1 | `v3.9.0` QA | `eng-ux-av` | Pause & Defeat UI hid modals before emitting `request_reload_checkpoint`, causing frozen paused softlock if `reload_from_checkpoint()` returned `false`. | Added softlock recovery in `BattleLevel._on_request_reload_checkpoint()` clearing invalid checkpoint and cleanly re-showing Pause/Defeat UI with reload button hidden. Guard: `test_wave11_v39_core_systems.gd`. | CLOSED |
+| `QA-V39-03` | P2 | `v3.9.0` QA | `eng-ux-av` | `BattleLevel` duplicated `EnvironmentLighting` & `LevelBuilder` DLC listeners, causing redundant double synchronous 2K texture/HDRI reloads. | Removed redundant DLC listeners from `BattleLevel.gd`; `EnvironmentLighting` & `LevelBuilder` each reload once cleanly. | CLOSED |
+| `QA-V39-04` | P2 | `v3.9.0` QA | `eng-platform-devops` | 21 new 2K PBR `.import` files under `assets/packs/pack_hd_textures/pbr/` defaulted to `compress/mode=0` lossless with `mipmaps/generate=false`. | Set `compress/mode=2`, `mipmaps/generate=true`, `compress/normal_map=1` (normals) and re-imported via Godot (`-135 MiB` GPU VRAM on iOS Metal; `hd_probe_albedo.png.import` preserved). | CLOSED |
+| `QA-V39-05` | P2 | `v3.9.0` QA | `eng-ai-world` | Colonnade east/west open ends (`X=+-5.0`) lacked step-bevel colliders matching visual `0.16m` ramps. | Added `WestEndBevel` & `EastEndBevel` angled colliders in `LevelBuilder._build_colonnade_enterable_colliders()`. Guard: `test_wave11_v39_core_systems.gd`. | CLOSED |
+| `QA-V39-G01` | P2 | `v3.9.0` QA | `eng-ux-av` | Wide-vista Pause Tab 2 spiked to `359` DC because HUD/RangeBar remained drawn behind translucent pause backdrop. | Added `_hide_gameplay_overlays_for_pause()` / `_restore_gameplay_overlays_after_pause()` in `BattleLevel.gd` (Pause Tab 2 dropped `359 -> 292` wide-vista, `186` standard). Guard: `test_wave11_v39_core_systems.gd`. | CLOSED |
+| `QA-V39-G03` | P2 | `v3.9.0` QA | `eng-ai-world` | Minor fern/grass tuft poked through far edge of `ch00_colonnade_enter_01` brick floor slab. | Widened enterable flat-pockets & added oriented-AABB `_is_near_enterable_footprint()` undergrowth exclusion in `LevelBuilder.gd` (`0` floor poke-through verified in Live Vulkan). | CLOSED |

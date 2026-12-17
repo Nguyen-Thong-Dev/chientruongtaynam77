@@ -638,22 +638,43 @@ func get_chapter_override_path(chapter_id: String) -> String:
 	return ""
 
 
+func is_hd_textures_active() -> bool:
+	return is_pack_mounted(PACK_ID_HD_TEXTURES) and _is_campaign_flag_enabled("enable_hd_textures", true)
+
+
+func get_hd_textures_manifest_path() -> String:
+	if not is_hd_textures_active():
+		return ""
+	var manifest_path: String = _get_gc_string(
+		"DLC_HD_TEXTURES_MANIFEST_PATH",
+		"res://assets/packs/pack_hd_textures/hd_textures_manifest.json"
+	)
+	if _res_exists(manifest_path):
+		return manifest_path
+	return ""
+
+
 func resolve_asset_path(base_res_path: String) -> String:
 	if base_res_path.is_empty() or base_res_path.begins_with("res://assets/packs/"):
 		return base_res_path
-	if not is_pack_mounted(PACK_ID_HD_TEXTURES) or not _is_campaign_flag_enabled("enable_hd_textures", true):
+	if not is_hd_textures_active():
 		return base_res_path
 
-	var hd_path: String = ""
 	if base_res_path.begins_with("res://assets/textures/"):
 		var rel_tex: String = base_res_path.trim_prefix("res://assets/textures/")
-		hd_path = "res://assets/packs/%s/%s" % [PACK_ID_HD_TEXTURES, rel_tex]
+		var hd_tex: String = "res://assets/packs/%s/%s" % [PACK_ID_HD_TEXTURES, rel_tex]
+		if _res_exists(hd_tex):
+			return hd_tex
+		if rel_tex.to_lower().ends_with(".png"):
+			var hd_jpg: String = "res://assets/packs/%s/%s.jpg" % [PACK_ID_HD_TEXTURES, rel_tex.substr(0, rel_tex.length() - 4)]
+			if _res_exists(hd_jpg):
+				return hd_jpg
 	elif base_res_path.begins_with("res://assets/hdri/"):
 		var rel_hdri: String = base_res_path.trim_prefix("res://assets/hdri/")
-		hd_path = "res://assets/packs/%s/hdri/%s" % [PACK_ID_HD_TEXTURES, rel_hdri]
+		var hd_hdri: String = "res://assets/packs/%s/hdri/%s" % [PACK_ID_HD_TEXTURES, rel_hdri]
+		if _res_exists(hd_hdri):
+			return hd_hdri
 
-	if not hd_path.is_empty() and _res_exists(hd_path):
-		return hd_path
 	return base_res_path
 
 

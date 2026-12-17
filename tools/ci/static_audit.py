@@ -15,9 +15,11 @@ EXTRA_DLC_AUDIT_FILES = (
     "tools/ci/build_dlc_packs.py",
     "tools/ci/update_dlc_manifest.py",
     "tools/audio/generate_hq_audio_dlc.py",
+    "tools/pipeline/generate_hd_textures_pack.py",
     "dlc_manifest.json",
     "data/dlc_catalog_seed.json",
     "assets/packs/pack_audio_hq/audio_hq_manifest.json",
+    "assets/packs/pack_hd_textures/hd_textures_manifest.json",
 )
 FORBIDDEN_DLC_EXTS = (
     ".gd",
@@ -79,6 +81,9 @@ EXPECTED_GLBS = [
     "assets/models/env/boulder_cliff.glb",
     "assets/models/env/barbed_wire.glb",
     "assets/models/env/artillery_crater.glb",
+    "assets/models/env/indochina_stilt_house_enterable.glb",
+    "assets/models/env/indochina_colonnade_enterable.glb",
+    "assets/models/env/indochina_bunker_aframe_enterable.glb",
 ]
 
 EXPECTED_HDRIS = [
@@ -502,6 +507,118 @@ def check_v37_hq_audio_pack(require_assets: bool) -> list[str]:
     return errors
 
 
+def check_v39_hd_textures_pack(require_assets: bool) -> list[str]:
+    errors: list[str] = []
+    pack_dir = os.path.join(ROOT, "assets", "packs", "pack_hd_textures")
+    pack_dir_abs = os.path.abspath(pack_dir)
+    meta_path = os.path.join(pack_dir, "pack_meta.json")
+    manifest_path = os.path.join(pack_dir, "hd_textures_manifest.json")
+    probe_path = os.path.join(pack_dir, "pbr", "hd_probe_albedo.png")
+
+    if not os.path.isfile(meta_path):
+        errors.append("[HD TEXTURES PACK MISSING] assets/packs/pack_hd_textures/pack_meta.json")
+    else:
+        try:
+            with open(meta_path, "r", encoding="utf-8") as f:
+                meta = json.load(f)
+            if not isinstance(meta, dict) or meta.get("id") != "pack_hd_textures":
+                errors.append("[HD TEXTURES META INVALID] assets/packs/pack_hd_textures/pack_meta.json: id must be 'pack_hd_textures'")
+        except Exception as exc:
+            errors.append(f"[HD TEXTURES META JSON FAIL] assets/packs/pack_hd_textures/pack_meta.json: {exc}")
+
+    probe_ok = os.path.isfile(probe_path) and os.path.getsize(probe_path) > 64
+    if not probe_ok:
+        errors.append("[HD TEXTURES PROBE MISSING] assets/packs/pack_hd_textures/pbr/hd_probe_albedo.png (required for Wave 7 backward compatibility)")
+
+    tex_verified = 0
+    hdri_verified = 0
+    if not os.path.isfile(manifest_path):
+        errors.append("[HD TEXTURES MANIFEST MISSING] assets/packs/pack_hd_textures/hd_textures_manifest.json")
+    else:
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as f:
+                manifest = json.load(f)
+        except Exception as exc:
+            errors.append(f"[HD TEXTURES MANIFEST JSON FAIL] assets/packs/pack_hd_textures/hd_textures_manifest.json: {exc}")
+            manifest = None
+
+        if isinstance(manifest, dict):
+            if manifest.get("pack_id") != "pack_hd_textures":
+                errors.append(
+                    f"[HD TEXTURES MANIFEST INVALID] pack_id={manifest.get('pack_id')!r}, expected 'pack_hd_textures'"
+                )
+            pbr_set_count = int(manifest.get("pbr_set_count", 0) or 0)
+            hdri_count = int(manifest.get("hdri_count", 0) or 0)
+            if pbr_set_count < 7:
+                errors.append(f"[HD TEXTURES MANIFEST INVALID] pbr_set_count={pbr_set_count}, expected >= 7")
+            if hdri_count < 5:
+                errors.append(f"[HD TEXTURES MANIFEST INVALID] hdri_count={hdri_count}, expected >= 5")
+
+            textures = manifest.get("textures")
+            if not isinstance(textures, list) or len(textures) < 21:
+                errors.append(f"[HD TEXTURES MANIFEST INVALID] textures list must have >= 21 entries (7 PBR sets x 3 maps)")
+            else:
+                for idx, entry in enumerate(textures):
+                    if not isinstance(entry, dict) or not isinstance(entry.get("path"), str) or not entry["path"].strip():
+                        errors.append(f"[HD TEXTURES MANIFEST INVALID] textures[{idx}] missing valid 'path'")
+                        continue
+                    rel_p = entry["path"].strip().replace("\\", "/").lstrip("/")
+                    target_abs = os.path.abspath(os.path.join(pack_dir_abs, rel_p))
+                    try:
+                        in_pack = os.path.commonpath([pack_dir_abs, target_abs]) == pack_dir_abs
+                    except ValueError:
+                        in_pack = False
+                    if not in_pack or not os.path.isfile(target_abs) or os.path.getsize(target_abs) < 1024:
+                        if require_assets:
+                            errors.append(f"[HD TEXTURES FILE MISSING/EMPTY] assets/packs/pack_hd_textures/{rel_p}")
+                        continue
+                    with open(target_abs, "rb") as tf:
+                        hdr = tf.read(8)
+                    low = rel_p.lower()
+                    if low.endswith(".jpg") or low.endswith(".jpeg"):
+                        if not hdr.startswith(b"\xff\xd8"):
+                            errors.append(f"[HD TEXTURES CORRUPT JPG] assets/packs/pack_hd_textures/{rel_p}")
+                            continue
+                    elif low.endswith(".png"):
+                        if not hdr.startswith(b"\x89PNG\r\n\x1a\n"):
+                            errors.append(f"[HD TEXTURES CORRUPT PNG] assets/packs/pack_hd_textures/{rel_p}")
+                            continue
+                    tex_verified += 1
+
+            hdris = manifest.get("hdris")
+            if not isinstance(hdris, list) or len(hdris) < 5:
+                errors.append(f"[HD TEXTURES MANIFEST INVALID] hdris list must have >= 5 entries")
+            else:
+                for idx, entry in enumerate(hdris):
+                    if not isinstance(entry, dict) or not isinstance(entry.get("path"), str) or not entry["path"].strip():
+                        errors.append(f"[HD TEXTURES MANIFEST INVALID] hdris[{idx}] missing valid 'path'")
+                        continue
+                    rel_p = entry["path"].strip().replace("\\", "/").lstrip("/")
+                    target_abs = os.path.abspath(os.path.join(pack_dir_abs, rel_p))
+                    try:
+                        in_pack = os.path.commonpath([pack_dir_abs, target_abs]) == pack_dir_abs
+                    except ValueError:
+                        in_pack = False
+                    if not in_pack or not os.path.isfile(target_abs) or os.path.getsize(target_abs) < 1024:
+                        if require_assets:
+                            errors.append(f"[HD HDRI FILE MISSING/EMPTY] assets/packs/pack_hd_textures/{rel_p}")
+                        continue
+                    with open(target_abs, "rb") as hf:
+                        hdr = hf.read(16)
+                    if not (hdr.startswith(b"#?RADIANCE") or hdr.startswith(b"#?RGBE")):
+                        errors.append(f"[HD HDRI CORRUPT] assets/packs/pack_hd_textures/{rel_p}")
+                        continue
+                    hdri_verified += 1
+        elif manifest is not None:
+            errors.append("[HD TEXTURES MANIFEST INVALID] hd_textures_manifest.json root must be a JSON object")
+
+    print(
+        f"[AUDIT] V3.9.0 HD Textures DLC Pack (pack_hd_textures): 2K PBR maps={tex_verified}, "
+        f"2K HDRIs={hdri_verified}, Wave7 probe preserved={probe_ok}."
+    )
+    return errors
+
+
 def check_v2_hdris_and_pbr(require_assets: bool) -> list[str]:
     errors: list[str] = []
     hdri_ok = 0
@@ -534,6 +651,7 @@ def main() -> int:
     errors.extend(check_v2_hdris_and_pbr(require_assets))
     errors.extend(check_v35_dlc_structure())
     errors.extend(check_v37_hq_audio_pack(require_assets))
+    errors.extend(check_v39_hd_textures_pack(require_assets))
     if errors:
         for e in errors:
             print(e, file=sys.stderr)

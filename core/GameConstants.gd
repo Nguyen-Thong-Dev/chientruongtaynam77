@@ -188,6 +188,13 @@ const DLC_BASE_IPA_TARGET_MB: int = 150
 const DLC_PACK_HD_TEXTURES: String = "pack_hd_textures"
 const DLC_PACK_AUDIO_HQ: String = "pack_audio_hq"
 const DLC_AUDIO_HQ_MANIFEST_PATH: String = "res://assets/packs/pack_audio_hq/audio_hq_manifest.json"
+const DLC_HD_TEXTURES_MANIFEST_PATH: String = "res://assets/packs/pack_hd_textures/hd_textures_manifest.json"
+
+# V3.9.0 Mid-Mission Checkpoint & Enterable Indochina Architecture Kit Paths
+const CHECKPOINT_SAVE_PATH: String = "user://cttn77_checkpoint.json"
+const ENTERABLE_STILT_HOUSE_GLB: String = "res://assets/models/env/indochina_stilt_house_enterable.glb"
+const ENTERABLE_COLONNADE_GLB: String = "res://assets/models/env/indochina_colonnade_enterable.glb"
+const ENTERABLE_BUNKER_AFRAME_GLB: String = "res://assets/models/env/indochina_bunker_aframe_enterable.glb"
 
 enum DLCPackStatus {
 	NOT_INSTALLED = 0,

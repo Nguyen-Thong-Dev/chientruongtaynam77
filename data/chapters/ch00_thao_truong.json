@@ -112,20 +112,8 @@
 	"static_props": [
 		{
 			"model": "res://assets/models/env/stilt_house.glb",
-			"pos": [-15.0, 0.0, 28.0],
-			"rot_y": 80.0,
-			"collider": [5.8, 4.6, 4.4]
-		},
-		{
-			"model": "res://assets/models/env/stilt_house.glb",
 			"pos": [22.5, 0.0, 12.0],
 			"rot_y": -82.0,
-			"collider": [5.8, 4.6, 4.4]
-		},
-		{
-			"model": "res://assets/models/env/stilt_house.glb",
-			"pos": [-16.0, 0.0, -24.0],
-			"rot_y": 92.0,
 			"collider": [5.8, 4.6, 4.4]
 		},
 		{
@@ -133,6 +121,26 @@
 			"pos": [0.0, 0.0, -44.0],
 			"rot_y": 0.0,
 			"collider": [6.2, 6.0, 1.35]
+		}
+	],
+	"enterable_structures": [
+		{
+			"id": "ch00_stilt_enter_01",
+			"type": "stilt_house_enterable",
+			"pos": [-15.5, 0.0, 26.0],
+			"rot_y": -90.0
+		},
+		{
+			"id": "ch00_colonnade_enter_01",
+			"type": "colonnade_enterable",
+			"pos": [-16.0, 0.0, 2.0],
+			"rot_y": -90.0
+		},
+		{
+			"id": "ch00_bunker_aframe_01",
+			"type": "bunker_aframe_enterable",
+			"pos": [-13.5, 0.0, -20.0],
+			"rot_y": -25.0
 		}
 	],
 	"foliage": {
@@ -195,6 +203,49 @@
 		[-3.0, 0.0, -10.0]
 	],
 	"vehicles": [],
+	"setpieces": [
+		{
+			"id": "sp_ch00_briefing_banner",
+			"trigger_type": "objective_start",
+			"trigger_value": "obj_ch00_01",
+			"zone_pos": [0.0, 0.0, 48.0],
+			"zone_radius": 0.0,
+			"once": true,
+			"actions": [
+				{
+					"type": "banner",
+					"title": "THAO TRƯỜNG RỪNG KHỘP TÂY NINH",
+					"subtitle": "TIỂU ĐỘI 3 BÃO LỬA - DIỄN TẬP TÁC CHIẾN THỰC ĐỊA",
+					"duration": 3.0
+				}
+			]
+		},
+		{
+			"id": "sp_ch00_bunker_assault",
+			"trigger_type": "objective_start",
+			"trigger_value": "obj_ch00_02",
+			"zone_pos": [0.0, 0.0, -32.0],
+			"zone_radius": 0.0,
+			"once": true,
+			"actions": [
+				{
+					"type": "banner",
+					"title": "ĐỢT 2: ĐÁNH CHIẾM LÔ CỐT TUYẾN BẮC",
+					"subtitle": "PHỐI HỢP TIỂU ĐỘI 3 - DÙNG B41 HOẶC CỐI 82MM PHÁ SẬP LÔ CỐT",
+					"duration": 3.0
+				},
+				{
+					"type": "camera_shake",
+					"intensity": 0.22
+				},
+				{
+					"type": "checkpoint",
+					"checkpoint_id": "cp_ch00_obj2",
+					"label_vi": "TIẾP CẬN TUYẾN BẮC"
+				}
+			]
+		}
+	],
 	"objectives": [
 		{
 			"id": "obj_ch00_01",

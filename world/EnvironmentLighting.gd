@@ -23,7 +23,14 @@ var _sun_light: DirectionalLight3D = null
 var _fill_light: DirectionalLight3D = null
 
 var _hdri_cache: Dictionary = {}
+var _base_hdri_path: String = ""
 var _active_hdri_path: String = ""
+var _last_sky_energy_mult: float = 0.88
+var _last_sky_yaw_deg: float = 0.0
+var _last_fallback_top: Color = Color(0.18, 0.31, 0.52)
+var _last_fallback_horizon: Color = Color(0.88, 0.62, 0.36)
+var _last_fallback_ground_bottom: Color = Color(0.14, 0.11, 0.08)
+var _last_fallback_ground_horizon: Color = Color(0.56, 0.42, 0.26)
 var _current_chapter_id: String = ""
 var _sky_reflection_color: Color = Color(0.55, 0.62, 0.68)
 var _chapter_base_brightness: float = 1.0
@@ -45,6 +52,7 @@ func _exit_tree() -> void:
 	if _panorama_sky_mat != null:
 		_panorama_sky_mat.panorama = null
 	_hdri_cache.clear()
+	_base_hdri_path = ""
 	_active_hdri_path = ""
 
 
@@ -61,6 +69,12 @@ func _connect_event_bus() -> void:
 		eb.connect("graphics_settings_changed", _on_graphics_settings_changed)
 	if eb.has_signal("display_settings_changed") and not eb.is_connected("display_settings_changed", _on_display_settings_changed):
 		eb.connect("display_settings_changed", _on_display_settings_changed)
+	if eb.has_signal("dlc_hd_textures_toggled") and not eb.is_connected("dlc_hd_textures_toggled", _on_dlc_hd_textures_toggled):
+		eb.connect("dlc_hd_textures_toggled", _on_dlc_hd_textures_toggled)
+	if eb.has_signal("dlc_pack_installed") and not eb.is_connected("dlc_pack_installed", _on_dlc_pack_installed):
+		eb.connect("dlc_pack_installed", _on_dlc_pack_installed)
+	if eb.has_signal("dlc_pack_deleted") and not eb.is_connected("dlc_pack_deleted", _on_dlc_pack_deleted):
+		eb.connect("dlc_pack_deleted", _on_dlc_pack_deleted)
 	_signals_connected = true
 
 
@@ -73,6 +87,12 @@ func _disconnect_event_bus() -> void:
 			eb.disconnect("graphics_settings_changed", _on_graphics_settings_changed)
 		if eb.has_signal("display_settings_changed") and eb.is_connected("display_settings_changed", _on_display_settings_changed):
 			eb.disconnect("display_settings_changed", _on_display_settings_changed)
+		if eb.has_signal("dlc_hd_textures_toggled") and eb.is_connected("dlc_hd_textures_toggled", _on_dlc_hd_textures_toggled):
+			eb.disconnect("dlc_hd_textures_toggled", _on_dlc_hd_textures_toggled)
+		if eb.has_signal("dlc_pack_installed") and eb.is_connected("dlc_pack_installed", _on_dlc_pack_installed):
+			eb.disconnect("dlc_pack_installed", _on_dlc_pack_installed)
+		if eb.has_signal("dlc_pack_deleted") and eb.is_connected("dlc_pack_deleted", _on_dlc_pack_deleted):
+			eb.disconnect("dlc_pack_deleted", _on_dlc_pack_deleted)
 	_signals_connected = false
 
 
@@ -82,6 +102,45 @@ func _on_graphics_settings_changed(_preset: String) -> void:
 
 func _on_display_settings_changed() -> void:
 	apply_graphics_and_display_settings()
+
+
+func _on_dlc_hd_textures_toggled(_enabled: bool) -> void:
+	reload_hd_sky()
+
+
+func _on_dlc_pack_installed(pack_id: String) -> void:
+	if pack_id == GameConstants.DLC_PACK_HD_TEXTURES:
+		reload_hd_sky()
+
+
+func _on_dlc_pack_deleted(pack_id: String, _freed_bytes: int) -> void:
+	if pack_id == GameConstants.DLC_PACK_HD_TEXTURES:
+		reload_hd_sky()
+
+
+func reload_hd_sky() -> bool:
+	_ensure_rig()
+	_hdri_cache.clear()
+	if _base_hdri_path.is_empty():
+		if not _current_chapter_id.is_empty():
+			apply_chapter_preset(_current_chapter_id)
+			return not _active_hdri_path.is_empty()
+		return false
+	_apply_chapter_sky(
+		_base_hdri_path,
+		_last_sky_energy_mult,
+		_last_sky_yaw_deg,
+		_last_fallback_top,
+		_last_fallback_horizon,
+		_last_fallback_ground_bottom,
+		_last_fallback_ground_horizon
+	)
+	apply_graphics_and_display_settings()
+	return not _active_hdri_path.is_empty()
+
+
+func is_using_hd_hdri() -> bool:
+	return _active_hdri_path.begins_with("res://assets/packs/pack_hd_textures/")
 
 
 func apply_graphics_and_display_settings() -> void:
@@ -232,22 +291,40 @@ func _resolve_dlc_asset(res_path: String) -> String:
 	return res_path
 
 
-func _load_hdri_cached(hdr_path: String) -> Texture2D:
-	if hdr_path.is_empty():
+func _load_hdri_from_resolved_path(resolved_path: String) -> Texture2D:
+	if resolved_path.is_empty():
 		return null
-	var resolved_path: String = _resolve_dlc_asset(hdr_path)
 	if _hdri_cache.has(resolved_path):
 		var cached: Variant = _hdri_cache[resolved_path]
 		if cached is Texture2D:
 			return cached as Texture2D
 		_hdri_cache.erase(resolved_path)
-	if not ResourceLoader.exists(resolved_path):
+	if ResourceLoader.exists(resolved_path):
+		var res: Resource = ResourceLoader.load(resolved_path)
+		if res is Texture2D:
+			var tex: Texture2D = res as Texture2D
+			_hdri_cache[resolved_path] = tex
+			return tex
+	# Fallback for runtime-mounted .pck raw HDRI assets without baked .import metadata
+	if FileAccess.file_exists(resolved_path):
+		var img: Image = Image.new()
+		if img.load(resolved_path) == OK and not img.is_empty():
+			var dyn_tex: ImageTexture = ImageTexture.create_from_image(img)
+			if dyn_tex != null:
+				_hdri_cache[resolved_path] = dyn_tex
+				return dyn_tex
+	return null
+
+
+func _load_hdri_cached(hdr_path: String) -> Texture2D:
+	if hdr_path.is_empty():
 		return null
-	var res: Resource = ResourceLoader.load(resolved_path)
-	if res is Texture2D:
-		var tex: Texture2D = res as Texture2D
-		_hdri_cache[resolved_path] = tex
+	var resolved_path: String = _resolve_dlc_asset(hdr_path)
+	var tex: Texture2D = _load_hdri_from_resolved_path(resolved_path)
+	if tex != null:
 		return tex
+	if resolved_path != hdr_path:
+		return _load_hdri_from_resolved_path(hdr_path)
 	return null
 
 
@@ -260,7 +337,21 @@ func _apply_chapter_sky(
 	fallback_ground_bottom: Color,
 	fallback_ground_horizon: Color
 ) -> void:
-	var hdr_tex: Texture2D = _load_hdri_cached(hdr_path)
+	_base_hdri_path = hdr_path
+	_last_sky_energy_mult = energy_mult
+	_last_sky_yaw_deg = sky_yaw_deg
+	_last_fallback_top = fallback_top
+	_last_fallback_horizon = fallback_horizon
+	_last_fallback_ground_bottom = fallback_ground_bottom
+	_last_fallback_ground_horizon = fallback_ground_horizon
+
+	var resolved_path: String = _resolve_dlc_asset(hdr_path)
+	var active_path: String = resolved_path
+	var hdr_tex: Texture2D = _load_hdri_from_resolved_path(resolved_path)
+	if hdr_tex == null and resolved_path != hdr_path:
+		active_path = hdr_path
+		hdr_tex = _load_hdri_from_resolved_path(hdr_path)
+
 	_sky.radiance_size = Sky.RADIANCE_SIZE_128
 	if hdr_tex != null:
 		_panorama_sky_mat.panorama = hdr_tex
@@ -268,7 +359,7 @@ func _apply_chapter_sky(
 		_panorama_sky_mat.filter = true
 		_sky.sky_material = _panorama_sky_mat
 		_env.sky_rotation = Vector3(0.0, deg_to_rad(sky_yaw_deg), 0.0)
-		_active_hdri_path = hdr_path
+		_active_hdri_path = active_path
 	else:
 		_fallback_sky_mat.sky_top_color = fallback_top
 		_fallback_sky_mat.sky_horizon_color = fallback_horizon

@@ -3,18 +3,18 @@
   "updated_at": "2026-12-17T00:00:00Z",
   "engine_version": "4.7.2",
   "min_app_version": "3.5.0",
-  "release_tag": "dlc-v3.7.0",
+  "release_tag": "dlc-v3.9.0",
   "packs": [
     {
       "id": "pack_hd_textures",
       "title_vi": "Gói Đồ Họa Cao Cấp (PBR 2K & Bầu Trời HD)",
       "description_vi": "Nâng cấp bề mặt địa hình, vũ khí, công sự lên chuẩn PBR 2K nén ASTC tối ưu cho Apple Metal.",
       "category": "graphics",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "engine_version": "4.7.2",
       "size_bytes": 0,
       "sha256": "",
-      "download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v3.5.0/pack_hd_textures.pck",
+      "download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v3.9.0/pack_hd_textures.pck",
       "replace_files": true,
       "required_for_chapters": [],
       "coming_soon": true

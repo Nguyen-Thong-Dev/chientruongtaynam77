@@ -5,6 +5,8 @@ extends Node
 # Orchestrates chapter vehicles, sequential tactical objectives, enemy wave spawning,
 # Battlefield-style dynamic combat intensity, setpieces, stats/rank scoring & defeat evaluation.
 
+const SetpieceDirectorClass = preload("res://gameplay/SetpieceDirector.gd")
+
 const DEFAULT_CAPTURE_RADIUS: float = 9.5
 const DEFAULT_CAPTURE_TIME: float = 6.5
 const CH01_FLARE_INTERVAL: float = 22.0
@@ -62,6 +64,11 @@ var _ch01_flare_timer: float = 0.0
 var _ch01_flare_side: float = 1.0
 var _player_downed_elapsed: float = 0.0
 
+var _setpiece_director: SetpieceDirectorClass = null
+var _owns_setpiece_director: bool = false
+var _restoring_checkpoint: bool = false
+var _checkpoint_saved_for_obj_idx: int = -1
+
 var _cached_eb: Node = null
 var _cached_state: Node = null
 var _cached_catalog: Node = null
@@ -111,17 +118,202 @@ func _audio() -> Node:
 func _ready() -> void:
 	if not is_in_group("mission_director"):
 		add_to_group("mission_director")
+	_ensure_setpiece_director()
 
 
 func _exit_tree() -> void:
 	cleanup_mission()
+	if not _owns_setpiece_director:
+		_setpiece_director = null
+	_cached_eb = null
+	_cached_state = null
+	_cached_catalog = null
+	_cached_audio = null
 
 
 # ==============================================================================
 # PUBLIC API
 # ==============================================================================
 
+func set_setpiece_director(sd: SetpieceDirectorClass) -> void:
+	if sd == _setpiece_director:
+		return
+	if _owns_setpiece_director and is_instance_valid(_setpiece_director):
+		_setpiece_director.reset()
+		_setpiece_director.queue_free()
+	_setpiece_director = sd
+	_owns_setpiece_director = false
+
+
+func get_setpiece_director() -> SetpieceDirectorClass:
+	return _ensure_setpiece_director()
+
+
+func _ensure_setpiece_director() -> SetpieceDirectorClass:
+	if is_instance_valid(_setpiece_director):
+		return _setpiece_director
+	var sd: SetpieceDirectorClass = SetpieceDirectorClass.new()
+	sd.name = "SetpieceDirector"
+	add_child(sd)
+	_setpiece_director = sd
+	_owns_setpiece_director = true
+	return _setpiece_director
+
+
 func start_chapter(
+	chapter_data: Dictionary,
+	world_root: Node3D,
+	level_builder: Node,
+	player_ref: PlayerController,
+	ballistics_ref: ProjectileBallistics,
+	destructibles_map: Dictionary
+) -> void:
+	_begin_chapter_internal(chapter_data, world_root, level_builder, player_ref, ballistics_ref, destructibles_map)
+
+	_restoring_checkpoint = false
+	_checkpoint_saved_for_obj_idx = -1
+
+	if _objectives.size() > 0:
+		_activate_objective(0)
+	else:
+		_finish_mission_victory()
+
+
+func start_chapter_from_checkpoint(
+	chapter_data: Dictionary,
+	world_root: Node3D,
+	level_builder: Node,
+	player_ref: PlayerController,
+	ballistics_ref: ProjectileBallistics,
+	destructibles_map: Dictionary,
+	checkpoint_data: Dictionary
+) -> bool:
+	if chapter_data.is_empty() or checkpoint_data.is_empty():
+		return false
+
+	var ch_id: String = str(chapter_data.get("chapter_id", "")).strip_edges()
+	var cp_ch_id: String = str(checkpoint_data.get("chapter_id", "")).strip_edges()
+	if not cp_ch_id.is_empty() and not ch_id.is_empty() and cp_ch_id != ch_id:
+		return false
+
+	_begin_chapter_internal(chapter_data, world_root, level_builder, player_ref, ballistics_ref, destructibles_map)
+
+	# Restore accumulated mission telemetry
+	var stats_v: Variant = checkpoint_data.get("mission_stats", {})
+	if stats_v is Dictionary:
+		var st: Dictionary = stats_v as Dictionary
+		kills = maxi(0, int(st.get("kills", 0)))
+		headshots = maxi(0, int(st.get("headshots", 0)))
+		squad_revives = maxi(0, int(st.get("squad_revives", st.get("revives", 0))))
+		destructibles_breached = maxi(0, int(st.get("destructibles_breached", st.get("destructibles", 0))))
+		vehicles_destroyed = maxi(0, int(st.get("vehicles_destroyed", 0)))
+		elapsed_sec = maxf(0.0, float(st.get("elapsed_sec", st.get("time_sec", 0.0))))
+		score = maxi(0, int(st.get("score", 0)))
+
+	# Restore already-triggered setpiece IDs BEFORE activating the target objective so nothing replays
+	var trig_v: Variant = checkpoint_data.get("triggered_setpieces", [])
+	if trig_v is Array and is_instance_valid(_setpiece_director):
+		_setpiece_director.restore_triggered_ids(trig_v as Array)
+
+	# Restore player checkpoint state (position/yaw/hp/loadout) if present in checkpoint payload
+	_apply_checkpoint_player_state(checkpoint_data)
+
+	_restoring_checkpoint = true
+	_checkpoint_saved_for_obj_idx = -1
+
+	if _objectives.size() > 0:
+		var raw_idx: int = int(checkpoint_data.get("objective_index", 0))
+		var target_idx: int = clampi(raw_idx, 0, maxi(0, _objectives.size() - 1))
+		_activate_objective(target_idx)
+	else:
+		_finish_mission_victory()
+
+	_restoring_checkpoint = false
+	return true
+
+
+func save_checkpoint(
+	checkpoint_id: String,
+	label_vi: String = "",
+	squad_refs: Array = []
+) -> Dictionary:
+	if _chapter_id.is_empty():
+		return {}
+
+	var obj_idx: int = maxi(_active_objective_index, 0)
+	var resolved_cp_id: String = checkpoint_id.strip_edges()
+	if resolved_cp_id.is_empty():
+		var obj_id: String = str(_active_objective.get("id", "obj_%02d" % obj_idx))
+		resolved_cp_id = "cp_%s_%s" % [_chapter_id, obj_id]
+
+	var resolved_label: String = label_vi.strip_edges()
+	if resolved_label.is_empty():
+		resolved_label = str(_active_objective.get("title", "ĐIỂM LƯU %d" % (obj_idx + 1))).strip_edges()
+
+	var player_state: Dictionary = _capture_player_checkpoint_state()
+	var squad_positions: Array = _capture_squad_positions(squad_refs)
+	var mission_stats: Dictionary = {
+		"kills": kills,
+		"headshots": headshots,
+		"squad_revives": squad_revives,
+		"destructibles_breached": destructibles_breached,
+		"vehicles_destroyed": vehicles_destroyed,
+		"elapsed_sec": elapsed_sec,
+		"score": score,
+	}
+
+	var triggered_arr: Array = []
+	if is_instance_valid(_setpiece_director):
+		for sid in _setpiece_director.get_triggered_ids():
+			triggered_arr.append(sid)
+
+	var diff: int = GameConstants.Difficulty.CUU_BINH
+	var cs: Node = _state()
+	if cs != null:
+		var diff_v: Variant = cs.get("difficulty")
+		if diff_v != null:
+			diff = clampi(int(diff_v), GameConstants.Difficulty.CHIEN_SI, GameConstants.Difficulty.THUC_TE)
+
+	var weapon_slots_raw: Variant = player_state.get("weapon_slots", [])
+	var weapon_slots_copy: Array = (weapon_slots_raw as Array).duplicate(true) if weapon_slots_raw is Array else []
+	var ammo_store_raw: Variant = player_state.get("ammo_store", {})
+	var ammo_store_copy: Dictionary = (ammo_store_raw as Dictionary).duplicate(true) if ammo_store_raw is Dictionary else {}
+	var pos_raw: Variant = player_state.get("player_pos", [0.0, 0.0, 0.0])
+	var pos_arr: Array = (pos_raw as Array).duplicate(true) if pos_raw is Array else [0.0, 0.0, 0.0]
+
+	var payload: Dictionary = {
+		"chapter_id": _chapter_id,
+		"checkpoint_id": resolved_cp_id,
+		"objective_index": _active_objective_index,
+		"label_vi": resolved_label,
+		"player_pos": pos_arr,
+		"player_yaw": float(player_state.get("player_yaw", 0.0)),
+		"player_hp": float(player_state.get("player_hp", 100.0)),
+		"weapon_slots": weapon_slots_copy,
+		"current_slot": int(player_state.get("current_slot", 0)),
+		"ammo_store": ammo_store_copy,
+		"frags": int(player_state.get("frags", 0)),
+		"smokes": int(player_state.get("smokes", 0)),
+		"player": player_state.duplicate(true),
+		"squad_positions": squad_positions,
+		"mission_stats": mission_stats,
+		"triggered_setpieces": triggered_arr,
+		"difficulty": diff,
+	}
+
+	if cs != null and cs.has_method("save_active_checkpoint"):
+		cs.call("save_active_checkpoint", payload)
+
+	_checkpoint_saved_for_obj_idx = _active_objective_index
+
+	var eb: Node = _eb()
+	if eb != null and eb.has_signal("checkpoint_reached"):
+		eb.emit_signal("checkpoint_reached", resolved_cp_id, _active_objective_index, resolved_label)
+
+	return payload
+
+
+func _begin_chapter_internal(
 	chapter_data: Dictionary,
 	world_root: Node3D,
 	level_builder: Node,
@@ -179,17 +371,15 @@ func start_chapter(
 	_mission_active = true
 	_mission_finished = false
 
+	var sd: SetpieceDirectorClass = _ensure_setpiece_director()
+	sd.configure(_chapter_data, _player, _ballistics, self)
+
 	_connect_event_bus()
 	_spawn_chapter_vehicles()
 
 	var eb: Node = _eb()
 	if eb != null:
 		eb.emit_signal("combat_intensity_changed", _combat_intensity)
-
-	if _objectives.size() > 0:
-		_activate_objective(0)
-	else:
-		_finish_mission_victory()
 
 
 func get_active_objective() -> Dictionary:
@@ -210,6 +400,22 @@ func get_alive_enemy_count() -> int:
 		if is_instance_valid(en) and en.is_alive() and not en.is_in_group("range_target"):
 			count += 1
 	return count
+
+
+func get_alive_objective_enemy_count() -> int:
+	return _count_alive_objective_enemies()
+
+
+func get_objective_initial_enemy_count() -> int:
+	return _objective_initial_enemy_count
+
+
+func get_level_builder() -> Node:
+	return _level_builder
+
+
+func get_active_target_pos() -> Vector3:
+	return _active_target_pos
 
 
 func get_stats() -> Dictionary:
@@ -301,8 +507,12 @@ func _retire_enemy_safely(en: EnemyAIController) -> void:
 
 func cleanup_mission() -> void:
 	_disconnect_event_bus()
+	if is_instance_valid(_setpiece_director):
+		_setpiece_director.reset()
 	_mission_active = false
 	_mission_finished = false
+	_restoring_checkpoint = false
+	_checkpoint_saved_for_obj_idx = -1
 	_active_objective_index = -1
 	_active_objective = {}
 	_active_target_pos = Vector3.ZERO
@@ -517,6 +727,15 @@ func _activate_objective(idx: int) -> void:
 
 	_emit_radio_spec(_active_objective.get("radio_on_start", null), 2)
 
+	if is_instance_valid(_setpiece_director):
+		_setpiece_director.evaluate_event("objective_start", obj_id)
+
+	# Auto-save Mid-Mission Checkpoint whenever advancing to a subsequent objective during normal play
+	# (Skip when restoring from a checkpoint or if an objective_start setpiece already saved one)
+	if idx > 0 and not _restoring_checkpoint and _checkpoint_saved_for_obj_idx != idx:
+		var auto_cp_id: String = "cp_%s_%s" % [_chapter_id, obj_id]
+		save_checkpoint(auto_cp_id, title)
+
 	# Chapter 1 (Xa Mat 1977 Monsoon Night): launch tactical orange parachute flare over active objective
 	if _chapter_id == "ch01_xa_mat_1977":
 		_trigger_ch01_flare(_active_target_pos)
@@ -541,8 +760,13 @@ func _complete_current_objective() -> void:
 
 	_emit_radio_spec(_active_objective.get("radio_on_complete", null), 2)
 
+	if is_instance_valid(_setpiece_director):
+		_setpiece_director.evaluate_event("objective_complete", obj_id)
+
 	if setpiece_id != "":
-		_execute_setpiece(setpiece_id, setpiece_desc)
+		var already_ran: bool = is_instance_valid(_setpiece_director) and _setpiece_director.has_triggered(setpiece_id)
+		if not already_ran:
+			_execute_setpiece(setpiece_id, setpiece_desc)
 
 	var next_idx: int = _active_objective_index + 1
 	if next_idx < _objectives.size():
@@ -572,8 +796,11 @@ func _finish_mission_victory() -> void:
 	var final_stats: Dictionary = get_stats()
 
 	var cs: Node = _state()
-	if cs != null and cs.has_method("record_chapter_victory"):
-		cs.call("record_chapter_victory", _chapter_id, final_stats)
+	if cs != null:
+		if cs.has_method("clear_active_checkpoint"):
+			cs.call("clear_active_checkpoint", true)
+		if cs.has_method("record_chapter_victory"):
+			cs.call("record_chapter_victory", _chapter_id, final_stats)
 
 	var eb: Node = _eb()
 	if eb != null:
@@ -1044,6 +1271,213 @@ func _find_environment_lighting() -> EnvironmentLighting:
 			if child is EnvironmentLighting and is_instance_valid(child):
 				return child as EnvironmentLighting
 	return null
+
+
+func _capture_player_checkpoint_state() -> Dictionary:
+	var out: Dictionary = {
+		"player_pos": [0.0, 0.0, 0.0],
+		"player_yaw": 0.0,
+		"player_hp": 100.0,
+		"weapon_slots": [],
+		"current_slot": 0,
+		"ammo_store": {},
+		"frags": 0,
+		"smokes": 0,
+	}
+	if not is_instance_valid(_player):
+		return out
+
+	var exported: Dictionary = {}
+	if _player.has_method("export_checkpoint_state"):
+		var raw_exp: Variant = _player.call("export_checkpoint_state")
+		if raw_exp is Dictionary:
+			exported = _sanitize_json_dict(raw_exp as Dictionary)
+			for k in exported.keys():
+				out[k] = exported[k]
+
+	if exported.has("player_pos"):
+		out["player_pos"] = _vec3_or_arr_to_arr(exported["player_pos"], _vec3_to_arr(_player.global_position))
+	elif exported.has("pos"):
+		out["player_pos"] = _vec3_or_arr_to_arr(exported["pos"], _vec3_to_arr(_player.global_position))
+	else:
+		out["player_pos"] = _vec3_to_arr(_player.global_position)
+
+	if exported.has("player_yaw"):
+		out["player_yaw"] = float(exported["player_yaw"])
+	elif exported.has("yaw"):
+		out["player_yaw"] = float(exported["yaw"])
+	else:
+		out["player_yaw"] = float(_player.rotation.y)
+
+	if exported.has("player_hp"):
+		out["player_hp"] = float(exported["player_hp"])
+	elif exported.has("hp"):
+		out["player_hp"] = float(exported["hp"])
+	else:
+		out["player_hp"] = float(_player.current_hp)
+
+	var w_sub: Dictionary = {}
+	var raw_w_sub: Variant = exported.get("weapon", null)
+	if raw_w_sub is Dictionary:
+		w_sub = raw_w_sub as Dictionary
+
+	if w_sub.has("weapon_slots") and w_sub["weapon_slots"] is Array:
+		out["weapon_slots"] = (w_sub["weapon_slots"] as Array).duplicate(true)
+	if w_sub.has("current_slot"):
+		out["current_slot"] = int(w_sub["current_slot"])
+	if w_sub.has("ammo_store") and w_sub["ammo_store"] is Dictionary:
+		out["ammo_store"] = (w_sub["ammo_store"] as Dictionary).duplicate(true)
+	if w_sub.has("frags"):
+		out["frags"] = int(w_sub["frags"])
+	if w_sub.has("smokes"):
+		out["smokes"] = int(w_sub["smokes"])
+
+	var ws: WeaponSystem = _player.get_weapon_system() if _player.has_method("get_weapon_system") else _player.weapon_system
+	if is_instance_valid(ws):
+		if not exported.has("weapon_slots") and not w_sub.has("weapon_slots"):
+			var slots_arr: Array = []
+			for wid in ws.weapon_slots:
+				slots_arr.append(str(wid))
+			out["weapon_slots"] = slots_arr
+		if not exported.has("current_slot") and not w_sub.has("current_slot"):
+			out["current_slot"] = int(ws.current_slot)
+		if not exported.has("ammo_store") and not w_sub.has("ammo_store"):
+			var raw_ammo: Variant = ws.get("_ammo_store")
+			var ammo_copy: Dictionary = {}
+			if raw_ammo is Dictionary:
+				for wid_k in (raw_ammo as Dictionary).keys():
+					var entry_v: Variant = (raw_ammo as Dictionary)[wid_k]
+					if entry_v is Dictionary:
+						var ed: Dictionary = entry_v as Dictionary
+						ammo_copy[str(wid_k)] = {
+							"mag": int(ed.get("mag", 0)),
+							"reserve": int(ed.get("reserve", 0)),
+							"mag_size": int(ed.get("mag_size", 0)),
+							"reserve_max": int(ed.get("reserve_max", 0)),
+						}
+			out["ammo_store"] = ammo_copy
+		if not exported.has("frags") and not w_sub.has("frags"):
+			out["frags"] = int(ws.frag_count)
+		if not exported.has("smokes") and not w_sub.has("smokes"):
+			out["smokes"] = int(ws.smoke_count)
+
+	return out
+
+
+func _capture_squad_positions(squad_refs: Array) -> Array:
+	var source_nodes: Array = []
+	if not squad_refs.is_empty():
+		source_nodes = squad_refs
+	elif is_inside_tree():
+		var tree: SceneTree = get_tree()
+		if tree != null:
+			source_nodes = tree.get_nodes_in_group("squad")
+
+	var out: Array = []
+	for item in source_nodes:
+		if not (item is Node3D) or not is_instance_valid(item):
+			continue
+		var sq: Node3D = item as Node3D
+		var mid: String = str(sq.get("member_id")) if sq.get("member_id") != null else sq.name
+		var cs_label: String = str(sq.get("callsign")) if sq.get("callsign") != null else sq.name
+		var hp_val: float = 100.0
+		var dmg_v: Variant = sq.get("damageable")
+		if dmg_v is Object and is_instance_valid(dmg_v):
+			var cur_hp_v: Variant = (dmg_v as Object).get("current_hp")
+			if cur_hp_v != null:
+				hp_val = float(cur_hp_v)
+		elif sq.get("max_hp") != null:
+			hp_val = float(sq.get("max_hp"))
+		var downed_val: bool = bool(sq.get("is_downed")) if sq.get("is_downed") != null else false
+		var dead_val: bool = bool(sq.get("is_dead")) if sq.get("is_dead") != null else false
+		out.append({
+			"member_id": mid,
+			"callsign": cs_label,
+			"pos": _vec3_to_arr(sq.global_position),
+			"yaw": float(sq.rotation.y),
+			"hp": hp_val,
+			"is_downed": downed_val,
+			"is_dead": dead_val,
+		})
+	return out
+
+
+func _apply_checkpoint_player_state(checkpoint_data: Dictionary) -> void:
+	if not is_instance_valid(_player):
+		return
+
+	var merged: Dictionary = {}
+	var p_sub: Variant = checkpoint_data.get("player", null)
+	if p_sub is Dictionary:
+		merged = (p_sub as Dictionary).duplicate(true)
+
+	for key_name in ["player_pos", "player_yaw", "player_hp", "weapon_slots", "current_slot", "ammo_store", "frags", "smokes"]:
+		if checkpoint_data.has(key_name) and not merged.has(key_name):
+			merged[key_name] = checkpoint_data[key_name]
+
+	if merged.is_empty():
+		return
+
+	if _player.has_method("restore_checkpoint_state"):
+		_player.call("restore_checkpoint_state", merged)
+		return
+	if _player.has_method("import_checkpoint_state"):
+		_player.call("import_checkpoint_state", merged)
+		return
+	if _player.has_method("apply_checkpoint_state"):
+		_player.call("apply_checkpoint_state", merged)
+		return
+
+	# Lightweight fallback when PlayerController has no dedicated restore hook
+	if merged.has("player_pos") or merged.has("pos"):
+		var raw_p: Variant = merged.get("player_pos", merged.get("pos", null))
+		var target_pos: Vector3 = _arr_to_vec3(raw_p, _player.global_position)
+		_player.global_position = target_pos
+	if merged.has("player_yaw") or merged.has("yaw"):
+		_player.rotation.y = float(merged.get("player_yaw", merged.get("yaw", _player.rotation.y)))
+	if merged.has("player_hp") or merged.has("hp"):
+		var hp_val: float = float(merged.get("player_hp", merged.get("hp", _player.max_hp)))
+		if hp_val > 0.0:
+			_player.current_hp = clampf(hp_val, 1.0, _player.max_hp)
+			if is_instance_valid(_player.damageable):
+				_player.damageable.current_hp = _player.current_hp
+
+
+func _sanitize_json_dict(raw: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for k in raw.keys():
+		var v: Variant = raw[k]
+		if v is Vector3:
+			out[str(k)] = _vec3_to_arr(v as Vector3)
+		elif v is Dictionary:
+			out[str(k)] = _sanitize_json_dict(v as Dictionary)
+		elif v is Array:
+			var a_out: Array = []
+			for item in (v as Array):
+				if item is Vector3:
+					a_out.append(_vec3_to_arr(item as Vector3))
+				elif item is Dictionary:
+					a_out.append(_sanitize_json_dict(item as Dictionary))
+				else:
+					a_out.append(item)
+			out[str(k)] = a_out
+		else:
+			out[str(k)] = v
+	return out
+
+
+func _vec3_to_arr(v: Vector3) -> Array:
+	return [v.x, v.y, v.z]
+
+
+func _vec3_or_arr_to_arr(raw: Variant, fallback: Array) -> Array:
+	if raw is Vector3:
+		return _vec3_to_arr(raw as Vector3)
+	if raw is Array:
+		var a: Array = raw as Array
+		if a.size() >= 3:
+			return [float(a[0]), float(a[1]), float(a[2])]
+	return fallback.duplicate()
 
 
 func _arr_to_vec3(raw: Variant, fallback: Vector3) -> Vector3:

@@ -49,6 +49,21 @@ const RANGE_DEFAULT_LANE_MAX_Z: float = 48.0
 const TERRAIN_SHADER_PATH: String = "res://assets/shaders/terrain_splat.gdshader"
 const RIVER_SHADER_PATH: String = "res://assets/shaders/river_water.gdshader"
 const PBR_TEX_DIR: String = "res://assets/textures/pbr/"
+const HD_PACK_PREFIX: String = "res://assets/packs/pack_hd_textures/"
+const TERRAIN_PBR_BINDINGS: Dictionary = {
+	"red_dirt_albedo": "red_dirt_albedo.png",
+	"red_dirt_normal": "red_dirt_normal.png",
+	"red_dirt_rough": "red_dirt_rough.png",
+	"jungle_grass_albedo": "jungle_grass_albedo.png",
+	"jungle_grass_normal": "jungle_grass_normal.png",
+	"jungle_grass_rough": "jungle_grass_rough.png",
+	"mud_road_albedo": "mud_road_albedo.png",
+	"mud_road_normal": "mud_road_normal.png",
+	"mud_road_rough": "mud_road_rough.png",
+	"river_mud_albedo": "river_mud_albedo.png",
+	"river_mud_normal": "river_mud_normal.png",
+	"river_mud_rough": "river_mud_rough.png",
+}
 
 const AMMO_CRATE_GLB: String = "res://assets/models/env/crate_ammo.glb"
 const TREE_DIPTEROCARP_GLB: String = "res://assets/models/env/tree_dipterocarp.glb"
@@ -88,6 +103,7 @@ var _foliage_cluster_count: int = 0
 var _cover_nodes: Array[Dictionary] = []
 var _next_cover_id: int = 1
 var _cover_candidates_fort: Array[Dictionary] = []
+var _cover_candidates_interior: Array[Dictionary] = []
 var _cover_candidates_static: Array[Dictionary] = []
 var _cover_candidates_boulders: Array[Dictionary] = []
 var _cover_candidates_trees: Array[Dictionary] = []
@@ -95,13 +111,20 @@ var _barbed_wire_exclusions: Array[Vector3] = []
 
 var _mesh_extract_cache: Dictionary = {}
 var _pbr_tex_cache: Dictionary = {}
+var _pbr_resolved_paths: Dictionary = {}
+var _terrain_shader_mat: ShaderMaterial = null
+var _active_hd_texture_count: int = 0
 var _shared_beacon_mat: StandardMaterial3D = null
 var _shared_bridge_plank_mat: StandardMaterial3D = null
 var _shared_bridge_log_mat: StandardMaterial3D = null
+var _shared_enterable_mat: StandardMaterial3D = null
 var _soft_particle_tex: GradientTexture2D = null
 var _cached_eb: Node = null
 var _cached_audio: Node = null
 var _signals_connected: bool = false
+
+# Modular Enterable Indochina Architecture Kit (v3.9.0)
+var _enterable_structures: Array[Dictionary] = []
 
 # Live MilSim Firing Range & 5-Weapon Swap Rack (ch00_thao_truong)
 var _has_firing_range_lane: bool = false
@@ -152,6 +175,12 @@ func _connect_event_bus() -> void:
 		return
 	if eb.has_signal("destructible_breached") and not eb.is_connected("destructible_breached", _on_destructible_breached):
 		eb.connect("destructible_breached", _on_destructible_breached)
+	if eb.has_signal("dlc_hd_textures_toggled") and not eb.is_connected("dlc_hd_textures_toggled", _on_dlc_hd_textures_toggled):
+		eb.connect("dlc_hd_textures_toggled", _on_dlc_hd_textures_toggled)
+	if eb.has_signal("dlc_pack_installed") and not eb.is_connected("dlc_pack_installed", _on_dlc_pack_installed):
+		eb.connect("dlc_pack_installed", _on_dlc_pack_installed)
+	if eb.has_signal("dlc_pack_deleted") and not eb.is_connected("dlc_pack_deleted", _on_dlc_pack_deleted):
+		eb.connect("dlc_pack_deleted", _on_dlc_pack_deleted)
 	_signals_connected = true
 
 
@@ -162,7 +191,27 @@ func _disconnect_event_bus() -> void:
 	if eb != null and is_instance_valid(eb):
 		if eb.has_signal("destructible_breached") and eb.is_connected("destructible_breached", _on_destructible_breached):
 			eb.disconnect("destructible_breached", _on_destructible_breached)
+		if eb.has_signal("dlc_hd_textures_toggled") and eb.is_connected("dlc_hd_textures_toggled", _on_dlc_hd_textures_toggled):
+			eb.disconnect("dlc_hd_textures_toggled", _on_dlc_hd_textures_toggled)
+		if eb.has_signal("dlc_pack_installed") and eb.is_connected("dlc_pack_installed", _on_dlc_pack_installed):
+			eb.disconnect("dlc_pack_installed", _on_dlc_pack_installed)
+		if eb.has_signal("dlc_pack_deleted") and eb.is_connected("dlc_pack_deleted", _on_dlc_pack_deleted):
+			eb.disconnect("dlc_pack_deleted", _on_dlc_pack_deleted)
 	_signals_connected = false
+
+
+func _on_dlc_hd_textures_toggled(_enabled: bool) -> void:
+	reload_hd_textures()
+
+
+func _on_dlc_pack_installed(pack_id: String) -> void:
+	if pack_id == GameConstants.DLC_PACK_HD_TEXTURES:
+		reload_hd_textures()
+
+
+func _on_dlc_pack_deleted(pack_id: String, _freed_bytes: int) -> void:
+	if pack_id == GameConstants.DLC_PACK_HD_TEXTURES:
+		reload_hd_textures()
 
 
 func _on_destructible_breached(_prop_id: String, prop_type: String, world_pos: Vector3) -> void:
@@ -290,6 +339,9 @@ func build_chapter(chapter_data: Dictionary, ballistics_ref: ProjectileBallistic
 	# 7. Build architectural static props (MultiMesh batched visuals + StaticBody3D colliders)
 	_build_static_props(chapter_data)
 
+	# 7b. Build Modular Enterable Indochina Architecture Kit (walkable interiors + firing windows)
+	_build_enterable_structures(chapter_data)
+
 	# 8. Build shadow-free resupply Ammo Crates with warm-gold beacon strips
 	_build_ammo_crates(chapter_data)
 
@@ -334,6 +386,7 @@ func build_chapter(chapter_data: Dictionary, ballistics_ref: ProjectileBallistic
 		"ammo_crates": _ammo_crates,
 		"weapon_rack_pos": _weapon_rack_pos,
 		"range_targets": get_range_targets(),
+		"enterable_structures": get_enterable_structures(),
 		"player_spawn": player_spawn_vec,
 		"squad_spawns": squad_spawn_vecs,
 		"vehicles_spec": vehicles_spec,
@@ -388,19 +441,25 @@ func clear_level() -> void:
 	_cover_nodes.clear()
 	_next_cover_id = 1
 	_cover_candidates_fort.clear()
+	_cover_candidates_interior.clear()
 	_cover_candidates_static.clear()
 	_cover_candidates_boulders.clear()
 	_cover_candidates_trees.clear()
 	_barbed_wire_exclusions.clear()
+	_enterable_structures.clear()
 	_destructibles_by_id.clear()
 	_ammo_crates.clear()
 	_flat_pockets.clear()
 	_trench_segments.clear()
 	_mesh_extract_cache.clear()
 	_pbr_tex_cache.clear()
+	_pbr_resolved_paths.clear()
+	_terrain_shader_mat = null
+	_active_hd_texture_count = 0
 	_shared_beacon_mat = null
 	_shared_bridge_plank_mat = null
 	_shared_bridge_log_mat = null
+	_shared_enterable_mat = null
 	_soft_particle_tex = null
 	_has_river = false
 	_river_width = 0.0
@@ -452,6 +511,55 @@ func has_weapon_rack() -> bool:
 
 func get_range_available_weapons() -> Array[String]:
 	return _range_available_weapons.duplicate()
+
+
+func get_active_hd_texture_count() -> int:
+	return _active_hd_texture_count
+
+
+func reload_hd_textures() -> int:
+	_pbr_tex_cache.clear()
+	_pbr_resolved_paths.clear()
+
+	if _terrain_shader_mat != null:
+		var loaded_count: int = 0
+		for param_name_v in TERRAIN_PBR_BINDINGS.keys():
+			var param_name: String = str(param_name_v)
+			var tex: Texture2D = _load_pbr_texture(str(TERRAIN_PBR_BINDINGS[param_name]))
+			if tex != null:
+				_terrain_shader_mat.set_shader_parameter(param_name, tex)
+				loaded_count += 1
+		_terrain_shader_mat.set_shader_parameter("use_pbr_textures", 1.0 if loaded_count == TERRAIN_PBR_BINDINGS.size() else 0.0)
+	else:
+		# Standalone probe when no terrain is built yet: resolve paths cleanly without leaking Texture2D allocations
+		for param_name_v in TERRAIN_PBR_BINDINGS.keys():
+			var fname: String = str(TERRAIN_PBR_BINDINGS[param_name_v])
+			_pbr_resolved_paths[fname] = _resolve_dlc_asset(PBR_TEX_DIR + fname)
+
+	if _shared_bridge_plank_mat != null:
+		_rebind_std_pbr_mat(_shared_bridge_plank_mat, "wood_planks_albedo.png", "wood_planks_normal.png", "wood_planks_rough.png")
+	if _shared_bridge_log_mat != null:
+		_rebind_std_pbr_mat(_shared_bridge_log_mat, "tree_bark_albedo.png", "tree_bark_normal.png", "tree_bark_rough.png")
+	if _range_wood_mat != null:
+		_rebind_std_pbr_mat(_range_wood_mat, "wood_planks_albedo.png", "wood_planks_normal.png", "wood_planks_rough.png")
+
+	_active_hd_texture_count = _recount_active_hd_textures()
+	return _active_hd_texture_count
+
+
+func get_enterable_structures() -> Array:
+	return _enterable_structures.duplicate()
+
+
+func is_point_inside_enterable(world_pos: Vector3) -> String:
+	for entry_v in _enterable_structures:
+		var entry: Dictionary = entry_v as Dictionary
+		var inv_xf: Transform3D = entry.get("transform_inv", Transform3D.IDENTITY) as Transform3D
+		var local_aabb: AABB = entry.get("local_bounds_aabb", AABB()) as AABB
+		var local_pt: Vector3 = inv_xf * world_pos
+		if local_aabb.has_point(local_pt):
+			return str(entry.get("id", ""))
+	return ""
 
 
 func get_solid_collider_count() -> int:
@@ -543,7 +651,7 @@ func invalidate_cover_near(world_pos: Vector3, radius: float = 2.6) -> int:
 	var removed: int = 0
 	for i in range(_cover_nodes.size() - 1, -1, -1):
 		var node_d: Dictionary = _cover_nodes[i]
-		if str(node_d.get("cover_type", "")) == "trench":
+		if str(node_d.get("cover_type", "")) == "trench" or str(node_d.get("source", "")) == "interior":
 			continue
 		var cpos: Vector3 = node_d.get("pos", Vector3.ZERO) as Vector3
 		var dx: float = cpos.x - world_pos.x
@@ -997,6 +1105,25 @@ func _collect_flat_pockets(chapter_data: Dictionary) -> void:
 					var span: float = maxf(float(td.get("patrol_span_x", 0.0)), 0.0)
 					_flat_pockets.append(Vector3(tp.x, tp.z, maxf(4.8, span + 2.6)))
 
+	var ent_raw: Variant = chapter_data.get("enterable_structures", [])
+	if ent_raw is Array:
+		for e_item in (ent_raw as Array):
+			if e_item is Dictionary:
+				var ed: Dictionary = e_item as Dictionary
+				var ep: Vector3 = _parse_vec3(ed.get("pos", [0.0, 0.0, 0.0]), Vector3.ZERO)
+				var etype: String = str(ed.get("type", "")).strip_edges().to_lower()
+				var erot: float = float(ed.get("rot_y", 0.0))
+				var rot_b: Basis = Basis(Vector3.UP, deg_to_rad(erot))
+				var erad: float = 8.8 if etype.contains("colonnade") else (8.6 if etype.contains("stilt") else 7.2)
+				_flat_pockets.append(Vector3(ep.x, ep.z, erad))
+				if etype.contains("colonnade"):
+					for sx in [-3.5, 3.5]:
+						var end_pt: Vector3 = ep + rot_b * Vector3(float(sx), 0.0, 0.0)
+						_flat_pockets.append(Vector3(end_pt.x, end_pt.z, 5.2))
+				elif etype.contains("stilt"):
+					var stair_pt: Vector3 = ep + rot_b * Vector3(0.0, 0.0, 4.4)
+					_flat_pockets.append(Vector3(stair_pt.x, stair_pt.z, 4.2))
+
 
 func _build_terrain() -> void:
 	var cols: int = TERRAIN_SEG_X + 1
@@ -1162,50 +1289,104 @@ func _resolve_dlc_asset(res_path: String) -> String:
 	return res_path
 
 
-func _load_pbr_tex(filename: String) -> Texture2D:
-	var full_path: String = _resolve_dlc_asset(PBR_TEX_DIR + filename)
+func _load_texture_from_path(res_path: String) -> Texture2D:
+	if res_path.is_empty():
+		return null
+	if ResourceLoader.exists(res_path):
+		var loaded: Resource = ResourceLoader.load(res_path)
+		if loaded is Texture2D:
+			return loaded as Texture2D
+	# Runtime-mounted DLC .pck assets (e.g. 2K pack_hd_textures.pck) are raw JPG/PNG without .import metadata
+	if FileAccess.file_exists(res_path):
+		var raw_bytes: PackedByteArray = FileAccess.get_file_as_bytes(res_path)
+		if not raw_bytes.is_empty():
+			var img: Image = Image.new()
+			var ext: String = res_path.get_extension().to_lower()
+			var err: Error = ERR_FILE_UNRECOGNIZED
+			if ext == "png":
+				err = img.load_png_from_buffer(raw_bytes)
+			elif ext == "jpg" or ext == "jpeg":
+				err = img.load_jpg_from_buffer(raw_bytes)
+			elif ext == "webp":
+				err = img.load_webp_from_buffer(raw_bytes)
+			else:
+				err = img.load(res_path)
+			if err == OK and not img.is_empty():
+				if not img.has_mipmaps():
+					img.generate_mipmaps()
+				return ImageTexture.create_from_image(img)
+	return null
+
+
+func _load_pbr_texture(filename: String) -> Texture2D:
+	var base_path: String = PBR_TEX_DIR + filename
+	var full_path: String = _resolve_dlc_asset(base_path)
+	_pbr_resolved_paths[filename] = full_path
 	if _pbr_tex_cache.has(full_path):
-		return _pbr_tex_cache[full_path] as Texture2D
-	var tex: Texture2D = null
-	if ResourceLoader.exists(full_path):
-		tex = ResourceLoader.load(full_path) as Texture2D
+		var cached_v: Variant = _pbr_tex_cache[full_path]
+		if cached_v is Texture2D:
+			return cached_v as Texture2D
+		_pbr_tex_cache.erase(full_path)
+	var tex: Texture2D = _load_texture_from_path(full_path)
+	if tex == null and full_path != base_path:
+		full_path = base_path
+		_pbr_resolved_paths[filename] = base_path
+		tex = _load_texture_from_path(base_path)
 	_pbr_tex_cache[full_path] = tex
 	return tex
 
 
+func _load_pbr_tex(filename: String) -> Texture2D:
+	return _load_pbr_texture(filename)
+
+
+func _rebind_std_pbr_mat(mat: StandardMaterial3D, alb_f: String, nrm_f: String, rgh_f: String) -> void:
+	if mat == null:
+		return
+	var alb: Texture2D = _load_pbr_texture(alb_f)
+	var nrm: Texture2D = _load_pbr_texture(nrm_f)
+	var rgh: Texture2D = _load_pbr_texture(rgh_f)
+	if alb != null:
+		mat.albedo_texture = alb
+	if nrm != null:
+		mat.normal_enabled = true
+		mat.normal_texture = nrm
+	if rgh != null:
+		mat.roughness_texture = rgh
+
+
+func _recount_active_hd_textures() -> int:
+	var count: int = 0
+	for k_v in _pbr_resolved_paths.keys():
+		var resolved_p: String = str(_pbr_resolved_paths[k_v])
+		if resolved_p.begins_with(HD_PACK_PREFIX):
+			count += 1
+	return count
+
+
 func _create_terrain_material() -> Material:
+	_terrain_shader_mat = null
 	if ResourceLoader.exists(TERRAIN_SHADER_PATH):
 		var sh: Shader = load(TERRAIN_SHADER_PATH) as Shader
 		if sh != null:
 			var sm: ShaderMaterial = ShaderMaterial.new()
 			sm.shader = sh
+			_terrain_shader_mat = sm
 
-			# Bind all 12 real Poly Haven 512px PBR terrain maps
-			var pbr_bindings: Dictionary = {
-				"red_dirt_albedo": "red_dirt_albedo.png",
-				"red_dirt_normal": "red_dirt_normal.png",
-				"red_dirt_rough": "red_dirt_rough.png",
-				"jungle_grass_albedo": "jungle_grass_albedo.png",
-				"jungle_grass_normal": "jungle_grass_normal.png",
-				"jungle_grass_rough": "jungle_grass_rough.png",
-				"mud_road_albedo": "mud_road_albedo.png",
-				"mud_road_normal": "mud_road_normal.png",
-				"mud_road_rough": "mud_road_rough.png",
-				"river_mud_albedo": "river_mud_albedo.png",
-				"river_mud_normal": "river_mud_normal.png",
-				"river_mud_rough": "river_mud_rough.png",
-			}
+			# Bind all 12 real Poly Haven PBR terrain maps (512px base or 2K pack_hd_textures.pck override)
 			var loaded_count: int = 0
-			for param_name_v in pbr_bindings.keys():
+			for param_name_v in TERRAIN_PBR_BINDINGS.keys():
 				var param_name: String = str(param_name_v)
-				var tex: Texture2D = _load_pbr_tex(str(pbr_bindings[param_name]))
+				var tex: Texture2D = _load_pbr_texture(str(TERRAIN_PBR_BINDINGS[param_name]))
 				if tex != null:
 					sm.set_shader_parameter(param_name, tex)
 					loaded_count += 1
 
+			_active_hd_texture_count = _recount_active_hd_textures()
+
 			sm.set_shader_parameter("uv_tile_scale", 0.22)
 			sm.set_shader_parameter("normal_strength", 1.05)
-			sm.set_shader_parameter("use_pbr_textures", 1.0 if loaded_count == 12 else 0.0)
+			sm.set_shader_parameter("use_pbr_textures", 1.0 if loaded_count == TERRAIN_PBR_BINDINGS.size() else 0.0)
 			# Crucial: push water_level well underground on dry chapters so flat road stays dry
 			sm.set_shader_parameter("water_level", RIVER_WATER_Y if _has_river else -10.0)
 
@@ -1677,11 +1858,13 @@ func _ensure_bridge_materials() -> void:
 			_shared_bridge_log_mat.roughness_texture = log_rgh
 
 
-func _append_box_to_st(st: SurfaceTool, size: Vector3, center: Vector3, rot_x: float) -> void:
+func _append_box_to_st(st: SurfaceTool, size: Vector3, center: Vector3, rot_x: float, rot_z: float = 0.0) -> void:
 	var hx: float = size.x * 0.5
 	var hy: float = size.y * 0.5
 	var hz: float = size.z * 0.5
-	var basis: Basis = Basis(Vector3.RIGHT, rot_x) if absf(rot_x) > 0.0001 else Basis.IDENTITY
+	var basis: Basis = Basis.IDENTITY
+	if absf(rot_x) > 0.0001 or absf(rot_z) > 0.0001:
+		basis = Basis.from_euler(Vector3(rot_x, 0.0, rot_z))
 
 	# 6 faces with outward normals and clockwise winding when viewed from outside
 	var face_defs: Array = [
@@ -2007,6 +2190,311 @@ func _record_static_prop_cover_candidates(model_path: String, xform: Transform3D
 				"cover_type": "wall",
 				"height": 1.2,
 			})
+
+
+# --- Modular Enterable Indochina Architecture Kit (v3.9.0) ---
+
+func _build_enterable_structures(chapter_data: Dictionary) -> void:
+	_enterable_structures.clear()
+	_cover_candidates_interior.clear()
+
+	var ent_raw: Variant = chapter_data.get("enterable_structures", [])
+	if not (ent_raw is Array) or (ent_raw as Array).is_empty():
+		return
+
+	var container: Node3D = Node3D.new()
+	container.name = "EnterableStructures"
+	_level_root.add_child(container)
+
+	var idx: int = 0
+	for item_v in (ent_raw as Array):
+		if not (item_v is Dictionary):
+			continue
+		var d: Dictionary = item_v as Dictionary
+		var sid: String = str(d.get("id", "enterable_%d" % idx)).strip_edges()
+		if sid.is_empty():
+			sid = "enterable_%d" % idx
+		var stype: String = str(d.get("type", "stilt_house_enterable")).strip_edges().to_lower()
+		var raw_pos: Vector3 = _parse_vec3(d.get("pos", [0.0, 0.0, 0.0]), Vector3.ZERO)
+		var rot_y: float = float(d.get("rot_y", 0.0))
+
+		var snapped_y: float = get_terrain_height(raw_pos.x, raw_pos.z) + raw_pos.y
+		var snapped_pos: Vector3 = Vector3(raw_pos.x, snapped_y, raw_pos.z)
+		var basis_y: Basis = Basis(Vector3.UP, deg_to_rad(rot_y))
+		var xform: Transform3D = Transform3D(basis_y, snapped_pos)
+
+		var struct_root: Node3D = Node3D.new()
+		struct_root.name = "Enterable_%s" % sid
+		struct_root.transform = xform
+		struct_root.add_to_group("enterable_structure")
+		struct_root.set_meta("structure_id", sid)
+		struct_root.set_meta("structure_type", stype)
+		container.add_child(struct_root)
+
+		var glb_path: String = _resolve_enterable_glb_path(stype)
+		var surf_mat: int = GameConstants.SurfaceMaterial.BRICK if stype.contains("colonnade") else GameConstants.SurfaceMaterial.WOOD
+		var loaded_vis: bool = false
+		if not glb_path.is_empty():
+			var resolved_glb: String = _resolve_dlc_asset(glb_path)
+			if ResourceLoader.exists(resolved_glb):
+				var ps: PackedScene = ResourceLoader.load(resolved_glb) as PackedScene
+				if ps != null:
+					var vis: Node3D = ps.instantiate() as Node3D
+					if vis != null:
+						vis.name = "VisualGLB"
+						struct_root.add_child(vis)
+						var surf_cnt: int = _count_mesh_surfaces_recursive(vis)
+						_estimated_draw_calls += clampi(surf_cnt, 1, 5)
+						loaded_vis = true
+
+		var col_body: StaticBody3D = StaticBody3D.new()
+		col_body.name = "EnterableCollider"
+		col_body.collision_layer = GameConstants.LAYER_WORLD_STATIC
+		col_body.collision_mask = 0
+		col_body.set_meta("surface_material", surf_mat)
+		col_body.set_meta("structure_id", sid)
+		struct_root.add_child(col_body)
+
+		var boxes_spec: Array[Dictionary] = []
+		var local_aabb: AABB = AABB()
+		var local_floor_y: float = 0.0
+		var openings: Array[Dictionary] = []
+
+		match stype:
+			"colonnade_enterable":
+				local_floor_y = 0.16
+				local_aabb = AABB(Vector3(-4.80, 0.05, -1.95), Vector3(9.60, 3.40, 3.90))
+				boxes_spec = _build_colonnade_enterable_colliders(col_body)
+				openings = [
+					{"kind": "center_arch", "local_pos": Vector3(0.0, 1.40, -2.0), "size": Vector3(2.50, 2.80, 0.50)},
+					{"kind": "west_end", "local_pos": Vector3(-5.0, 1.40, 0.0), "size": Vector3(0.50, 2.80, 3.50)},
+					{"kind": "east_end", "local_pos": Vector3(5.0, 1.40, 0.0), "size": Vector3(0.50, 2.80, 3.50)},
+					{"kind": "rear_open", "local_pos": Vector3(0.0, 1.40, 2.0), "size": Vector3(8.50, 2.80, 0.50)},
+				]
+				_queue_interior_cover(xform, Vector3(-3.0, 0.16, -1.05), Vector3(0.0, 0.0, 1.0), Vector3(0.0, 0.0, -1.0), 1.00, sid)
+				_queue_interior_cover(xform, Vector3(3.0, 0.16, -1.05), Vector3(0.0, 0.0, 1.0), Vector3(0.0, 0.0, -1.0), 1.00, sid)
+
+			"bunker_aframe_enterable":
+				local_floor_y = 0.05
+				local_aabb = AABB(Vector3(-2.25, -0.05, -1.92), Vector3(4.50, 2.30, 3.84))
+				boxes_spec = _build_bunker_aframe_enterable_colliders(col_body)
+				openings = [
+					{"kind": "rear_doorway", "local_pos": Vector3(0.0, 1.10, 2.10), "size": Vector3(1.70, 2.20, 0.45)},
+					{"kind": "front_firing_slit", "local_pos": Vector3(0.0, 1.45, -2.10), "size": Vector3(3.30, 0.54, 0.45)},
+				]
+				_queue_interior_cover(xform, Vector3(0.0, 0.05, -1.15), Vector3(0.0, 0.0, 1.0), Vector3(0.0, 0.0, -1.0), 1.18, sid)
+
+			_:
+				# Default: "stilt_house_enterable"
+				stype = "stilt_house_enterable"
+				local_floor_y = 1.42
+				local_aabb = AABB(Vector3(-2.75, 1.35, -2.25), Vector3(5.50, 2.20, 4.50))
+				boxes_spec = _build_stilt_house_enterable_colliders(col_body)
+				openings = [
+					{"kind": "rear_doorway", "local_pos": Vector3(0.0, 2.38, 2.38), "size": Vector3(2.00, 1.93, 0.40)},
+					{"kind": "front_window", "local_pos": Vector3(0.0, 2.85, -2.38), "size": Vector3(2.40, 0.80, 0.40)},
+					{"kind": "west_window", "local_pos": Vector3(-2.88, 2.85, 0.0), "size": Vector3(0.40, 0.80, 1.90)},
+					{"kind": "east_window", "local_pos": Vector3(2.88, 2.85, 0.0), "size": Vector3(0.40, 0.80, 1.90)},
+				]
+				_queue_interior_cover(xform, Vector3(0.0, 1.42, -1.48), Vector3(0.0, 0.0, 1.0), Vector3(0.0, 0.0, -1.0), 1.05, sid)
+				_queue_interior_cover(xform, Vector3(-1.95, 1.42, 0.0), Vector3(1.0, 0.0, 0.0), Vector3(-1.0, 0.0, 0.0), 1.05, sid)
+				_queue_interior_cover(xform, Vector3(1.95, 1.42, 0.0), Vector3(-1.0, 0.0, 0.0), Vector3(1.0, 0.0, 0.0), 1.05, sid)
+
+		if not loaded_vis:
+			var fb_mi: MeshInstance3D = _build_enterable_fallback_mesh(boxes_spec, stype)
+			if fb_mi != null:
+				struct_root.add_child(fb_mi)
+				_estimated_draw_calls += 1
+
+		_enterable_structures.append({
+			"id": sid,
+			"type": stype,
+			"world_pos": snapped_pos,
+			"rot_y": rot_y,
+			"local_bounds_aabb": local_aabb,
+			"transform_inv": xform.affine_inverse(),
+			"floor_y": snapped_pos.y + local_floor_y,
+			"firing_openings": openings,
+			"node": struct_root,
+		})
+		idx += 1
+
+
+func _resolve_enterable_glb_path(stype: String) -> String:
+	match stype:
+		"stilt_house_enterable":
+			return GameConstants.ENTERABLE_STILT_HOUSE_GLB
+		"colonnade_enterable":
+			return GameConstants.ENTERABLE_COLONNADE_GLB
+		"bunker_aframe_enterable":
+			return GameConstants.ENTERABLE_BUNKER_AFRAME_GLB
+		_:
+			return GameConstants.ENTERABLE_STILT_HOUSE_GLB
+
+
+func _add_enterable_box(body: StaticBody3D, out_specs: Array[Dictionary], size: Vector3, pos: Vector3, rot_x: float = 0.0, cname: String = "ColBox", rot_z: float = 0.0) -> void:
+	var col: CollisionShape3D = CollisionShape3D.new()
+	col.name = cname
+	col.shape = _get_shared_box_shape(size)
+	col.position = pos
+	if absf(rot_x) > 0.0001 or absf(rot_z) > 0.0001:
+		col.rotation = Vector3(rot_x, 0.0, rot_z)
+	body.add_child(col)
+	out_specs.append({"size": size, "pos": pos, "rot_x": rot_x, "rot_z": rot_z})
+
+
+func _build_stilt_house_enterable_colliders(body: StaticBody3D) -> Array[Dictionary]:
+	var specs: Array[Dictionary] = []
+	# Elevated floor slab: Y = 1.30..1.42, 6.0m x 5.0m
+	_add_enterable_box(body, specs, Vector3(6.0, 0.12, 5.0), Vector3(0.0, 1.36, 0.0), 0.0, "FloorSlab")
+
+	# Smooth walkable rear access ramp: X:[-1.1..+1.1], from (Z=+5.10, Y=0.0) up to (Z=+2.50, Y=1.40) (~28.3 deg)
+	var ramp_run: float = 2.60
+	var ramp_rise: float = 1.40
+	var ramp_angle: float = atan2(ramp_rise, ramp_run)
+	var ramp_len: float = sqrt(ramp_run * ramp_run + ramp_rise * ramp_rise) + 0.18
+	var ramp_thick: float = 0.16
+	var ramp_mid_top: Vector3 = Vector3(0.0, ramp_rise * 0.5, 3.80)
+	var ramp_normal: Vector3 = Vector3(0.0, cos(ramp_angle), sin(ramp_angle))
+	var ramp_center: Vector3 = ramp_mid_top - ramp_normal * (ramp_thick * 0.5)
+	_add_enterable_box(body, specs, Vector3(2.20, ramp_thick, ramp_len), ramp_center, ramp_angle, "RearStairRamp")
+
+	# Supporting corner & mid timber stilts beneath elevated floor (Y = 0.0..1.30)
+	for sx in [-2.80, 2.80]:
+		for sz in [-2.30, 0.0, 2.30]:
+			_add_enterable_box(body, specs, Vector3(0.30, 1.30, 0.30), Vector3(float(sx), 0.65, float(sz)), 0.0, "StiltPost")
+
+	# Rear wall (Z = +2.38, thickness 0.24): OPEN DOORWAY X:[-1.0..+1.0], Y:[1.40..3.35]
+	_add_enterable_box(body, specs, Vector3(2.00, 2.18, 0.24), Vector3(-2.00, 2.51, 2.38), 0.0, "RearWallLeft")
+	_add_enterable_box(body, specs, Vector3(2.00, 2.18, 0.24), Vector3(2.00, 2.51, 2.38), 0.0, "RearWallRight")
+	_add_enterable_box(body, specs, Vector3(2.00, 0.25, 0.24), Vector3(0.0, 3.475, 2.38), 0.0, "RearDoorLintel")
+
+	# Front wall (Z = -2.38, thickness 0.24): OPEN WAIST-HIGH FIRING WINDOW X:[-1.20..+1.20], Y:[2.45..3.25]
+	_add_enterable_box(body, specs, Vector3(6.00, 1.03, 0.24), Vector3(0.0, 1.935, -2.38), 0.0, "FrontSill")
+	_add_enterable_box(body, specs, Vector3(6.00, 0.35, 0.24), Vector3(0.0, 3.425, -2.38), 0.0, "FrontLintel")
+	_add_enterable_box(body, specs, Vector3(1.80, 0.80, 0.24), Vector3(-2.10, 2.85, -2.38), 0.0, "FrontPierL")
+	_add_enterable_box(body, specs, Vector3(1.80, 0.80, 0.24), Vector3(2.10, 2.85, -2.38), 0.0, "FrontPierR")
+
+	# Left & Right side walls (X = +/-2.88, thickness 0.24): OPEN FIRING WINDOWS Z:[-0.95..+0.95], Y:[2.45..3.25]
+	for side_x in [-2.88, 2.88]:
+		var sx_f: float = float(side_x)
+		_add_enterable_box(body, specs, Vector3(0.24, 1.03, 4.52), Vector3(sx_f, 1.935, 0.0), 0.0, "SideSill")
+		_add_enterable_box(body, specs, Vector3(0.24, 0.35, 4.52), Vector3(sx_f, 3.425, 0.0), 0.0, "SideLintel")
+		_add_enterable_box(body, specs, Vector3(0.24, 0.80, 1.31), Vector3(sx_f, 2.85, -1.605), 0.0, "SidePierF")
+		_add_enterable_box(body, specs, Vector3(0.24, 0.80, 1.31), Vector3(sx_f, 2.85, 1.605), 0.0, "SidePierR")
+
+	# Pitched roof solid cap above headroom
+	_add_enterable_box(body, specs, Vector3(6.40, 0.35, 5.40), Vector3(0.0, 3.78, 0.0), 0.0, "RoofCap")
+	return specs
+
+
+func _build_colonnade_enterable_colliders(body: StaticBody3D) -> Array[Dictionary]:
+	var specs: Array[Dictionary] = []
+	# Terrace floor slab: Y = 0.0..0.16, 10.0m x 4.4m
+	_add_enterable_box(body, specs, Vector3(10.0, 0.16, 4.40), Vector3(0.0, 0.08, 0.0), 0.0, "TerraceFloor")
+
+	# Subtle low entry step bevels (~17 deg) along rear, center front arch & open west/east ends so walking onto 0.16m terrace never snags
+	var bevel_ang: float = atan2(0.16, 0.52)
+	_add_enterable_box(body, specs, Vector3(9.40, 0.08, 0.56), Vector3(0.0, 0.05, 2.42), bevel_ang, "RearBevel")
+	_add_enterable_box(body, specs, Vector3(2.40, 0.08, 0.56), Vector3(0.0, 0.05, -2.42), -bevel_ang, "CenterArchBevel")
+	_add_enterable_box(body, specs, Vector3(0.56, 0.08, 3.50), Vector3(-5.22, 0.05, 0.0), 0.0, "WestEndBevel", bevel_ang)
+	_add_enterable_box(body, specs, Vector3(0.56, 0.08, 3.50), Vector3(5.22, 0.05, 0.0), 0.0, "EastEndBevel", -bevel_ang)
+
+	# 8 individual colonnade pillars (0.45 x 3.34 x 0.45 at X = +/-4.5, +/-1.5, Z = +/-2.0)
+	for px in [-4.5, -1.5, 1.5, 4.5]:
+		for pz in [-2.0, 2.0]:
+			_add_enterable_box(body, specs, Vector3(0.45, 3.34, 0.45), Vector3(float(px), 1.83, float(pz)), 0.0, "Pillar")
+
+	# 2 low outer front parapet walls (Y = 0.16..1.12, X = [-4.2..-1.8] & [+1.8..+4.2] at Z = -2.0)
+	_add_enterable_box(body, specs, Vector3(2.40, 0.96, 0.26), Vector3(-3.0, 0.64, -2.0), 0.0, "FrontParapetL")
+	_add_enterable_box(body, specs, Vector3(2.40, 0.96, 0.26), Vector3(3.0, 0.64, -2.0), 0.0, "FrontParapetR")
+
+	# Overhead colonnade roof beam slab
+	_add_enterable_box(body, specs, Vector3(10.20, 0.36, 4.60), Vector3(0.0, 3.68, 0.0), 0.0, "RoofBeam")
+	return specs
+
+
+func _build_bunker_aframe_enterable_colliders(body: StaticBody3D) -> Array[Dictionary]:
+	var specs: Array[Dictionary] = []
+	# Interior timber/earth floor: Y = 0.0..0.05
+	_add_enterable_box(body, specs, Vector3(5.00, 0.05, 4.20), Vector3(0.0, 0.025, 0.0), 0.0, "BunkerFloor")
+
+	# Left & Right A-frame log walls (X = +/-2.50, 0.45m thick)
+	_add_enterable_box(body, specs, Vector3(0.45, 2.35, 4.40), Vector3(-2.50, 1.175, 0.0), 0.0, "LeftWall")
+	_add_enterable_box(body, specs, Vector3(0.45, 2.35, 4.40), Vector3(2.50, 1.175, 0.0), 0.0, "RightWall")
+
+	# Rear entry wall (Z = +2.10): WIDE OPEN DOORWAY X:[-0.85..+0.85], Y:[0.0..2.20]
+	_add_enterable_box(body, specs, Vector3(1.65, 2.35, 0.36), Vector3(-1.675, 1.175, 2.10), 0.0, "RearJambL")
+	_add_enterable_box(body, specs, Vector3(1.65, 2.35, 0.36), Vector3(1.675, 1.175, 2.10), 0.0, "RearJambR")
+	_add_enterable_box(body, specs, Vector3(1.70, 0.15, 0.36), Vector3(0.0, 2.275, 2.10), 0.0, "RearLintel")
+
+	# Front fortified wall (Z = -2.10): WIDE OPEN FIRING SLIT X:[-1.65..+1.65], Y:[1.18..1.72]
+	_add_enterable_box(body, specs, Vector3(5.00, 1.18, 0.36), Vector3(0.0, 0.59, -2.10), 0.0, "FrontBreastwork")
+	_add_enterable_box(body, specs, Vector3(5.00, 0.63, 0.36), Vector3(0.0, 2.035, -2.10), 0.0, "FrontLintel")
+	_add_enterable_box(body, specs, Vector3(0.85, 0.54, 0.36), Vector3(-2.075, 1.45, -2.10), 0.0, "FrontCheekL")
+	_add_enterable_box(body, specs, Vector3(0.85, 0.54, 0.36), Vector3(2.075, 1.45, -2.10), 0.0, "FrontCheekR")
+
+	# Overhead reinforced log/earth roof (Y = 2.25..2.85)
+	_add_enterable_box(body, specs, Vector3(5.40, 0.60, 4.60), Vector3(0.0, 2.55, 0.0), 0.0, "BunkerRoof")
+	return specs
+
+
+func _queue_interior_cover(
+	xform: Transform3D,
+	local_pos: Vector3,
+	local_normal: Vector3,
+	local_fire_dir: Vector3,
+	cover_height: float,
+	structure_id: String
+) -> void:
+	var w_pos: Vector3 = xform * local_pos
+	var w_nrm: Vector3 = (xform.basis * local_normal)
+	w_nrm.y = 0.0
+	w_nrm = w_nrm.normalized() if w_nrm.length_squared() > 0.001 else Vector3.BACK
+	var w_fire: Vector3 = (xform.basis * local_fire_dir)
+	w_fire.y = 0.0
+	w_fire = w_fire.normalized() if w_fire.length_squared() > 0.001 else -w_nrm
+	_cover_candidates_interior.append({
+		"pos": w_pos,
+		"normal": w_nrm,
+		"fire_dir": w_fire,
+		"cover_type": "wall",
+		"height": cover_height,
+		"structure_id": structure_id,
+	})
+
+
+func _build_enterable_fallback_mesh(boxes_spec: Array[Dictionary], stype: String) -> MeshInstance3D:
+	if boxes_spec.is_empty():
+		return null
+	if _shared_enterable_mat == null:
+		_shared_enterable_mat = StandardMaterial3D.new()
+		_shared_enterable_mat.roughness = 0.88
+		_shared_enterable_mat.metallic = 0.0
+		_shared_enterable_mat.albedo_color = Color(0.56, 0.48, 0.36) if stype.contains("colonnade") else Color(0.36, 0.26, 0.17)
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for b_v in boxes_spec:
+		var b: Dictionary = b_v as Dictionary
+		_append_box_to_st(st, b["size"] as Vector3, b["pos"] as Vector3, float(b.get("rot_x", 0.0)), float(b.get("rot_z", 0.0)))
+	var mesh: ArrayMesh = st.commit()
+	mesh.surface_set_material(0, _shared_enterable_mat)
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.name = "FallbackEnterableMesh"
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	return mi
+
+
+func _count_mesh_surfaces_recursive(node: Node) -> int:
+	var total: int = 0
+	if node is MeshInstance3D:
+		var mi: MeshInstance3D = node as MeshInstance3D
+		if mi.mesh != null:
+			total += maxi(mi.mesh.get_surface_count(), 1)
+	for ch in node.get_children():
+		total += _count_mesh_surfaces_recursive(ch)
+	return total
 
 
 # --- Shadow-Free Resupply Ammo Crates with Warm-Gold Beacon Strips ---
@@ -2825,6 +3313,8 @@ func _build_fern_grass_undergrowth(
 			continue
 		if _is_in_firing_range_lane(fx, fz, 0.0):
 			continue
+		if _is_near_enterable_footprint(fx, fz, 1.85):
+			continue
 		if _is_inside_exclusions(fx, fz, exclusions, 0.48):
 			continue
 
@@ -3059,6 +3549,17 @@ func _build_tactical_cover_graph() -> void:
 			float(cand.get("height", 1.2))
 		)
 
+	# Priority 1b: Enterable Indochina architecture interior firing-window & firing-slit cover anchors
+	for cand_i in _cover_candidates_interior:
+		_add_interior_cover_node(
+			cand_i.get("pos", Vector3.ZERO) as Vector3,
+			cand_i.get("normal", Vector3.BACK) as Vector3,
+			str(cand_i.get("cover_type", "wall")),
+			float(cand_i.get("height", 1.15)),
+			str(cand_i.get("structure_id", "")),
+			cand_i.get("fire_dir", Vector3.FORWARD) as Vector3
+		)
+
 	# Priority 2: Dug combat trenches (every 7.0m along each zigzag trench line)
 	for seg in _trench_segments:
 		var x_min: float = float(seg["x_min"])
@@ -3122,10 +3623,42 @@ func _build_tactical_cover_graph() -> void:
 
 	# Release temporary candidate caches immediately
 	_cover_candidates_fort.clear()
+	_cover_candidates_interior.clear()
 	_cover_candidates_static.clear()
 	_cover_candidates_boulders.clear()
 	_cover_candidates_trees.clear()
 	_barbed_wire_exclusions.clear()
+
+
+func _add_interior_cover_node(
+	world_pos: Vector3,
+	raw_normal: Vector3,
+	cover_type: String,
+	cover_height: float,
+	structure_id: String,
+	fire_dir: Vector3
+) -> bool:
+	if _cover_nodes.size() >= COVER_MAX_NODES:
+		return false
+	var nrm: Vector3 = Vector3(raw_normal.x, 0.0, raw_normal.z)
+	nrm = nrm.normalized() if nrm.length_squared() > 0.0001 else Vector3.BACK
+	var fdir: Vector3 = Vector3(fire_dir.x, 0.0, fire_dir.z)
+	fdir = fdir.normalized() if fdir.length_squared() > 0.0001 else -nrm
+	var cid: int = _next_cover_id
+	_next_cover_id += 1
+	_cover_nodes.append({
+		"id": cid,
+		"pos": world_pos,
+		"normal": nrm,
+		"fire_dir": fdir,
+		"cover_type": cover_type,
+		"height": cover_height,
+		"source": "interior",
+		"structure_id": structure_id,
+		"occupied_by": "",
+		"valid": true,
+	})
+	return true
 
 
 func _try_add_cover_node(raw_pos: Vector3, raw_normal: Vector3, cover_type: String, cover_height: float) -> bool:
@@ -3347,6 +3880,25 @@ func _collect_foliage_exclusions(chapter_data: Dictionary) -> Array[Vector3]:
 					var span: float = maxf(float(td.get("patrol_span_x", 0.0)), 0.0)
 					out.append(Vector3(tp.x, tp.z, maxf(4.8, span + 2.6)))
 
+	var ent_raw: Variant = chapter_data.get("enterable_structures", [])
+	if ent_raw is Array:
+		for e_item in (ent_raw as Array):
+			if e_item is Dictionary:
+				var ed: Dictionary = e_item as Dictionary
+				var ep: Vector3 = _parse_vec3(ed.get("pos", [0.0, 0.0, 0.0]), Vector3.ZERO)
+				var etype: String = str(ed.get("type", "")).strip_edges().to_lower()
+				var erot: float = float(ed.get("rot_y", 0.0))
+				var rot_b: Basis = Basis(Vector3.UP, deg_to_rad(erot))
+				var erad: float = 9.8 if etype.contains("colonnade") else (9.4 if etype.contains("stilt") else 7.8)
+				out.append(Vector3(ep.x, ep.z, erad))
+				if etype.contains("colonnade"):
+					for sx in [-3.5, 3.5]:
+						var end_pt: Vector3 = ep + rot_b * Vector3(float(sx), 0.0, 0.0)
+						out.append(Vector3(end_pt.x, end_pt.z, 6.8))
+				elif etype.contains("stilt"):
+					var stair_pt: Vector3 = ep + rot_b * Vector3(0.0, 0.0, 4.4)
+					out.append(Vector3(stair_pt.x, stair_pt.z, 4.8))
+
 	var vehs: Variant = chapter_data.get("vehicles", [])
 	if vehs is Array:
 		for item in (vehs as Array):
@@ -3375,6 +3927,23 @@ func _collect_foliage_exclusions(chapter_data: Dictionary) -> Array[Vector3]:
 							out.append(Vector3(ep.x, ep.z, 3.5))
 
 	return out
+
+
+func _is_near_enterable_footprint(x: float, z: float, pad_m: float = 1.85) -> bool:
+	for entry in _enterable_structures:
+		var inv_xf: Transform3D = entry.get("transform_inv", Transform3D.IDENTITY) as Transform3D
+		var aabb: AABB = entry.get("local_bounds_aabb", AABB()) as AABB
+		var wy: float = float(entry.get("floor_y", 0.0))
+		var lp: Vector3 = inv_xf * Vector3(x, wy, z)
+		var min_x: float = aabb.position.x - pad_m
+		var max_x: float = aabb.position.x + aabb.size.x + pad_m
+		var min_z: float = aabb.position.z - pad_m
+		var max_z: float = aabb.position.z + aabb.size.z + pad_m
+		if str(entry.get("type", "")) == "stilt_house_enterable":
+			max_z = maxf(max_z, 5.4 + pad_m * 0.5)
+		if lp.x >= min_x and lp.x <= max_x and lp.z >= min_z and lp.z <= max_z:
+			return true
+	return false
 
 
 func _is_inside_exclusions(x: float, z: float, exclusions: Array[Vector3], radius_scale: float) -> bool:

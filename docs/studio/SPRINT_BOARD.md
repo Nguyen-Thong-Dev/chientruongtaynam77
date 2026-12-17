@@ -1,7 +1,7 @@
 # Sprint Board — Tay Nam 77 Game Studio
 
-> **Current Shipped Version:** `v3.8.0` (Stage A Core Pure MilSim Milestone: `fp_arms.glb` `1.32 MB` / `28` clips, 4-Tab FPS Settings + 3-Slider Sensitivity/Gyro + 1-Tap Graphics Presets + 3-Tier Difficulty + Manual Lean + Aim Assist LOS Fix + `ch00` Firing Range; `572/572` Headless Waves 1–10 + `187/187` Live Vulkan Wave 8 & 10 PASS, Peak `172–204 / 350` combat Draw Calls, `0` leaks, Dual QA `PASS_WITH_P2`).
-> **Active Focus:** **Stage A — Core Pure MilSim AAA Foundation (`ADR-0007`)**. `v3.8.0` complete and signed off; next active milestone is **`v3.9.0`** (`TN-390` AI 2.0, `TN-391` real 2K PBR `pack_hd_textures.pck`, `TN-392` modular enterable Indochina architecture kit on `ch00`, `TN-393` Core Setpiece Director & Mid-Mission Checkpoint engine). **Stage B (Story & World DEM DLCs)** remains deferred (`Version TBD`) until Founder signs off Stage A.
+> **Current Shipped Version:** `v3.9.0` + `dlc-v3.9.0` (Stage A Core Milestone 2: Tactical AI 2.0 grenade evasion/flanking & 2-hand 53-bone AI rigs, real 2K PBR + 2K HDRI `pack_hd_textures.pck` v1.1.0 with VRAM ASTC/mipmaps & live Graphics-tab toggle, 3 modular enterable Indochina GLBs verified on `ch00_thao_truong`, reusable `SetpieceDirector` & Mid-Mission Checkpoint engine; `646/646` Headless Waves 1–11 + `263/263` Live Vulkan Wave 8/10/11 PASS, Combat `174–200 / 350` DC, Pause Tab 2 `186 / 350` DC, `0` leaks, Dual QA `PASS` + `PASS_WITH_P2`).
+> **Active Focus:** **Stage A — Open Core Runway (`v3.10.0+`, `ADR-0007`)**. Both `v3.8.0` and `v3.9.0` + `dlc-v3.9.0` are complete and signed off; ready for Founder iPhone playtests and any additional `v3.10.0+` MilSim polish before closing Stage A. **Stage B (Story & World DEM DLCs)** remains deferred (`Version TBD`) until Founder signs off Stage A.
 
 ---
 
@@ -11,10 +11,6 @@
 
 | ID | Milestone | Summary | Lead Dept | Supporting Depts |
 | :--- | :---: | :--- | :--- | :--- |
-| `TN-390` | `v3.9.0` | Squad & Enemy Tactical AI 2.0 (grenade evasion, smarter flanking, 2-hand AI weapon grip & smoother hit-reaction animations) | `eng-ai-world` | `art-blender-lead`, `eng-gameplay` |
-| `TN-391` | `v3.9.0` | Real 2K PBR & sharp HDRI `pack_hd_textures.pck` + live runtime toggle in Graphics tab | `art-blender-lead` | `eng-platform-devops`, `eng-ux-av` |
-| `TN-392` | `v3.9.0` | Modular enterable Indochina architecture kit (stilt house, colonnade, A-frame firing-slit bunker) verified on `ch00_thao_truong` | `art-blender-lead` | `eng-ai-world` |
-| `TN-393` | `v3.9.0` | Core Cinematic/Setpiece Director & Mid-Mission Checkpoint/Progression engine (plugin-ready for Stage B story DLCs) | `eng-ai-world` | `eng-platform-devops`, `ld-historian`, `eng-ux-av` |
 | `TN-3XX` | `v3.10.0+` | Open Stage A Core Polish Runway (additional MilSim core iterations based on iPhone playtests until Founder Stage Gate sign-off) | All | `qa-gameplay-tester`, `qa-code-auditor` |
 
 ---
@@ -34,21 +30,27 @@
 ---
 
 ## Ready
-*(Queued next in active `/goal`: `v3.9.0` — `TN-390`, `TN-391`, `TN-392`, `TN-393`.)*
+*(Open Stage A runway — awaiting Founder iPhone playtest feedback on `v3.8.0` / `v3.9.0` before queueing `v3.10.0+` or signing off the Stage A Core Gate.)*
 
 ---
 
 ## In Progress
-*(Transitioning from `v3.8.0` DONE -> `v3.9.0` Contract Freeze.)*
+*(Empty — `v3.9.0` + `dlc-v3.9.0` complete.)*
 
 ---
 
 ## In QA
-*(Empty — `0` open `P0`/`P1`/`P2` items; dual independent QA sign-off `PASS`.)*
+*(Empty — `0` open `P0`/`P1`; dual independent QA sign-off `PASS` + `PASS_WITH_P2`.)*
 
 ---
 
 ## Done (Recent Releases)
+- **`v3.9.0` / `dlc-v3.9.0` (2026-12-17) — Stage A Core AI 2.0, Real 2K PBR/HDRI DLC, Enterable Indochina Kit & Setpiece/Checkpoint Engine (`TN-390`..`TN-393`):**
+  - **`TN-390` (Tactical AI 2.0 & 2-Hand Character Rigs):** Added `EventBus.grenade_threat_active`/`grenade_threat_cleared` live broadcast (`ProjectileBallistics.gd`), `EVADE_GRENADE` physical sprint escape with `run18 == 0` and dual-side coordinated flanking (`>= 6m` separation) on both `EnemyAIController.gd` & `SquadAIController.gd`, rebuilt `soldier_vn_body.glb` & `enemy_kr_body.glb` (`53` bones, `14` clips, analytical 2-bone left-arm IK reducing handguard error `0.3555m -> 0.0519m`), and added directional 2nd-order spring hit-flinch + smooth `0.14s` crossfades on `CharacterRigAnimator.gd`.
+  - **`TN-391` (Real 2K PBR & Sharp 2K HDRI `pack_hd_textures.pck` v1.1.0):** Authored `tools/pipeline/generate_hd_textures_pack.py` producing `29` strictly Asset-Only files (`7` 2K PBR terrain/architecture sets with VRAM ASTC/BPTC `.import` compression + mipmaps saving `-135 MiB` GPU VRAM, `5` 2K HDRIs, preserved `pbr/hd_probe_albedo.png` for Wave 7), added `BtnHDTexturesToggle` in `PauseAndSettingsUI` Tab 2, `.png -> .jpg` DLC fallback in `DLCManager.gd`, and single-pass live zero-restart hot-reload in `EnvironmentLighting.gd` & `LevelBuilder.gd`.
+  - **`TN-392` (Modular Enterable Indochina Architecture Kit):** Built `indochina_stilt_house_enterable.glb`, `indochina_colonnade_enterable.glb`, and `indochina_bunker_aframe_enterable.glb` (`2.44 MB` combined, `35/35` GLBs) via `tools/blender/build_v39_enterable_kit.py`, exact composite walkable colliders (stilt stairs/elevated floor/3 windows, colonnade arches/parapets/4-side end bevels, bunker rear doorway/front firing slit), oriented-AABB undergrowth exclusion, and `6` interior cover nodes verified on `ch00_thao_truong.json`.
+  - **`TN-393` (`SetpieceDirector` & Mid-Mission Checkpoint Engine + `QA-V38-07`):** Created reusable `gameplay/SetpieceDirector.gd`, integrated auto/explicit checkpoints (`user://cttn77_checkpoint.json`) across `CampaignState`, `MissionDirector`, `PlayerController`, `WeaponSystem`, `SquadAIController.restore_checkpoint_state()`, `BattleLevel`, `PauseAndSettingsUI`, `BriefingCinematicUI`, `TacticalHUD` (checkpoint toast + cinematic banner), and `Main.gd`; closed `QA-V38-07` (1-tap mortar cancel + range swap).
+  - **Verification:** Dual independent read-only QA sign-off (`qa-code-auditor`: **`PASS`** `0 P0/P1/P2`, `qa-gameplay-tester`: **`PASS_WITH_P2`** `0 P0/P1`, `1` deferred cosmetic `P2` `QA-V39-G02`; `QA-V39-01..05`, `QA-V39-G01`, `QA-V39-G03` fixed & locked in `test_wave11_v39_core_systems.gd`), **Wave 1–11 Headless `646/646` PASS**, **Live Vulkan Wave 11 `76/76` + Wave 10 `99/99` + Wave 8 `88/88` PASS**, Combat **`174–200 / 350`** DC (`186` Pause Tab 2, `292` wide-vista Pause), `0` orphan leaks, 17 Live Vulkan screenshots verified, CI upgraded to `[11/11]`.
 - **`v3.8.0` (2026-12-17) — Stage A Core Pure MilSim FP Rig, 4-Tab Settings, Manual Lean & Firing Range (`TN-380`..`TN-383`):**
   - **`TN-380` (Anatomical FP Rig & 5-Weapon Kinesthetics):** Rebuilt `fp_arms.glb` (`1.32 MB`, `53` bones, `28` clips = 16 legacy + 12 new `reload_*_tac`/`draw_*`/`inspect_*`) via `tools/blender/build_v38_fp_arms.py` with local-axis ROM-clamped fingers, calibrated thumbs, centered trigger finger, and visually verified holds across all 5 actual weapon GLBs; upgraded `FPViewmodelAnimator.gd` + `WeaponSystem.gd` + `data/weapons.json` with 2nd-order damped springs scaled by weapon weight, per-weapon ADS/draw speeds, Tactical (`+1` chambered on AKM/K54, skipping bolt/slide rack) vs Empty reload, and Weapon Inspect.
   - **`TN-381` (4-Tab FPS Settings, 1-Tap Graphics Presets, Gyro & Difficulty):** Upgraded `CampaignState.gd` (`SAVE_VERSION = 4`, removed `auto_fire_on_target`), `PauseAndSettingsUI.gd` (4 clean horizontal tabs: Sensitivity/Gyro, Controls/Difficulty, 1-Tap 4-tier Graphics/30-60-120 FPS/FOV/Brightness/FPS Counter, Audio/HQ DLC), wired live Forward Mobile/Metal presets across `Viewport`, `EnvironmentLighting.gd`, and `CombatVFXManager.gd`, and added non-compounding 3-tier AI Difficulty (`CHIEN_SI`/`CUU_BINH`/`THUC_TE`) on `EnemyAIController.gd`.

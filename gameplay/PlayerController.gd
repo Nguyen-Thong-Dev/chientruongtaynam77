@@ -247,6 +247,7 @@ func _ready() -> void:
 	collision_layer = GameConstants.LAYER_PLAYER
 	collision_mask = GameConstants.MASK_PLAYER_MOVE
 	floor_stop_on_slope = true
+	floor_constant_speed = true
 	floor_max_angle = deg_to_rad(46.0)
 	floor_snap_length = 0.25
 
@@ -675,6 +676,121 @@ func revive_player(by_callsign: String = "MINH-33") -> void:
 		eb.emit_signal("player_revived", by_callsign)
 	_emit_bandage_state_if_changed(true)
 	_update_stance_signals()
+
+
+func export_checkpoint_state() -> Dictionary:
+	return {
+		"pos": [global_position.x, global_position.y, global_position.z],
+		"yaw": rotation.y,
+		"hp": current_hp,
+		"max_hp": max_hp,
+		"weapon": weapon_system.export_checkpoint_state() if is_instance_valid(weapon_system) else {},
+	}
+
+
+func restore_checkpoint_state(data: Dictionary) -> bool:
+	if data.is_empty():
+		return false
+
+	# Revive / un-down & clear transient combat, locomotion, recoil, lean & gadget state
+	is_downed = false
+	stance = GameConstants.Stance.STANDING
+	_crouch_toggled = false
+	_is_sprinting = false
+	_prev_sprint_intent = false
+	is_cover_mounted = false
+	velocity = Vector3.ZERO
+	_vault_timer = 0.0
+	_was_on_floor = true
+	_last_air_vy = 0.0
+	_prone_crawl_dist = 0.0
+	_footstep_dist = 0.0
+	_pending_jump_press = false
+	_pending_crouch_press = false
+	_pending_prone_press = false
+	_pending_bandage_press = false
+	_pending_ping_press = false
+
+	reset_recoil_offset()
+	_lean_ratio = 0.0
+	_last_emitted_lean = 0.0
+	_manual_lean_dir = 0
+	_touch_lean_left_held = false
+	_touch_lean_right_held = false
+	_touch_lean_from_state = false
+	_kb_lean_active = false
+
+	_bandage_progress = 0.0
+	_pre_bandage_stance = GameConstants.Stance.STANDING
+	_dragging_target = null
+	_revive_progress = 0.0
+	suppression = 0.0
+	_suppression_hold = 0.0
+	_shake_trauma = 0.0
+	_camera_roll_rad = 0.0
+	_time_since_damage = 10.0
+	current_stamina = max_stamina
+	_stamina_regen_delay = 0.0
+
+	var md: MortarDesignator = _resolve_mortar_designator()
+	if is_instance_valid(md) and md.is_active:
+		md.cancel_designator()
+	_mortar_active = false
+	_mortar_fire_lockout = false
+	_touch_ads_held = false
+	_force_drop_ads()
+
+	# Restore position & yaw (accepts both nested "pos"/"yaw" and flat "player_pos"/"player_yaw")
+	var pos_v: Variant = data.get("pos", data.get("player_pos", null))
+	if pos_v is Vector3:
+		global_position = pos_v as Vector3
+	elif pos_v is Array and (pos_v as Array).size() >= 3:
+		var parr: Array = pos_v as Array
+		global_position = Vector3(float(parr[0]), float(parr[1]), float(parr[2]))
+
+	var yaw_val: float = float(data.get("yaw", data.get("player_yaw", rotation.y)))
+	rotation = Vector3(0.0, yaw_val, 0.0)
+	if is_instance_valid(head_pivot):
+		head_pivot.rotation = Vector3.ZERO
+		head_pivot.position = Vector3(0.0, HEAD_Y_STAND, 0.0)
+	if capsule_shape != null and is_instance_valid(collision_shape):
+		capsule_shape.height = STAND_HEIGHT
+		collision_shape.position.y = STAND_HEIGHT * 0.5
+
+	# Restore HP (strictly clamped >= 45% max_hp so player never respawns dead on checkpoint reload)
+	max_hp = maxf(float(data.get("max_hp", max_hp)), 1.0)
+	var raw_hp: float = float(data.get("hp", data.get("player_hp", max_hp)))
+	current_hp = clampf(raw_hp, max_hp * 0.45, max_hp)
+	if is_instance_valid(damageable):
+		damageable.max_hp = max_hp
+		damageable.current_hp = current_hp
+		damageable.is_dead = false
+
+	# Restore weapon system state & unblock actions
+	if is_instance_valid(weapon_system):
+		weapon_system.set_actions_blocked(false)
+		var weapon_v: Variant = data.get("weapon", null)
+		if weapon_v is Dictionary and not (weapon_v as Dictionary).is_empty():
+			weapon_system.restore_checkpoint_state(weapon_v as Dictionary)
+		elif data.has("weapon_slots") or data.has("ammo_store"):
+			weapon_system.restore_checkpoint_state(data)
+
+	_sync_health_audio(true)
+	_emit_suppression_if_changed(true)
+	_emit_bandage_state_if_changed(true)
+	_emit_drag_prompt(false, "", 0.0, false)
+
+	_last_emitted_stance = stance
+	_last_emitted_mounted = is_cover_mounted
+	_last_emitted_stamina = current_stamina
+	var eb: Node = _eb()
+	if eb != null:
+		eb.emit_signal("player_health_changed", current_hp, max_hp, Vector3.ZERO)
+		eb.emit_signal("player_stamina_changed", current_stamina, max_stamina)
+		eb.emit_signal("player_stance_changed", stance, is_cover_mounted)
+		if eb.has_signal("player_lean_changed"):
+			eb.emit_signal("player_lean_changed", 0.0)
+	return true
 
 
 # --- Internal Locomotion, Prone, Vault, Auto-Peek & Cover Mount ---

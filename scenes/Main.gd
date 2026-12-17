@@ -651,9 +651,14 @@ func _on_resource_manager_closed() -> void:
 			var battle_pause_ui: Control = _get_battle_pause_ui()
 			if is_instance_valid(battle_pause_ui):
 				battle_pause_ui.visible = true
+				var refreshed: bool = false
 				if battle_pause_ui.has_method("refresh_hq_audio_state"):
 					battle_pause_ui.call("refresh_hq_audio_state")
-				elif battle_pause_ui.has_method("_pull_values_from_state"):
+					refreshed = true
+				if battle_pause_ui.has_method("refresh_hd_textures_state"):
+					battle_pause_ui.call("refresh_hd_textures_state")
+					refreshed = true
+				if not refreshed and battle_pause_ui.has_method("_pull_values_from_state"):
 					battle_pause_ui.call("_pull_values_from_state")
 		return
 
@@ -662,6 +667,10 @@ func _on_resource_manager_closed() -> void:
 			_settings_ui.call("open_settings_only")
 		else:
 			_settings_ui.visible = true
+			if _settings_ui.has_method("refresh_hq_audio_state"):
+				_settings_ui.call("refresh_hq_audio_state")
+			if _settings_ui.has_method("refresh_hd_textures_state"):
+				_settings_ui.call("refresh_hd_textures_state")
 	if is_instance_valid(_main_menu) and _main_menu.visible and _main_menu.has_method("refresh_dlc_badge"):
 		_main_menu.call("refresh_dlc_badge")
 
@@ -687,6 +696,9 @@ func _on_request_return_to_menu() -> void:
 
 
 func _on_request_restart_chapter() -> void:
+	var cs: Node = _state()
+	if cs != null and cs.has_method("clear_active_checkpoint"):
+		cs.call("clear_active_checkpoint", true)
 	var restart_id: String = _current_chapter_id
 	if restart_id == "":
 		restart_id = GameConstants.CHAPTER_IDS[0]

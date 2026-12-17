@@ -98,6 +98,9 @@ class RangeWeaponBar extends PanelContainer:
 	func get_active_weapon_id() -> String:
 		return _active_weapon_id
 
+	func set_active_weapon_id(weapon_id: String) -> void:
+		set_active_weapon(weapon_id)
+
 	func set_active_weapon(weapon_id: String) -> void:
 		var wid_norm: String = weapon_id.strip_edges().to_lower()
 		if RANGE_WEAPON_IDS.has(wid_norm):
@@ -481,8 +484,6 @@ func load_chapter(chapter_id: String) -> bool:
 	if cs != null and cs.has_method("apply_runtime_settings"):
 		cs.call("apply_runtime_settings")
 
-	_update_range_weapon_bar_state()
-
 	if is_instance_valid(_pause_ui) and _pause_ui.has_method("close_panel"):
 		_pause_ui.call("close_panel")
 	if is_instance_valid(_after_action_ui) and _after_action_ui.has_method("hide_overlay"):
@@ -494,7 +495,7 @@ func load_chapter(chapter_id: String) -> bool:
 			_touch_overlay.call("_sync_initial_campaign_state")
 		if _touch_overlay.has_method("apply_hud_layout"):
 			_touch_overlay.call("apply_hud_layout")
-	_restore_touch_controls_visibility()
+	_restore_gameplay_overlays_after_pause()
 
 	# 8. Start chapter spatial ambience & adaptive combat music
 	var au: Node = _audio()
@@ -609,6 +610,14 @@ func get_hud() -> Control:
 	return _hud
 
 
+func get_pause_ui() -> Control:
+	return _pause_ui
+
+
+func get_after_action_ui() -> Control:
+	return _after_action_ui
+
+
 func get_range_weapon_bar() -> Control:
 	return _range_weapon_bar
 
@@ -661,18 +670,13 @@ func toggle_pause() -> void:
 		tree.paused = false
 		if is_instance_valid(_pause_ui) and _pause_ui.has_method("close_panel"):
 			_pause_ui.call("close_panel")
-		_restore_touch_controls_visibility()
+		_restore_gameplay_overlays_after_pause()
 	else:
 		_is_paused = true
 		tree.paused = true
 		if DisplayServer.get_name() != "headless":
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		if is_instance_valid(_touch_overlay) and _touch_overlay.has_method("reset_all_touches"):
-			_touch_overlay.call("reset_all_touches")
-		if is_instance_valid(_range_weapon_bar):
-			_range_weapon_bar.reset_input_state()
-		if is_instance_valid(_hud) and _hud.has_method("reset_pause_input"):
-			_hud.call("reset_pause_input")
+		_hide_gameplay_overlays_for_pause()
 		if is_instance_valid(_pause_ui) and _pause_ui.has_method("open_pause"):
 			_pause_ui.call("open_pause", true)
 
@@ -1289,8 +1293,7 @@ func _on_request_open_hud_editor() -> void:
 				tree.paused = true
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	if is_instance_valid(_touch_overlay) and _touch_overlay.has_method("reset_all_touches"):
-		_touch_overlay.call("reset_all_touches")
+	_hide_gameplay_overlays_for_pause()
 
 	# Hide PauseAndSettingsUI temporarily without emitting its closed signal
 	if is_instance_valid(_pause_ui):
@@ -1336,7 +1339,7 @@ func _on_hud_editor_closed() -> void:
 			var tree: SceneTree = get_tree()
 			if tree != null:
 				tree.paused = false
-		_restore_touch_controls_visibility()
+		_restore_gameplay_overlays_after_pause()
 
 
 func _close_hud_editor_silently() -> void:
@@ -1364,6 +1367,7 @@ func _get_event_bus_signal_pairs() -> Array:
 		["explosion_occurred", _on_explosion_occurred],
 		["request_pause_toggle", _on_request_pause_toggle],
 		["request_open_hud_editor", _on_request_open_hud_editor],
+		["request_reload_checkpoint", _on_request_reload_checkpoint],
 		["mission_completed", _on_mission_completed],
 		["mission_failed", _on_mission_failed],
 	]
@@ -1453,7 +1457,7 @@ func _on_weapon_changed(weapon_id: String, _weapon_name: String, _mag_ammo: int,
 	if RANGE_WEAPON_IDS.has(wid):
 		_range_active_weapon_id = wid
 		if is_instance_valid(_range_weapon_bar):
-			_range_weapon_bar.set_active_weapon(wid)
+			_range_weapon_bar.set_active_weapon_id(wid)
 
 
 func _on_weapon_ads_changed(is_ads: bool, _weapon_id: String) -> void:
@@ -1566,20 +1570,326 @@ func _request_range_weapon_swap(weapon_id: String) -> void:
 			return
 	if is_instance_valid(_mortar_designator) and _mortar_designator.is_active:
 		_mortar_designator.cancel_designator()
+		if is_instance_valid(_player):
+			var ws_unblock: WeaponSystem = _player.get_weapon_system()
+			if is_instance_valid(ws_unblock) and ws_unblock.has_method("set_actions_blocked"):
+				ws_unblock.call("set_actions_blocked", false)
 	if is_instance_valid(_player):
 		if _player.has_method("force_drop_ads"):
 			_player.call("force_drop_ads")
 		elif _player.has_method("_force_drop_ads"):
 			_player.call("_force_drop_ads")
-	_range_active_weapon_id = wid
-	if is_instance_valid(_range_weapon_bar):
-		_range_weapon_bar.set_active_weapon(wid)
 	var au: Node = _audio()
 	if au != null and au.has_method("play_ui_click"):
 		au.call("play_ui_click")
 	var eb: Node = _eb()
 	if eb != null and eb.has_signal("range_weapon_swap_requested"):
 		eb.emit_signal("range_weapon_swap_requested", wid)
+
+
+# ==============================================================================
+# V3.9.0 MID-MISSION CHECKPOINT RELOAD
+# ==============================================================================
+
+func save_manual_checkpoint(checkpoint_id: String, label_vi: String = "ĐIỂM LƯU CHIẾN THUẬT") -> Dictionary:
+	if not _is_loaded or _chapter_id.is_empty():
+		return {}
+	var cp_id: String = checkpoint_id.strip_edges()
+	if cp_id.is_empty():
+		cp_id = "manual_cp"
+	var sq_nodes: Array = get_squad()
+	if is_instance_valid(_mission_director) and _mission_director.has_method("save_checkpoint"):
+		var argc: int = _get_method_arg_count(_mission_director, "save_checkpoint")
+		var res_v: Variant = null
+		if argc >= 3:
+			res_v = _mission_director.call("save_checkpoint", cp_id, label_vi, sq_nodes)
+		elif argc == 2:
+			res_v = _mission_director.call("save_checkpoint", cp_id, label_vi)
+		else:
+			res_v = _mission_director.call("save_checkpoint", cp_id)
+		if res_v is Dictionary:
+			return res_v as Dictionary
+
+	# Defensive standalone fallback when MissionDirector lacks save_checkpoint
+	var sq_positions: Array = _collect_squad_checkpoint_positions()
+	var p_export: Dictionary = {}
+	if is_instance_valid(_player) and _player.has_method("export_checkpoint_state"):
+		var raw_pe: Variant = _player.call("export_checkpoint_state")
+		if raw_pe is Dictionary:
+			p_export = raw_pe as Dictionary
+	var p_pos: Array = [0.0, 0.0, 0.0]
+	var p_yaw: float = 0.0
+	var p_hp: float = 100.0
+	if is_instance_valid(_player):
+		p_pos = [_player.global_position.x, _player.global_position.y, _player.global_position.z]
+		p_yaw = _player.rotation.y
+		p_hp = _player.current_hp
+	var w_export: Dictionary = p_export.get("weapon", {}) as Dictionary if p_export.get("weapon", null) is Dictionary else {}
+	var fallback_cp: Dictionary = {
+		"chapter_id": _chapter_id,
+		"checkpoint_id": cp_id,
+		"objective_index": 0,
+		"label_vi": label_vi,
+		"player_pos": p_export.get("pos", p_pos),
+		"player_yaw": float(p_export.get("yaw", p_yaw)),
+		"player_hp": float(p_export.get("hp", p_hp)),
+		"weapon_slots": w_export.get("weapon_slots", [GameConstants.WEAPON_AKM, GameConstants.WEAPON_B41, GameConstants.WEAPON_K54]),
+		"current_slot": int(w_export.get("current_slot", 0)),
+		"ammo_store": w_export.get("ammo_store", {}),
+		"frags": int(w_export.get("frags", 3)),
+		"smokes": int(w_export.get("smokes", 2)),
+		"player": p_export,
+		"squad_positions": sq_positions,
+		"mission_stats": _mission_director.get_stats() if (is_instance_valid(_mission_director) and _mission_director.has_method("get_stats")) else {},
+		"triggered_setpieces": [],
+	}
+	var cs: Node = _state()
+	if cs != null and cs.has_method("save_active_checkpoint"):
+		cs.call("save_active_checkpoint", fallback_cp)
+	var eb: Node = _eb()
+	if eb != null and eb.has_signal("checkpoint_reached"):
+		eb.emit_signal("checkpoint_reached", cp_id, int(fallback_cp.get("objective_index", 0)), label_vi)
+	return fallback_cp
+
+
+func reload_from_checkpoint() -> bool:
+	if not _is_loaded or _chapter_id.is_empty():
+		return false
+	var cs: Node = _state()
+	if cs == null or not cs.has_method("load_active_checkpoint"):
+		return false
+	var raw_cp: Variant = cs.call("load_active_checkpoint")
+	if not (raw_cp is Dictionary):
+		return false
+	var cp: Dictionary = raw_cp as Dictionary
+	if cp.is_empty():
+		return false
+	var cp_ch: String = str(cp.get("chapter_id", "")).strip_edges()
+	if cp_ch != _chapter_id:
+		return false
+
+	# 1. Close modals & resume SceneTree cleanly
+	_is_paused = false
+	_after_action_showing = false
+	_close_hud_editor_silently()
+	if is_inside_tree():
+		var tree: SceneTree = get_tree()
+		if tree != null:
+			tree.paused = false
+	if is_instance_valid(_pause_ui) and _pause_ui.has_method("close_panel"):
+		_pause_ui.call("close_panel")
+	elif is_instance_valid(_pause_ui):
+		_pause_ui.visible = false
+	if is_instance_valid(_after_action_ui) and _after_action_ui.has_method("hide_overlay"):
+		_after_action_ui.call("hide_overlay")
+	elif is_instance_valid(_after_action_ui):
+		_after_action_ui.visible = false
+
+	# 2. Clean up mission enemies, vehicles, mortar, projectiles, VFX & transient HUD feedback
+	if is_instance_valid(_mission_director):
+		_mission_director.cleanup_mission()
+	if is_instance_valid(_mortar_designator):
+		_mortar_designator.cancel_designator()
+	if is_instance_valid(_ballistics):
+		_ballistics.clear_all_projectiles()
+	if is_instance_valid(_vfx_manager) and _vfx_manager.has_method("clear_all_vfx"):
+		_vfx_manager.call("clear_all_vfx")
+	_reset_screen_feedback()
+	if is_instance_valid(_hud) and _hud.has_method("reset_hud_state"):
+		_hud.call("reset_hud_state")
+
+	# 3. Restore PlayerController state (accepts both nested cp["player"] and flat frozen schema)
+	if not is_instance_valid(_player):
+		var raw_ppos: Vector3 = _arr_to_vec3(cp.get("player_pos", [0.0, 0.0, 0.0]), Vector3.ZERO)
+		_spawn_player(_ground_point(raw_ppos, 0.14))
+	if is_instance_valid(_player):
+		var player_state: Dictionary = cp
+		if cp.has("player") and cp["player"] is Dictionary and not (cp["player"] as Dictionary).is_empty():
+			player_state = cp["player"] as Dictionary
+		if _player.has_method("restore_checkpoint_state"):
+			_player.call("restore_checkpoint_state", player_state)
+		else:
+			_apply_player_checkpoint_fallback(_player, player_state)
+		_last_player_hp = _player.current_hp
+		_last_player_max_hp = maxf(_player.max_hp, 1.0)
+
+	# 4. Reposition alive squad members cleanly to saved squad_positions
+	_restore_squad_from_checkpoint(cp)
+
+	# 5. Restart MissionDirector from saved checkpoint objective / stats / setpieces
+	if is_instance_valid(_mission_director):
+		if _mission_director.has_method("start_chapter_from_checkpoint"):
+			_mission_director.call(
+				"start_chapter_from_checkpoint",
+				_chapter_data,
+				_world_root,
+				_level_builder,
+				_player,
+				_ballistics,
+				_destructibles_map,
+				cp
+			)
+		else:
+			_mission_director.start_chapter(
+				_chapter_data,
+				_world_root,
+				_level_builder,
+				_player,
+				_ballistics,
+				_destructibles_map
+			)
+
+	# 6. Re-bind TacticalHUD, sync range bar & restore touch controls
+	if is_instance_valid(_hud) and _hud.has_method("bind_battle_context"):
+		_hud.call("bind_battle_context", _player, _mission_director)
+	_restore_gameplay_overlays_after_pause()
+	if is_instance_valid(_touch_overlay) and _touch_overlay.has_method("reset_all_touches"):
+		_touch_overlay.call("reset_all_touches")
+
+	var au: Node = _audio()
+	if au != null and au.has_method("start_chapter_ambience"):
+		au.call("start_chapter_ambience", _chapter_id)
+
+	return true
+
+
+func _collect_squad_checkpoint_positions() -> Array:
+	var out: Array = []
+	for sq in _squad:
+		if is_instance_valid(sq):
+			var p: Vector3 = sq.global_position if sq.is_inside_tree() else sq.position
+			out.append([p.x, p.y, p.z])
+	return out
+
+
+func _restore_squad_from_checkpoint(cp: Dictionary) -> void:
+	var raw_sq_pos: Variant = cp.get("squad_positions", [])
+	var p_origin: Vector3 = _player.global_position if is_instance_valid(_player) else Vector3.ZERO
+	for i in range(_squad.size()):
+		var sq: SquadAIController = _squad[i]
+		if not is_instance_valid(sq):
+			continue
+		var target_pos: Vector3 = p_origin + Vector3(float(i - 1) * 2.6, 0.0, 2.4)
+		var has_saved: bool = false
+		var has_saved_yaw: bool = false
+		var saved_yaw: float = sq.rotation.y
+		var sq_mid: String = str(sq.get("member_id")) if "member_id" in sq else sq.name
+		if raw_sq_pos is Array:
+			var arr: Array = raw_sq_pos as Array
+			var matched_entry: Variant = null
+			for elem in arr:
+				if elem is Dictionary and str((elem as Dictionary).get("member_id", "")) == sq_mid and not sq_mid.is_empty():
+					matched_entry = elem
+					break
+			if matched_entry == null and i < arr.size():
+				matched_entry = arr[i]
+			if matched_entry is Dictionary:
+				var ed: Dictionary = matched_entry as Dictionary
+				target_pos = _arr_to_vec3(ed.get("pos", ed.get("position", target_pos)), target_pos)
+				has_saved = true
+				if ed.has("yaw"):
+					saved_yaw = float(ed.get("yaw", saved_yaw))
+					has_saved_yaw = true
+			elif matched_entry is Array or matched_entry is Vector3:
+				target_pos = _arr_to_vec3(matched_entry, target_pos)
+				has_saved = true
+		elif raw_sq_pos is Dictionary:
+			var d: Dictionary = raw_sq_pos as Dictionary
+			if d.has(sq_mid):
+				target_pos = _arr_to_vec3(d[sq_mid], target_pos)
+				has_saved = true
+			elif d.has(str(i)):
+				target_pos = _arr_to_vec3(d[str(i)], target_pos)
+				has_saved = true
+
+		var ty: float = _sample_terrain_y(target_pos.x, target_pos.z)
+		if has_saved:
+			target_pos.y = maxf(target_pos.y, ty + 0.08)
+		else:
+			target_pos.y = ty + 0.12
+
+		if sq.has_method("restore_checkpoint_state"):
+			sq.call("restore_checkpoint_state", target_pos, saved_yaw, has_saved_yaw)
+		else:
+			if sq.is_dead:
+				sq.is_dead = false
+				sq.visible = true
+				sq.set_physics_process(true)
+				sq.set_process(true)
+			if "is_downed" in sq and bool(sq.get("is_downed")):
+				sq.set("is_downed", false)
+			if "damageable" in sq:
+				var dmg_v: Variant = sq.get("damageable")
+				if dmg_v != null and is_instance_valid(dmg_v):
+					dmg_v.set("is_dead", false)
+					var max_h: float = float(dmg_v.get("max_hp")) if "max_hp" in dmg_v else 150.0
+					dmg_v.set("current_hp", max_h)
+			sq.global_position = target_pos
+			if has_saved_yaw:
+				sq.rotation.y = saved_yaw
+			sq.velocity = Vector3.ZERO
+
+
+func _apply_player_checkpoint_fallback(p: PlayerController, data: Dictionary) -> void:
+	if not is_instance_valid(p):
+		return
+	var pos_v: Variant = data.get("pos", data.get("player_pos", null))
+	if pos_v is Vector3 or pos_v is Array:
+		var dest: Vector3 = _arr_to_vec3(pos_v, p.global_position)
+		dest.y = maxf(dest.y, _sample_terrain_y(dest.x, dest.z) + 0.10)
+		p.global_position = dest
+	p.rotation.y = float(data.get("yaw", data.get("player_yaw", p.rotation.y)))
+	p.is_downed = false
+	p.stance = GameConstants.Stance.STANDING
+	p.velocity = Vector3.ZERO
+	var max_h: float = maxf(float(data.get("max_hp", p.max_hp)), 1.0)
+	var saved_hp: float = clampf(float(data.get("hp", data.get("player_hp", max_h))), max_h * 0.45, max_h)
+	p.current_hp = saved_hp
+	if is_instance_valid(p.damageable):
+		p.damageable.is_dead = false
+		p.damageable.current_hp = saved_hp
+
+
+func _get_method_arg_count(target: Object, method_name: String) -> int:
+	if target == null:
+		return -1
+	for info in target.get_method_list():
+		if info is Dictionary and str((info as Dictionary).get("name", "")) == method_name:
+			var args_v: Variant = (info as Dictionary).get("args", [])
+			if args_v is Array:
+				return (args_v as Array).size()
+	return -1
+
+
+func _on_request_reload_checkpoint() -> void:
+	if reload_from_checkpoint():
+		return
+
+	# QA-V39-02: Recover cleanly if checkpoint data is missing, corrupt, or mismatched
+	# after PauseAndSettingsUI or BriefingCinematicUI already hid its modal.
+	var cs: Node = _state()
+	if cs != null and cs.has_method("clear_active_checkpoint"):
+		cs.call("clear_active_checkpoint", false)
+
+	if _after_action_showing and is_instance_valid(_after_action_ui):
+		if _after_action_ui.has_method("get_reload_checkpoint_button"):
+			var rbtn_v: Variant = _after_action_ui.call("get_reload_checkpoint_button")
+			if rbtn_v is Control and is_instance_valid(rbtn_v):
+				(rbtn_v as Control).visible = false
+		_after_action_ui.visible = true
+	elif _is_paused and is_instance_valid(_pause_ui):
+		if _pause_ui.has_method("open_pause"):
+			_pause_ui.call("open_pause", true)
+		else:
+			_pause_ui.visible = true
+	else:
+		_is_paused = false
+		if is_inside_tree():
+			var tree: SceneTree = get_tree()
+			if tree != null:
+				tree.paused = false
+		if _is_loaded and not _after_action_showing:
+			_restore_gameplay_overlays_after_pause()
 
 
 func _on_explosion_occurred(world_pos: Vector3, radius: float, intensity: float, _damage_type: int) -> void:
@@ -1603,7 +1913,7 @@ func _on_pause_ui_closed() -> void:
 		if tree != null:
 			tree.paused = false
 	if _is_loaded and not _after_action_showing:
-		_restore_touch_controls_visibility()
+		_restore_gameplay_overlays_after_pause()
 
 
 func _on_mission_completed(_chapter_id_done: String, stats: Dictionary) -> void:
@@ -1628,15 +1938,7 @@ func _show_after_action_modal(victory: bool, stats: Dictionary, reason: String) 
 	if is_instance_valid(_pause_ui) and _pause_ui.has_method("close_panel"):
 		_pause_ui.call("close_panel")
 
-	if is_instance_valid(_range_weapon_bar):
-		_range_weapon_bar.reset_input_state()
-		_range_weapon_bar.visible = false
-
-	if is_instance_valid(_touch_overlay):
-		if _touch_overlay.has_method("set_controls_visible"):
-			_touch_overlay.call("set_controls_visible", false)
-		else:
-			_touch_overlay.visible = false
+	_hide_gameplay_overlays_for_pause()
 
 	if is_instance_valid(_after_action_ui) and _after_action_ui.has_method("show_after_action"):
 		_after_action_ui.call("show_after_action", victory, _chapter_data, stats, reason)
@@ -1656,6 +1958,36 @@ func _on_after_action_confirmed(target_chapter_id: String) -> void:
 		eb.emit_signal("request_restart_chapter")
 	else:
 		eb.emit_signal("request_next_chapter", target_chapter_id)
+
+
+func _hide_gameplay_overlays_for_pause() -> void:
+	if is_instance_valid(_hud):
+		if _hud.has_method("set_hud_visible"):
+			_hud.call("set_hud_visible", false)
+		else:
+			if _hud.has_method("reset_pause_input"):
+				_hud.call("reset_pause_input")
+			_hud.visible = false
+	if is_instance_valid(_range_weapon_bar):
+		_range_weapon_bar.reset_input_state()
+		_range_weapon_bar.visible = false
+	if is_instance_valid(_touch_overlay):
+		if _touch_overlay.has_method("reset_all_touches"):
+			_touch_overlay.call("reset_all_touches")
+		if _touch_overlay.has_method("set_controls_visible"):
+			_touch_overlay.call("set_controls_visible", false)
+		else:
+			_touch_overlay.visible = false
+
+
+func _restore_gameplay_overlays_after_pause() -> void:
+	if is_instance_valid(_hud):
+		if _hud.has_method("set_hud_visible"):
+			_hud.call("set_hud_visible", true)
+		else:
+			_hud.visible = true
+	_update_range_weapon_bar_state()
+	_restore_touch_controls_visibility()
 
 
 func _restore_touch_controls_visibility() -> void:

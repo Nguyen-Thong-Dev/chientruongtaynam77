@@ -54,6 +54,7 @@ var _margin_root: MarginContainer = null
 var _modal_panel: PanelContainer = null
 var _lbl_title: Label = null
 var _battle_actions_box: VBoxContainer = null
+var _btn_reload_checkpoint: Button = null
 var _btn_close_top: Button = null
 var _right_scroll: ScrollContainer = null
 
@@ -102,6 +103,7 @@ var _lbl_fov_val: Label = null
 var _sld_brightness: HSlider = null
 var _lbl_brightness_val: Label = null
 var _btn_fps_counter_toggle: Button = null
+var _btn_hd_textures_toggle: Button = null
 
 # Tab 3: Audio & HQ Audio DLC
 var _sld_vol_master: HSlider = null
@@ -185,6 +187,7 @@ func open_pause(in_battle: bool) -> void:
 		_btn_close_top.text = "TIẾP TỤC" if in_battle else "ĐÓNG"
 
 	_pull_values_from_state()
+	_refresh_reload_checkpoint_visibility()
 	select_tab(_active_tab)
 	_apply_safe_margins()
 	visible = true
@@ -257,6 +260,14 @@ func get_hq_audio_button() -> Button:
 	return _btn_hq_audio_toggle
 
 
+func get_hd_textures_button() -> Button:
+	return _btn_hd_textures_toggle
+
+
+func get_reload_checkpoint_button() -> Button:
+	return _btn_reload_checkpoint
+
+
 func get_graphics_preset_buttons() -> Dictionary:
 	return {
 		GameConstants.GRAPHICS_PRESET_LOW: _btn_gfx_low,
@@ -318,6 +329,14 @@ func refresh_hq_audio_state() -> void:
 	if cs != null and "enable_hq_audio" in cs:
 		hq_audio_en = bool(cs.get("enable_hq_audio"))
 	_style_hq_audio_button(_is_hq_audio_pack_installed(), hq_audio_en)
+
+
+func refresh_hd_textures_state() -> void:
+	var hd_tex_en: bool = true
+	var cs: Node = _state()
+	if cs != null and "enable_hd_textures" in cs:
+		hd_tex_en = bool(cs.get("enable_hd_textures"))
+	_style_hd_textures_button(_is_hd_textures_pack_installed(), hd_tex_en)
 
 
 # ==============================================================================
@@ -431,6 +450,12 @@ func _build_left_column(cols: HBoxContainer) -> void:
 	var btn_resume: Button = _create_button("TIẾP TỤC CHIẾN ĐẤU", Vector2(0.0, 42.0), true)
 	btn_resume.pressed.connect(close_panel)
 	_battle_actions_box.add_child(btn_resume)
+
+	_btn_reload_checkpoint = _create_button("TẢI LẠI CHECKPOINT", Vector2(0.0, 36.0), false)
+	_btn_reload_checkpoint.name = "BtnReloadCheckpoint"
+	_btn_reload_checkpoint.visible = false
+	_btn_reload_checkpoint.pressed.connect(_on_reload_checkpoint_pressed)
+	_battle_actions_box.add_child(_btn_reload_checkpoint)
 
 	var btn_restart: Button = _create_button("CHƠI LẠI CHƯƠNG", Vector2(0.0, 36.0), false)
 	btn_restart.pressed.connect(_on_restart_pressed)
@@ -844,6 +869,22 @@ func _build_tab_graphics(page: VBoxContainer) -> void:
 	_btn_fps_counter_toggle.pressed.connect(_on_toggle_fps_counter)
 	fps_cnt_row.add_child(_btn_fps_counter_toggle)
 
+	var div_hd: ColorRect = ColorRect.new()
+	div_hd.custom_minimum_size = Vector2(0.0, 1.0)
+	div_hd.color = COL_BORDER
+	page.add_child(div_hd)
+
+	# HD 2K Textures DLC Live Control Row (mirrors HQ Audio DLC row in Tab 3)
+	var hd_tex_row: HBoxContainer = HBoxContainer.new()
+	hd_tex_row.add_theme_constant_override("separation", 10)
+	page.add_child(hd_tex_row)
+	hd_tex_row.add_child(_create_row_label("Gói Đồ họa 2K (DLC)"))
+
+	_btn_hd_textures_toggle = _create_button("TẢI GÓI 2K", Vector2(156.0, 34.0), false)
+	_btn_hd_textures_toggle.name = "BtnHDTexturesToggle"
+	_btn_hd_textures_toggle.pressed.connect(_on_hd_textures_button_pressed)
+	hd_tex_row.add_child(_btn_hd_textures_toggle)
+
 
 func _build_tab_audio(page: VBoxContainer) -> void:
 	_add_section_header(page, "ÂM THANH CHIẾN TRƯỜNG & GÓI HQ (DLC)")
@@ -953,6 +994,7 @@ func _pull_values_from_state() -> void:
 	var fov_val: float = GameConstants.BASE_FOV
 	var br_val: float = 1.0
 	var show_fps: bool = false
+	var hd_tex_en: bool = true
 
 	# Tab 3 defaults
 	var v_master: float = 0.85
@@ -997,6 +1039,8 @@ func _pull_values_from_state() -> void:
 			br_val = clampf(float(cs.get("brightness")), GameConstants.MIN_BRIGHTNESS, GameConstants.MAX_BRIGHTNESS)
 		if "show_fps_counter" in cs:
 			show_fps = bool(cs.get("show_fps_counter"))
+		if "enable_hd_textures" in cs:
+			hd_tex_en = bool(cs.get("enable_hd_textures"))
 		if "master_volume" in cs:
 			v_master = clampf(float(cs.get("master_volume")), 0.0, 1.0)
 		if "sfx_volume" in cs:
@@ -1050,6 +1094,8 @@ func _pull_values_from_state() -> void:
 	if is_instance_valid(_lbl_brightness_val):
 		_lbl_brightness_val.text = "%d%%" % int(round(br_val * 100.0))
 	_style_fps_counter_button(show_fps)
+	_style_hd_textures_button(_is_hd_textures_pack_installed(), hd_tex_en)
+	_refresh_reload_checkpoint_visibility()
 
 	# Sync Tab 3 controls
 	if is_instance_valid(_sld_vol_master):
@@ -1337,6 +1383,38 @@ func _on_toggle_fps_counter() -> void:
 	_style_fps_counter_button(next_show)
 
 
+func _is_hd_textures_pack_installed() -> bool:
+	var dlc: Node = _dlc()
+	if dlc != null and dlc.has_method("is_pack_installed"):
+		return bool(dlc.call("is_pack_installed", GameConstants.DLC_PACK_HD_TEXTURES))
+	return false
+
+
+func _on_hd_textures_button_pressed() -> void:
+	if _is_hd_textures_pack_installed():
+		var next_hd: bool = true
+		var cs: Node = _state()
+		if cs != null and "enable_hd_textures" in cs:
+			next_hd = not bool(cs.get("enable_hd_textures"))
+			cs.set("enable_hd_textures", next_hd)
+			if cs.has_method("save_progress"):
+				cs.call("save_progress")
+		var eb: Node = _eb()
+		if eb != null and eb.has_signal("dlc_hd_textures_toggled"):
+			eb.emit_signal("dlc_hd_textures_toggled", next_hd)
+		_play_ui_click()
+		_style_hd_textures_button(true, next_hd)
+	else:
+		_save_state()
+		_play_ui_click()
+		var eb: Node = _eb()
+		if eb != null and eb.has_signal("request_open_resource_manager"):
+			eb.emit_signal("request_open_resource_manager", GameConstants.DLC_PACK_HD_TEXTURES, false)
+		if not _in_battle and visible:
+			visible = false
+			closed.emit()
+
+
 # --- Tab 3 Callbacks ---
 
 func _is_hq_audio_pack_installed() -> bool:
@@ -1408,6 +1486,37 @@ func _on_music_vol_changed(val: float) -> void:
 
 
 # --- Left Column Battle Navigation ---
+
+func _refresh_reload_checkpoint_visibility() -> void:
+	if not is_instance_valid(_btn_reload_checkpoint):
+		return
+	var can_reload: bool = false
+	if _in_battle:
+		var cs: Node = _state()
+		if cs != null and cs.has_method("has_active_checkpoint"):
+			var cur_ch: String = str(cs.get("current_chapter_id")) if "current_chapter_id" in cs else ""
+			can_reload = bool(cs.call("has_active_checkpoint", cur_ch))
+	_btn_reload_checkpoint.visible = can_reload
+
+
+func _on_reload_checkpoint_pressed() -> void:
+	if _nav_request_pending:
+		return
+	_nav_request_pending = true
+	_save_state()
+	_play_ui_click()
+	visible = false
+	var eb: Node = _eb()
+	if eb != null and eb.has_signal("request_reload_checkpoint"):
+		eb.emit_signal("request_reload_checkpoint")
+		_nav_request_pending = false
+	else:
+		_nav_request_pending = false
+		var tree_c: SceneTree = get_tree()
+		if tree_c != null:
+			tree_c.paused = false
+		closed.emit()
+
 
 func _on_restart_pressed() -> void:
 	if _nav_request_pending:
@@ -1568,6 +1677,17 @@ func _style_hq_audio_button(installed: bool, enabled: bool) -> void:
 		_apply_toggle_style(_btn_hq_audio_toggle, true, COL_AMBER)
 
 
+func _style_hd_textures_button(installed: bool, enabled: bool) -> void:
+	if not is_instance_valid(_btn_hd_textures_toggle):
+		return
+	if installed:
+		_btn_hd_textures_toggle.text = "HD 2K PBR: BẬT" if enabled else "HD 2K PBR: TẮT"
+		_apply_toggle_style(_btn_hd_textures_toggle, enabled, COL_EMERALD)
+	else:
+		_btn_hd_textures_toggle.text = "TẢI GÓI 2K"
+		_apply_toggle_style(_btn_hd_textures_toggle, true, COL_AMBER)
+
+
 func _connect_event_bus() -> void:
 	if _signals_connected:
 		return
@@ -1582,6 +1702,8 @@ func _connect_event_bus() -> void:
 		eb.connect("dlc_pack_deleted", _on_dlc_pack_deleted)
 	if eb.has_signal("dlc_audio_hq_toggled") and not eb.is_connected("dlc_audio_hq_toggled", _on_dlc_audio_hq_toggled):
 		eb.connect("dlc_audio_hq_toggled", _on_dlc_audio_hq_toggled)
+	if eb.has_signal("dlc_hd_textures_toggled") and not eb.is_connected("dlc_hd_textures_toggled", _on_dlc_hd_textures_toggled):
+		eb.connect("dlc_hd_textures_toggled", _on_dlc_hd_textures_toggled)
 	_signals_connected = true
 
 
@@ -1598,6 +1720,8 @@ func _disconnect_event_bus() -> void:
 			eb.disconnect("dlc_pack_deleted", _on_dlc_pack_deleted)
 		if eb.has_signal("dlc_audio_hq_toggled") and eb.is_connected("dlc_audio_hq_toggled", _on_dlc_audio_hq_toggled):
 			eb.disconnect("dlc_audio_hq_toggled", _on_dlc_audio_hq_toggled)
+		if eb.has_signal("dlc_hd_textures_toggled") and eb.is_connected("dlc_hd_textures_toggled", _on_dlc_hd_textures_toggled):
+			eb.disconnect("dlc_hd_textures_toggled", _on_dlc_hd_textures_toggled)
 	_signals_connected = false
 
 
@@ -1607,16 +1731,21 @@ func _on_hud_layout_changed() -> void:
 
 
 func _on_dlc_audio_state_changed(pack_id: String) -> void:
-	if pack_id == GameConstants.DLC_PACK_AUDIO_HQ and visible and not _syncing_ui:
+	if (pack_id == GameConstants.DLC_PACK_AUDIO_HQ or pack_id == GameConstants.DLC_PACK_HD_TEXTURES) and visible and not _syncing_ui:
 		_pull_values_from_state()
 
 
 func _on_dlc_pack_deleted(pack_id: String, _freed_bytes: int) -> void:
-	if pack_id == GameConstants.DLC_PACK_AUDIO_HQ and visible and not _syncing_ui:
+	if (pack_id == GameConstants.DLC_PACK_AUDIO_HQ or pack_id == GameConstants.DLC_PACK_HD_TEXTURES) and visible and not _syncing_ui:
 		_pull_values_from_state()
 
 
 func _on_dlc_audio_hq_toggled(_enabled: bool) -> void:
+	if visible and not _syncing_ui:
+		_pull_values_from_state()
+
+
+func _on_dlc_hd_textures_toggled(_enabled: bool) -> void:
 	if visible and not _syncing_ui:
 		_pull_values_from_state()
 

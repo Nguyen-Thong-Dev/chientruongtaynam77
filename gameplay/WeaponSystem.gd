@@ -927,6 +927,130 @@ func resupply_ammo(ratio: float = 1.0) -> void:
 		eb.emit_signal("gadget_counts_changed", frag_count, smoke_count, _mortar_ready_ratio)
 
 
+func export_checkpoint_state() -> Dictionary:
+	return {
+		"weapon_slots": weapon_slots.duplicate(),
+		"current_slot": current_slot,
+		"ammo_store": _ammo_store.duplicate(true),
+		"fire_modes": _weapon_fire_modes.duplicate(true),
+		"frags": frag_count,
+		"smokes": smoke_count,
+		"selected_grenade": selected_grenade_type,
+	}
+
+
+func restore_checkpoint_state(state_dict: Dictionary) -> bool:
+	if state_dict.is_empty():
+		return false
+
+	_build_fallback_stats()
+	_build_viewmodel_rig()
+
+	# Cancel active reload, inspect, ADS, firing & pending grenade throw cleanly
+	is_reloading = false
+	is_tactical_reload = false
+	_reload_timer = 0.0
+	cancel_inspect()
+	_fire_held = false
+	_semi_trigger_locked = false
+	_fire_cooldown = 0.0
+	_pending_grenade_type = -1
+	_pending_grenade_timer = 0.0
+	_throw_cooldown = 0.0
+	_draw_timer = 0.0
+	_equip_dip = 0.0
+	bipod_deployed = false
+	_prev_bipod_deployed = false
+	_ads_requested = false
+	_hold_ads_active = false
+	ads_weight = 0.0
+
+	var default_slots: Array[String] = [
+		GameConstants.WEAPON_AKM,
+		GameConstants.WEAPON_B41,
+		GameConstants.WEAPON_K54,
+	]
+	var restored_slots: Array[String] = default_slots.duplicate()
+	var raw_slots: Variant = state_dict.get("weapon_slots", [])
+	if raw_slots is Array:
+		var slot_arr: Array = raw_slots as Array
+		for idx in range(mini(slot_arr.size(), 3)):
+			var cand_id: String = str(slot_arr[idx]).strip_edges().to_lower()
+			if not cand_id.is_empty() and not _get_weapon_stats(cand_id).is_empty():
+				restored_slots[idx] = cand_id
+	weapon_slots = restored_slots
+
+	_ammo_store.clear()
+	_weapon_fire_modes.clear()
+	_shot_counters.clear()
+
+	var raw_ammo_v: Variant = state_dict.get("ammo_store", {})
+	var raw_ammo: Dictionary = raw_ammo_v as Dictionary if raw_ammo_v is Dictionary else {}
+	var raw_modes_v: Variant = state_dict.get("fire_modes", {})
+	var raw_modes: Dictionary = raw_modes_v as Dictionary if raw_modes_v is Dictionary else {}
+
+	var known_ids: Array[String] = []
+	for w_id in weapon_slots:
+		if not known_ids.has(w_id):
+			known_ids.append(w_id)
+	for extra_k in raw_ammo.keys():
+		var ex_id: String = str(extra_k).strip_edges().to_lower()
+		if not ex_id.is_empty() and not known_ids.has(ex_id) and not _get_weapon_stats(ex_id).is_empty():
+			known_ids.append(ex_id)
+
+	for w_id in known_ids:
+		var st: Dictionary = _get_weapon_stats(w_id)
+		var mag_sz: int = maxi(int(st.get("mag_size", 30)), 1)
+		var res_max: int = maxi(int(st.get("reserve_max", 90)), 0)
+		var max_mag_cap: int = mag_sz + (1 if bool(st.get("supports_chamber_round", false)) else 0)
+		var saved_mag: int = mag_sz
+		var saved_res: int = res_max
+		if raw_ammo.has(w_id) and raw_ammo[w_id] is Dictionary:
+			var ae: Dictionary = raw_ammo[w_id] as Dictionary
+			saved_mag = clampi(int(ae.get("mag", mag_sz)), 0, max_mag_cap)
+			saved_res = clampi(int(ae.get("reserve", res_max)), 0, res_max)
+		_ammo_store[w_id] = {
+			"mag": saved_mag,
+			"reserve": saved_res,
+			"mag_size": mag_sz,
+			"reserve_max": res_max,
+		}
+
+		var def_fm_str: String = str(st.get("default_fire_mode", "auto" if bool(st.get("automatic", true)) else "semi")).to_lower()
+		var def_fm: int = GameConstants.FireMode.SEMI if def_fm_str == "semi" else GameConstants.FireMode.AUTO
+		var restored_fm: int = def_fm
+		if bool(st.get("supports_fire_mode", false)) and raw_modes.has(w_id):
+			var fm_raw: int = int(raw_modes[w_id])
+			restored_fm = GameConstants.FireMode.SEMI if fm_raw == GameConstants.FireMode.SEMI else GameConstants.FireMode.AUTO
+		_weapon_fire_modes[w_id] = restored_fm
+		_shot_counters[w_id] = 0
+		_ensure_weapon_model(w_id, st)
+
+	frag_count = clampi(int(state_dict.get("frags", frag_count)), 0, max_frags)
+	smoke_count = clampi(int(state_dict.get("smokes", smoke_count)), 0, max_smokes)
+	var sel_g: int = int(state_dict.get("selected_grenade", selected_grenade_type))
+	selected_grenade_type = GameConstants.GrenadeType.SMOKE if sel_g == GameConstants.GrenadeType.SMOKE else GameConstants.GrenadeType.FRAG
+
+	var target_slot: int = clampi(int(state_dict.get("current_slot", 0)), 0, weapon_slots.size() - 1)
+	current_slot = -1
+	equip_slot(target_slot)
+
+	var cur_id: String = get_current_weapon_id()
+	var cur_ammo: Dictionary = _get_current_ammo_entry()
+	var eb: Node = _eb()
+	if eb != null:
+		eb.emit_signal(
+			"weapon_ammo_changed",
+			cur_id,
+			int(cur_ammo.get("mag", 0)),
+			int(cur_ammo.get("mag_size", 1)),
+			int(cur_ammo.get("reserve", 0))
+		)
+		eb.emit_signal("gadget_counts_changed", frag_count, smoke_count, _mortar_ready_ratio)
+		eb.emit_signal("weapon_grenade_selected", selected_grenade_type)
+	return true
+
+
 func get_current_weapon_id() -> String:
 	if current_slot < 0 or current_slot >= weapon_slots.size():
 		return GameConstants.WEAPON_AKM

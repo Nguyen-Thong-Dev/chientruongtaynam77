@@ -1,0 +1,241 @@
+{
+  "format_version": 1,
+  "pack_id": "pack_hd_textures",
+  "version": "1.1.0",
+  "resolution_tier": "2K",
+  "pbr_set_count": 7,
+  "hdri_count": 5,
+  "textures": [
+    {
+      "path": "pbr/red_dirt_albedo.jpg",
+      "replaces": "res://assets/textures/pbr/red_dirt_albedo.png",
+      "type": "albedo",
+      "width": 2048,
+      "height": 2048,
+      "format": "jpeg_baseline_no_icc",
+      "bytes": 692252
+    },
+    {
+      "path": "pbr/red_dirt_normal.png",
+      "replaces": "res://assets/textures/pbr/red_dirt_normal.png",
+      "type": "normal",
+      "width": 1024,
+      "height": 1024,
+      "format": "png_lossless",
+      "bytes": 2236445
+    },
+    {
+      "path": "pbr/red_dirt_rough.png",
+      "replaces": "res://assets/textures/pbr/red_dirt_rough.png",
+      "type": "roughness",
+      "width": 1024,
+      "height": 1024,
+      "format": "png_lossless_l",
+      "bytes": 358867
+    },
+    {
+      "path": "pbr/jungle_grass_albedo.jpg",
+      "replaces": "res://assets/textures/pbr/jungle_grass_albedo.png",
+      "type": "albedo",
+      "width": 2048,
+      "height": 2048,
+      "format": "jpeg_baseline_no_icc",
+      "bytes": 816581
+    },
+    {
+      "path": "pbr/jungle_grass_normal.png",
+      "replaces": "res://assets/textures/pbr/jungle_grass_normal.png",
+      "type": "normal",
+      "width": 1024,
+      "height": 1024,
+      "format": "png_lossless",
+      "bytes": 2059380
+    },
+    {
+      "path": "pbr/jungle_grass_rough.png",
+      "replaces": "res://assets/textures/pbr/jungle_grass_rough.png",
+      "type": "roughness",
+      "width": 1024,
+      "height": 1024,
+      "format": "png_lossless_l",
+      "bytes": 447971
+    },
+    {
+      "path": "pbr/mud_road_albedo.jpg",
+      "replaces": "res://assets/textures/pbr/mud_road_albedo.png",
+      "type": "albedo",
+      "width": 2048,
+      "height": 2048,
+      "format": "jpeg_baseline_no_icc",
+      "bytes": 666570
+    },
+    {
+      "path": "pbr/mud_road_normal.png",
+      "replaces": "res://assets/textures/pbr/mud_road_normal.png",
+      "type": "normal",
+      "width": 1024,
+      "height": 1024,
+      "format": "png_lossless",
+      "bytes": 1795788
+    },
+    {
+      "path": "pbr/mud_road_rough.png",
+      "replaces": "res://assets/textures/pbr/mud_road_rough.png",
+      "type": "roughness",
+      "width": 1024,
+      "height": 1024,
+      "format": "png_lossless_l",
+      "bytes": 418142
+    },
+    {
+      "path": "pbr/river_mud_albedo.jpg",
+      "replaces": "res://assets/textures/pbr/river_mud_albedo.png",
+      "type": "albedo",
+      "width": 2048,
+      "height": 2048,
+      "format": "jpeg_baseline_no_icc",
+      "bytes": 749965
+    },
+    {
+      "path": "pbr/river_mud_normal.png",
+      "replaces": "res://assets/textures/pbr/river_mud_normal.png",
+      "type": "normal",
+      "width": 1024,
+      "height": 1024,
+      "format": "png_lossless",
+      "bytes": 2150869
+    },
+    {
+      "path": "pbr/river_mud_rough.png",
+      "replaces": "res://assets/textures/pbr/river_mud_rough.png",
+      "type": "roughness",
+      "width": 1024,
+      "height": 1024,
+      "format": "png_lossless_l",
+      "bytes": 476965
+    },
+    {
+      "path": "pbr/brick_moss_albedo.jpg",
+      "replaces": "res://assets/textures/pbr/brick_moss_albedo.png",
+      "type": "albedo",
+      "width": 2048,
+      "height": 2048,
+      "format": "jpeg_baseline_no_icc",
+      "bytes": 1091269
+    },
+    {
+      "path": "pbr/brick_moss_normal.png",
+      "replaces": "res://assets/textures/pbr/brick_moss_normal.png",
+      "type": "normal",
+      "width": 1024,
+      "height": 1024,
+      "format": "png_lossless",
+      "bytes": 1992274
+    },
+    {
+      "path": "pbr/brick_moss_rough.png",
+      "replaces": "res://assets/textures/pbr/brick_moss_rough.png",
+      "type": "roughness",
+      "width": 1024,
+      "height": 1024,
+      "format": "png_lossless_l",
+      "bytes": 415432
+    },
+    {
+      "path": "pbr/wood_planks_albedo.jpg",
+      "replaces": "res://assets/textures/pbr/wood_planks_albedo.png",
+      "type": "albedo",
+      "width": 2048,
+      "height": 2048,
+      "format": "jpeg_baseline_no_icc",
+      "bytes": 688467
+    },
+    {
+      "path": "pbr/wood_planks_normal.png",
+      "replaces": "res://assets/textures/pbr/wood_planks_normal.png",
+      "type": "normal",
+      "width": 1024,
+      "height": 1024,
+      "format": "png_lossless",
+      "bytes": 1829147
+    },
+    {
+      "path": "pbr/wood_planks_rough.png",
+      "replaces": "res://assets/textures/pbr/wood_planks_rough.png",
+      "type": "roughness",
+      "width": 1024,
+      "height": 1024,
+      "format": "png_lossless_l",
+      "bytes": 414484
+    },
+    {
+      "path": "pbr/sandbag_burlap_albedo.jpg",
+      "replaces": "res://assets/textures/pbr/sandbag_burlap_albedo.png",
+      "type": "albedo",
+      "width": 2048,
+      "height": 2048,
+      "format": "jpeg_baseline_no_icc",
+      "bytes": 1080856
+    },
+    {
+      "path": "pbr/sandbag_burlap_normal.png",
+      "replaces": "res://assets/textures/pbr/sandbag_burlap_normal.png",
+      "type": "normal",
+      "width": 1024,
+      "height": 1024,
+      "format": "png_lossless",
+      "bytes": 2022370
+    },
+    {
+      "path": "pbr/sandbag_burlap_rough.png",
+      "replaces": "res://assets/textures/pbr/sandbag_burlap_rough.png",
+      "type": "roughness",
+      "width": 1024,
+      "height": 1024,
+      "format": "png_lossless_l",
+      "bytes": 424689
+    }
+  ],
+  "hdris": [
+    {
+      "path": "hdri/ch01_night_monsoon.hdr",
+      "replaces": "res://assets/hdri/ch01_night_monsoon.hdr",
+      "width": 2048,
+      "height": 1024,
+      "format": "radiance_32bit_rle_rgbe",
+      "bytes": 4465634
+    },
+    {
+      "path": "hdri/ch02_jungle_dawn.hdr",
+      "replaces": "res://assets/hdri/ch02_jungle_dawn.hdr",
+      "width": 2048,
+      "height": 1024,
+      "format": "radiance_32bit_rle_rgbe",
+      "bytes": 4223372
+    },
+    {
+      "path": "hdri/ch03_overcast_morning.hdr",
+      "replaces": "res://assets/hdri/ch03_overcast_morning.hdr",
+      "width": 2048,
+      "height": 1024,
+      "format": "radiance_32bit_rle_rgbe",
+      "bytes": 4157487
+    },
+    {
+      "path": "hdri/ch04_crimson_dusk.hdr",
+      "replaces": "res://assets/hdri/ch04_crimson_dusk.hdr",
+      "width": 2048,
+      "height": 1024,
+      "format": "radiance_32bit_rle_rgbe",
+      "bytes": 6510667
+    },
+    {
+      "path": "hdri/ch05_clear_morning.hdr",
+      "replaces": "res://assets/hdri/ch05_clear_morning.hdr",
+      "width": 2048,
+      "height": 1024,
+      "format": "radiance_32bit_rle_rgbe",
+      "bytes": 4206851
+    }
+  ]
+}

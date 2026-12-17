@@ -69,10 +69,15 @@ var hud_layout: Dictionary = {}
 var enable_hd_textures: bool = true
 var enable_hq_audio: bool = true
 
+# V3.9.0 Dedicated Mid-Mission Checkpoint Persistence (separate from SAVE_VERSION=4 campaign save)
+var active_checkpoint: Dictionary = {}
+var _checkpoint_path_override: String = ""
+
 
 func _ready() -> void:
 	ensure_input_map()
 	load_progress()
+	load_active_checkpoint()
 	if hud_layout.is_empty():
 		hud_layout = get_default_hud_layout(hud_preset_name)
 	apply_runtime_settings()
@@ -521,3 +526,84 @@ func load_progress() -> bool:
 		enable_hd_textures = bool(sd.get("enable_hd_textures", true))
 		enable_hq_audio = bool(sd.get("enable_hq_audio", true))
 	return true
+
+
+# --- V3.9.0 Dedicated Mid-Mission Checkpoint Persistence ---
+
+func set_checkpoint_path_override(path: String) -> void:
+	_checkpoint_path_override = path.strip_edges()
+
+
+func get_checkpoint_path() -> String:
+	if not _checkpoint_path_override.is_empty():
+		return _checkpoint_path_override
+	return GameConstants.CHECKPOINT_SAVE_PATH
+
+
+func save_active_checkpoint(payload: Dictionary) -> bool:
+	var ch_id: String = str(payload.get("chapter_id", "")).strip_edges()
+	var cp_id: String = str(payload.get("checkpoint_id", "")).strip_edges()
+	if ch_id.is_empty() or cp_id.is_empty():
+		return false
+
+	var copy: Dictionary = payload.duplicate(true)
+	copy["chapter_id"] = ch_id
+	copy["checkpoint_id"] = cp_id
+
+	var cp_path: String = get_checkpoint_path()
+	var base_dir: String = cp_path.get_base_dir()
+	if not base_dir.is_empty() and base_dir != "user:" and base_dir != "user:/" and base_dir != "user://":
+		DirAccess.make_dir_recursive_absolute(base_dir)
+
+	var f: FileAccess = FileAccess.open(cp_path, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(JSON.stringify(copy, "\t"))
+	f.close()
+	active_checkpoint = copy
+	return true
+
+
+func load_active_checkpoint() -> Dictionary:
+	var cp_path: String = get_checkpoint_path()
+	if not FileAccess.file_exists(cp_path):
+		active_checkpoint = {}
+		return {}
+	var f: FileAccess = FileAccess.open(cp_path, FileAccess.READ)
+	if f == null:
+		active_checkpoint = {}
+		return {}
+	var raw: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if not (raw is Dictionary):
+		active_checkpoint = {}
+		return {}
+	var d: Dictionary = raw as Dictionary
+	var ch_id: String = str(d.get("chapter_id", "")).strip_edges()
+	var cp_id: String = str(d.get("checkpoint_id", "")).strip_edges()
+	if ch_id.is_empty() or cp_id.is_empty():
+		active_checkpoint = {}
+		return {}
+	active_checkpoint = d.duplicate(true)
+	return active_checkpoint.duplicate(true)
+
+
+func has_active_checkpoint(chapter_id: String = "") -> bool:
+	if active_checkpoint.is_empty():
+		return false
+	var saved_ch: String = str(active_checkpoint.get("chapter_id", "")).strip_edges()
+	var saved_id: String = str(active_checkpoint.get("checkpoint_id", "")).strip_edges()
+	if saved_ch.is_empty() or saved_id.is_empty():
+		return false
+	var filter_ch: String = chapter_id.strip_edges()
+	if filter_ch.is_empty():
+		return true
+	return saved_ch == filter_ch
+
+
+func clear_active_checkpoint(delete_disk_file: bool = true) -> void:
+	active_checkpoint.clear()
+	if delete_disk_file:
+		var cp_path: String = get_checkpoint_path()
+		if FileAccess.file_exists(cp_path):
+			DirAccess.remove_absolute(cp_path)

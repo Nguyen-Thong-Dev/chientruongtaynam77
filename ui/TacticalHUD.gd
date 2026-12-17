@@ -34,6 +34,8 @@ const PAUSE_VISUAL_RADIUS_BASE: float = 22.0
 const PAUSE_HIT_SLOP_BASE: float = 12.0
 const FPS_REFRESH_INTERVAL: float = 0.25
 const RANGE_HIT_DURATION: float = 2.6
+const CHECKPOINT_TOAST_DURATION: float = 2.8
+const CINEMATIC_BANNER_DEFAULT_DURATION: float = 4.2
 
 # Bound gameplay references
 var _player_ref: Node3D = null
@@ -160,6 +162,17 @@ var _range_hit_count: int = 0
 var _inspect_label_timer: float = 0.0
 var _inspect_label_duration: float = 2.0
 
+# Checkpoint Saved Toast (EventBus.checkpoint_reached)
+var _checkpoint_toast_text: String = ""
+var _checkpoint_toast_timer: float = 0.0
+
+# Cinematic Setpiece Banner (EventBus.cinematic_banner_shown)
+var _banner_title: String = ""
+var _banner_title_upper: String = ""
+var _banner_subtitle: String = ""
+var _banner_timer: float = 0.0
+var _banner_duration: float = CINEMATIC_BANNER_DEFAULT_DURATION
+
 var _anim_time: float = 0.0
 var _text_queue: Array[Dictionary] = []
 var _text_queue_count: int = 0
@@ -244,6 +257,23 @@ func get_last_range_hit_text() -> String:
 	return _range_hit_text
 
 
+func get_last_checkpoint_toast() -> String:
+	return _checkpoint_toast_text
+
+
+func is_checkpoint_toast_visible() -> bool:
+	return _checkpoint_toast_timer > 0.0 and not _checkpoint_toast_text.is_empty()
+
+
+func get_active_cinematic_banner() -> Dictionary:
+	var vis: bool = _banner_timer > 0.0 and (not _banner_title.is_empty() or not _banner_subtitle.is_empty())
+	return {
+		"visible": vis,
+		"title": _banner_title if vis else "",
+		"subtitle": _banner_subtitle if vis else "",
+	}
+
+
 func reset_hud_state() -> void:
 	_hp = 100.0
 	_max_hp = 100.0
@@ -288,6 +318,13 @@ func reset_hud_state() -> void:
 	_range_hit_count = 0
 	_inspect_label_timer = 0.0
 	_inspect_label_duration = 2.0
+	_checkpoint_toast_text = ""
+	_checkpoint_toast_timer = 0.0
+	_banner_title = ""
+	_banner_title_upper = ""
+	_banner_subtitle = ""
+	_banner_timer = 0.0
+	_banner_duration = CINEMATIC_BANNER_DEFAULT_DURATION
 	_obj_progress = 0.0
 	_obj_completed = false
 	_pause_pressed = false
@@ -328,6 +365,12 @@ func _process(delta: float) -> void:
 
 	if _inspect_label_timer > 0.0:
 		_inspect_label_timer = maxf(0.0, _inspect_label_timer - delta)
+
+	if _checkpoint_toast_timer > 0.0:
+		_checkpoint_toast_timer = maxf(0.0, _checkpoint_toast_timer - delta)
+
+	if _banner_timer > 0.0:
+		_banner_timer = maxf(0.0, _banner_timer - delta)
 
 	var target_ads: float = 1.0 if _is_ads else 0.0
 	var ws: Node = _get_bound_weapon_system()
@@ -628,6 +671,10 @@ func _draw() -> void:
 		_draw_fps_counter_pill(s, font)
 	if _range_hit_timer > 0.0 and not _range_hit_text.is_empty():
 		_draw_range_hit_banner(vp, s, font)
+	if _checkpoint_toast_timer > 0.0 and not _checkpoint_toast_text.is_empty():
+		_draw_checkpoint_toast(vp, s, font)
+	if _banner_timer > 0.0 and (not _banner_title_upper.is_empty() or not _banner_subtitle.is_empty()):
+		_draw_cinematic_banner(vp, s, font)
 	_draw_pause_circle(s)
 	_draw_kill_feed(vp, s, font)
 
@@ -882,6 +929,124 @@ func _draw_range_hit_banner(vp: Vector2, s: float, font: Font) -> void:
 	VectorIconDrawer.batch_rect_filled(Rect2(rect.end.x - 3.5 * s, rect.position.y, 3.5 * s, strip_h), Color(bar_col.r, bar_col.g, bar_col.b, alpha))
 	var text_col: Color = Color(accent_col.r, accent_col.g, accent_col.b, alpha) if _range_hit_is_headshot else Color(COL_TEXT.r, COL_TEXT.g, COL_TEXT.b, alpha)
 	_queue_text(Vector2(cx - tw * 0.5, rect.position.y + 16.0 * s), _range_hit_text, fs, text_col)
+
+
+func _draw_checkpoint_toast(vp: Vector2, s: float, font: Font) -> void:
+	var fade_in: float = clampf((CHECKPOINT_TOAST_DURATION - _checkpoint_toast_timer) / 0.22, 0.0, 1.0)
+	var fade_out: float = clampf(_checkpoint_toast_timer / 0.55, 0.0, 1.0)
+	var alpha: float = minf(fade_in, fade_out)
+	if alpha <= 0.02:
+		return
+
+	var fs: int = maxi(9, int(round(10.5 * s)))
+	var max_text_w: float = minf(420.0 * s, vp.x * 0.54)
+	var disp: String = _truncate_string(font, _checkpoint_toast_text, fs, max_text_w)
+	var tw: float = font.get_string_size(disp, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var pill_w: float = tw + 36.0 * s
+	var pill_h: float = 22.0 * s
+	var cx: float = vp.x * 0.5
+	var top_y: float = _safe_top + (88.0 * s if _range_hit_timer > 0.0 else 60.0 * s)
+	var rect: Rect2 = Rect2(cx - pill_w * 0.5, top_y, pill_w, pill_h)
+
+	var em_col: Color = Color(COL_EMERALD.r, COL_EMERALD.g, COL_EMERALD.b, alpha)
+	VectorIconDrawer.batch_pill(
+		rect,
+		Color(0.03, 0.10, 0.06, 0.78 * alpha),
+		Color(COL_EMERALD.r, COL_EMERALD.g, COL_EMERALD.b, 0.82 * alpha),
+		1.5,
+		6
+	)
+	VectorIconDrawer.draw_icon(
+		self,
+		"check",
+		Vector2(rect.position.x + 14.0 * s, rect.get_center().y),
+		11.0 * s,
+		em_col,
+		maxf(1.8 * s, 1.5)
+	)
+	_queue_text(
+		Vector2(rect.position.x + 25.0 * s, rect.position.y + 15.0 * s),
+		disp,
+		fs,
+		Color(COL_TEXT.r, COL_TEXT.g, COL_TEXT.b, 0.96 * alpha)
+	)
+
+
+func _draw_cinematic_banner(vp: Vector2, s: float, font: Font) -> void:
+	var fade_in: float = clampf((_banner_duration - _banner_timer) / 0.35, 0.0, 1.0)
+	var fade_out: float = clampf(_banner_timer / 0.65, 0.0, 1.0)
+	var alpha: float = minf(fade_in, fade_out)
+	if alpha <= 0.02:
+		return
+
+	var has_title: bool = not _banner_title_upper.is_empty()
+	var has_sub: bool = not _banner_subtitle.is_empty()
+	var fs_title: int = maxi(12, int(round(15.0 * s)))
+	var fs_sub: int = maxi(9, int(round(11.0 * s)))
+	var max_text_w: float = minf(520.0 * s, vp.x * 0.64)
+
+	var disp_title: String = _truncate_string(font, _banner_title_upper, fs_title, max_text_w) if has_title else ""
+	var disp_sub: String = _truncate_string(font, _banner_subtitle, fs_sub, max_text_w) if has_sub else ""
+	var title_w: float = font.get_string_size(disp_title, HORIZONTAL_ALIGNMENT_CENTER, -1, fs_title).x if has_title else 0.0
+	var sub_w: float = font.get_string_size(disp_sub, HORIZONTAL_ALIGNMENT_CENTER, -1, fs_sub).x if has_sub else 0.0
+
+	var banner_w: float = clampf(maxf(title_w, sub_w) + 54.0 * s, 260.0 * s, vp.x * 0.70)
+	var banner_h: float = (48.0 if (has_title and has_sub) else 32.0) * s
+	var cx: float = vp.x * 0.5
+	var top_offset: float = 72.0 * s
+	if _checkpoint_toast_timer > 0.0 and _range_hit_timer > 0.0:
+		top_offset = 116.0 * s
+	elif _checkpoint_toast_timer > 0.0 or _range_hit_timer > 0.0:
+		top_offset = 90.0 * s
+	var rect: Rect2 = Rect2(cx - banner_w * 0.5, _safe_top + top_offset, banner_w, banner_h)
+
+	# Dark military slate translucent backing
+	VectorIconDrawer.batch_rect_filled(rect, Color(0.03, 0.05, 0.04, 0.74 * alpha))
+
+	# Expanding CoD-style amber top accent hairline & crisp bottom hairline
+	var reveal: float = clampf((_banner_duration - _banner_timer) / 0.28, 0.0, 1.0)
+	var accent_w: float = banner_w * (0.25 + 0.75 * reveal)
+	VectorIconDrawer.batch_rect_filled(
+		Rect2(cx - accent_w * 0.5, rect.position.y, accent_w, 2.0 * s),
+		Color(COL_AMBER.r, COL_AMBER.g, COL_AMBER.b, 0.94 * alpha)
+	)
+	VectorIconDrawer.batch_rect_filled(
+		Rect2(rect.position.x, rect.end.y - 1.0 * s, banner_w, 1.0 * s),
+		Color(COL_HAIRLINE.r, COL_HAIRLINE.g, COL_HAIRLINE.b, 0.55 * alpha)
+	)
+
+	# Crisp vertical amber edge bars
+	var edge_col: Color = Color(COL_AMBER.r, COL_AMBER.g, COL_AMBER.b, 0.86 * alpha)
+	VectorIconDrawer.batch_rect_filled(Rect2(rect.position.x, rect.position.y, 3.0 * s, banner_h), edge_col)
+	VectorIconDrawer.batch_rect_filled(Rect2(rect.end.x - 3.0 * s, rect.position.y, 3.0 * s, banner_h), edge_col)
+
+	if has_title and has_sub:
+		_queue_text(
+			Vector2(cx - title_w * 0.5, rect.position.y + 21.5 * s),
+			disp_title,
+			fs_title,
+			Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, 0.98 * alpha)
+		)
+		_queue_text(
+			Vector2(cx - sub_w * 0.5, rect.position.y + 39.0 * s),
+			disp_sub,
+			fs_sub,
+			Color(COL_TEXT.r, COL_TEXT.g, COL_TEXT.b, 0.86 * alpha)
+		)
+	elif has_title:
+		_queue_text(
+			Vector2(cx - title_w * 0.5, rect.position.y + 21.5 * s),
+			disp_title,
+			fs_title,
+			Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, 0.98 * alpha)
+		)
+	else:
+		_queue_text(
+			Vector2(cx - sub_w * 0.5, rect.position.y + 20.5 * s),
+			disp_sub,
+			fs_sub,
+			Color(COL_TEXT.r, COL_TEXT.g, COL_TEXT.b, 0.90 * alpha)
+		)
 
 
 func _draw_pause_circle(s: float) -> void:
@@ -1709,6 +1874,8 @@ func _get_signal_pairs() -> Array:
 		["mortar_lock_progress", _on_mortar_lock_progress],
 		["objective_updated", _on_objective_updated],
 		["radio_message", _on_radio_message],
+		["checkpoint_reached", _on_checkpoint_reached],
+		["cinematic_banner_shown", _on_cinematic_banner_shown],
 		["hud_layout_changed", _on_hud_layout_changed],
 	]
 
@@ -1933,6 +2100,28 @@ func _on_radio_message(_speaker: String, callsign: String, text: String, duratio
 	_radio_duration = clampf(dur, 2.2, 4.5)
 	_radio_timer = _radio_duration
 	_radio_priority = priority
+
+
+func _on_checkpoint_reached(_checkpoint_id: String, _objective_index: int, label_vi: String) -> void:
+	var clean_lbl: String = label_vi.strip_edges()
+	if clean_lbl.is_empty():
+		_checkpoint_toast_text = "ĐÃ LƯU ĐIỂM CHECKPOINT"
+	else:
+		_checkpoint_toast_text = "ĐÃ LƯU CHECKPOINT: %s" % clean_lbl
+	_checkpoint_toast_timer = CHECKPOINT_TOAST_DURATION
+
+
+func _on_cinematic_banner_shown(title: String, subtitle: String, duration: float) -> void:
+	var clean_title: String = title.strip_edges()
+	var clean_sub: String = subtitle.strip_edges()
+	if clean_title.is_empty() and clean_sub.is_empty():
+		return
+	_banner_title = clean_title
+	_banner_title_upper = clean_title.to_upper()
+	_banner_subtitle = clean_sub
+	var dur: float = duration if duration > 0.2 else CINEMATIC_BANNER_DEFAULT_DURATION
+	_banner_duration = clampf(dur, 1.0, 12.0)
+	_banner_timer = _banner_duration
 
 
 func _on_hud_layout_changed() -> void:

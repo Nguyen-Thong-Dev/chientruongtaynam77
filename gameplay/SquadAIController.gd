@@ -150,6 +150,16 @@ var _fire_anim_timer: float = 0.0
 var _last_hit_origin: Vector3 = Vector3.ZERO
 var _has_hit_origin: bool = false
 
+# AI 2.0 Grenade Evasion & Coordinated Flank Telemetry
+var _evade_grenade_id: int = -1
+var _evade_grenade_pos: Vector3 = Vector3.ZERO
+var _evade_grenade_radius: float = 6.5
+var _evade_target_pos: Vector3 = Vector3.ZERO
+var _evade_timer: float = 0.0
+var _grenade_evasions_count: int = 0
+var _flank_maneuvers_count: int = 0
+var _active_flank_side: float = 0.0
+
 var _smoke_cooldown: float = 0.0
 var _b41_cooldown: float = 0.0
 var _resupply_cooldown: float = 0.0
@@ -280,6 +290,11 @@ func configure_member(profile: Dictionary, player_ref: Node3D, ballistics_ref: P
 	_bound_cooldown = randf_range(3.5, 6.0)
 	_peek_timer = randf_range(0.5, 1.2)
 	_spawn_clearance_checked = false
+	_evade_grenade_id = -1
+	_evade_timer = 0.0
+	_grenade_evasions_count = 0
+	_flank_maneuvers_count = 0
+	_active_flank_side = 0.0
 	name = "Squad_" + callsign
 	if _rig_built:
 		_apply_profile_to_rig()
@@ -359,6 +374,9 @@ func _exit_tree() -> void:
 	_order_target_node = null
 	_ping_target_node = null
 	_chatter_cooldown_timer = 0.0
+	_evade_grenade_id = -1
+	_evade_timer = 0.0
+	_active_flank_side = 0.0
 
 
 func _ensure_rig() -> void:
@@ -472,6 +490,8 @@ func _connect_signals() -> void:
 		["player_revived", _on_player_revived],
 		["drag_revive_prompt_changed", _on_drag_revive_prompt_changed],
 		["kill_feed_entry", _on_kill_feed_entry],
+		["grenade_threat_active", _on_grenade_threat_active],
+		["grenade_threat_cleared", _on_grenade_threat_cleared],
 	]
 	for pair_item in pairs:
 		var pair: Array = pair_item as Array
@@ -494,6 +514,8 @@ func _disconnect_signals() -> void:
 		["player_revived", _on_player_revived],
 		["drag_revive_prompt_changed", _on_drag_revive_prompt_changed],
 		["kill_feed_entry", _on_kill_feed_entry],
+		["grenade_threat_active", _on_grenade_threat_active],
+		["grenade_threat_cleared", _on_grenade_threat_cleared],
 	]
 	for pair_item in pairs:
 		var pair: Array = pair_item as Array
@@ -539,6 +561,9 @@ func complete_revive(_reviver_name: String = "QUAN-31") -> void:
 	_suppression_level = 0.0
 	_suppressed_duck_timer = 0.0
 	_hit_flinch_timer = 0.0
+	_evade_grenade_id = -1
+	_evade_timer = 0.0
+	_active_flank_side = 0.0
 
 	var restored_hp: float = maxf(max_hp * 0.80, 1.0)
 	if is_instance_valid(damageable):
@@ -555,6 +580,89 @@ func complete_revive(_reviver_name: String = "QUAN-31") -> void:
 		eb.emit_signal("squad_member_revived", member_id, callsign)
 	_emit_status_now()
 	_send_radio_line("player_revived_me", "Cảm ơn QUAN-31! Tôi đứng dậy chiến đấu tiếp được rồi!", 4.2, 2)
+
+
+func restore_checkpoint_state(target_pos: Vector3, yaw: float = 0.0, has_yaw: bool = false) -> void:
+	_release_claimed_cover()
+	visible = true
+	set_physics_process(true)
+	set_process(true)
+
+	is_dead = false
+	is_downed = false
+	bleedout_timer = MAX_BLEEDOUT_TIME
+	_manual_drag_active = false
+	is_being_dragged = false
+	_has_drag_target = false
+	_drag_target_pos = Vector3.ZERO
+	_is_reviving_player = false
+	_player_revive_timer = 0.0
+	_rescue_smoke_thrown = false
+
+	_suppression_level = 0.0
+	_suppressed_duck_timer = 0.0
+	_hit_flinch_timer = 0.0
+	_fire_anim_timer = 0.0
+	_has_hit_origin = false
+
+	_evade_grenade_id = -1
+	_evade_timer = 0.0
+	_evade_target_pos = Vector3.ZERO
+	_evade_grenade_pos = Vector3.ZERO
+	_active_flank_side = 0.0
+
+	_target_enemy = null
+	_target_enemy_visible = false
+	_has_last_threat_pos = false
+	_is_crouching = false
+	_is_sprinting = false
+	_burst_shots_left = 0
+	_shot_timer = 0.0
+	_burst_pause_timer = 0.0
+	_suppress_timer = 0.0
+	_suppress_pulse_timer = 0.0
+	_reload_timer = 0.0
+	_mag_ammo = maxi(mag_size, 8)
+
+	_is_bounding = false
+	_is_bounding_active = false
+	_bound_travel_timer = 0.0
+	_is_overwatch_firing = false
+	_was_in_cover = false
+	_cover_hold_timer = 0.0
+	_overwatch_hold_timer = 0.0
+	_cover_refresh_timer = 0.0
+	_peek_active = false
+	_peek_fired_any = false
+	_force_stand_peek_timer = 0.0
+	_blocked_shot_streak = 0
+	_blocked_cover_ignore_id = -1
+	_b41_visual_timer = 0.0
+
+	_ping_active = false
+	_ping_target_node = null
+	_ping_kind = ""
+	_ping_timer = 0.0
+	current_order = GameConstants.SquadOrder.AUTONOMOUS
+	_order_target_node = null
+
+	if is_instance_valid(damageable):
+		damageable.is_dead = false
+		damageable.max_hp = max_hp
+		damageable.current_hp = maxf(damageable.max_hp, 1.0)
+
+	global_position = target_pos
+	velocity = Vector3.ZERO
+	if has_yaw:
+		rotation.y = yaw
+
+	_sync_mounted_weapon_visual()
+	if is_instance_valid(rig_animator):
+		if rig_animator.has_method("reset_dead_lock"):
+			rig_animator.call("reset_dead_lock")
+		rig_animator.play_state("idle_ready", 0.14, true)
+
+	_emit_status_now()
 
 
 func force_downed() -> void:
@@ -585,6 +693,9 @@ func force_downed() -> void:
 	_force_stand_peek_timer = 0.0
 	_b41_visual_timer = 0.0
 	_blocked_cover_ignore_id = -1
+	_evade_grenade_id = -1
+	_evade_timer = 0.0
+	_active_flank_side = 0.0
 	_sync_mounted_weapon_visual()
 	_release_claimed_cover()
 
@@ -664,6 +775,22 @@ func get_claimed_cover_pos() -> Vector3:
 	return _claimed_cover_pos
 
 
+func is_evading_grenade() -> bool:
+	return is_alive() and _evade_timer > 0.0
+
+
+func get_grenade_evasions_count() -> int:
+	return _grenade_evasions_count
+
+
+func get_flank_maneuvers_count() -> int:
+	return _flank_maneuvers_count
+
+
+func get_active_flank_side() -> float:
+	return _active_flank_side if (is_alive() and (_is_bounding or _is_bounding_active)) else 0.0
+
+
 func get_rig_animator() -> CharacterRigAnimatorClass:
 	return rig_animator
 
@@ -683,6 +810,8 @@ func get_state_name() -> String:
 		return "KIA"
 	if is_downed:
 		return "DRAGGED" if is_being_dragged else "DOWNED"
+	if _evade_timer > 0.0:
+		return "EVADE_GRENADE"
 	if _is_reviving_player:
 		return "REVIVING"
 	if _ping_active:
@@ -790,6 +919,11 @@ func _tick_cooldowns(delta: float) -> void:
 		_bound_travel_timer -= delta
 		if _bound_travel_timer <= 0.0:
 			_is_bounding_active = false
+			_active_flank_side = 0.0
+	if _evade_timer > 0.0:
+		_evade_timer = maxf(_evade_timer - delta, 0.0)
+		if _evade_timer <= 0.0:
+			_evade_grenade_id = -1
 	if _cover_hold_timer > 0.0 and _was_in_cover and _has_claimed_cover and _reload_timer <= 0.0 and _suppressed_duck_timer <= 0.0:
 		if _flat_distance(global_position, _claimed_cover_pos) <= 1.85:
 			_cover_hold_timer = maxf(_cover_hold_timer - delta, 0.0)
@@ -942,6 +1076,28 @@ func _process_player_rescue(delta: float) -> void:
 # --- Call of Duty Autonomous Frontline Cover & Bounding Overwatch ---
 
 func _process_tactical_movement(delta: float) -> void:
+	# Highest-priority AI 2.0 override: sprint out of incoming frag grenade blast zone, then duck!
+	if _evade_timer > 0.0:
+		_peek_active = false
+		_peek_fired_any = false
+		_is_bounding = false
+		_is_bounding_active = false
+		_is_overwatch_firing = false
+		var dist_ev: float = _flat_distance(global_position, _evade_target_pos)
+		var dist_from_g: float = _flat_distance(global_position, _evade_grenade_pos)
+		if dist_ev > 1.25 and dist_from_g < _evade_grenade_radius + 4.6:
+			_is_crouching = false
+			_is_sprinting = true
+			_move_toward_point(_evade_target_pos, SPRINT_SPEED * 1.12, delta, true)
+			var ev_vel: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
+			if ev_vel.length_squared() > 0.08:
+				_rotate_toward_dir(ev_vel.normalized(), delta)
+		else:
+			_is_crouching = true
+			_is_sprinting = false
+			_brake_horizontal(delta)
+		return
+
 	var player: Node3D = _resolve_player()
 	var desired_pos: Vector3 = global_position
 	var desired_speed: float = WALK_SPEED
@@ -1170,44 +1326,75 @@ func _compute_autonomous_movement(delta: float, player: Node3D) -> Dictionary:
 					var hop_dir: Vector3 = _active_objective_pos - global_position
 					hop_dir.y = 0.0
 					if hop_dir.length() > 14.0:
-						var hop_anchor: Vector3 = global_position + hop_dir.normalized() * randf_range(7.0, 13.0)
-						var hop_cover: Dictionary = _query_tactical_cover(hop_anchor, threat_pos, 14.0, false, _claimed_cover_id, false)
-						if bool(hop_cover.get("found", false)):
-							var hop_pos: Vector3 = hop_cover["pos"] as Vector3
-							var hop_id: int = int(hop_cover.get("id", -1))
+						var hop_fwd_n: Vector3 = hop_dir.normalized()
+						var hop_right_n: Vector3 = Vector3(-hop_fwd_n.z, 0.0, hop_fwd_n.x)
+						var pref_side: float = 1.0 if flank_lateral_m >= 0.0 else -1.0
+						var chosen_hop: Dictionary = {}
+						var chosen_side: float = 0.0
+						var best_hop_score: float = -999999.0
+
+						# Evaluate BOTH lateral flank sides (-1.0 and +1.0) non-mutating and avoid stacking squadmates
+						for s in [-1.0, 1.0]:
+							var lat_anchor: Vector3 = global_position + hop_fwd_n * randf_range(6.5, 11.5) + hop_right_n * (s * randf_range(6.0, 9.5))
+							var cand_cov: Dictionary = _query_tactical_cover(lat_anchor, threat_pos, 13.0, false, _claimed_cover_id, false)
+							if not bool(cand_cov.get("found", false)):
+								continue
+							var cpos: Vector3 = cand_cov["pos"] as Vector3
+							var cdist: float = _flat_distance(cpos, global_position)
+							if cdist < 3.5:
+								continue
+							if _is_near_other_squadmate(cpos, 4.5) or _has_sibling_squad_flanking_side(cpos, s, 6.0):
+								continue
+							var sc_hop: float = 36.0 - absf(cdist - 9.0) * 0.6
+							if absf(s - pref_side) < 0.1:
+								sc_hop += 3.0
+							if sc_hop > best_hop_score:
+								best_hop_score = sc_hop
+								chosen_hop = cand_cov
+								chosen_side = s
+
+						if chosen_hop.is_empty():
+							var fwd_anchor: Vector3 = global_position + hop_fwd_n * randf_range(7.0, 13.0)
+							var fwd_cov: Dictionary = _query_tactical_cover(fwd_anchor, threat_pos, 14.0, false, _claimed_cover_id, false)
+							if bool(fwd_cov.get("found", false)):
+								var fpos: Vector3 = fwd_cov["pos"] as Vector3
+								if _flat_distance(fpos, global_position) >= 3.5 and not _is_near_other_squadmate(fpos, 4.0):
+									chosen_hop = fwd_cov
+									chosen_side = 0.0
+
+						if not chosen_hop.is_empty():
+							var hop_pos: Vector3 = chosen_hop["pos"] as Vector3
+							var hop_id: int = int(chosen_hop.get("id", -1))
 							var hop_claimed: bool = true
-							if _flat_distance(hop_pos, global_position) >= 3.5:
-								if bool(hop_cover.get("from_lb", false)) and hop_id > 0:
-									var lb_hop: Node = _resolve_level_builder()
-									if lb_hop != null and lb_hop.has_method("claim_cover_id"):
-										hop_claimed = bool(lb_hop.call("claim_cover_id", hop_id, _get_cover_claimer_id()))
-								if hop_claimed:
-									var hop_delta: Vector3 = Vector3(hop_pos.x - global_position.x, 0.0, hop_pos.z - global_position.z)
-									var hop_fwd_n: Vector3 = hop_dir.normalized()
-									var hop_right_n: Vector3 = Vector3(-hop_fwd_n.z, 0.0, hop_fwd_n.x)
-									var lat_comp: float = absf(hop_delta.dot(hop_right_n))
-									var fwd_comp: float = hop_delta.dot(hop_fwd_n)
-									if lat_comp > maxf(absf(fwd_comp) * 0.75, 2.5):
-										_emit_battle_chatter("flanking")
-									else:
-										_emit_battle_chatter("advancing")
-									_apply_claimed_cover(hop_cover)
-									_is_bounding_active = true
-									_bound_travel_timer = 6.5
-									_bound_cooldown = randf_range(5.0, 8.0)
-									_was_in_cover = false
-									_cover_hold_timer = 0.0
-									_peek_active = false
-									_peek_fired_any = false
-									dest = _claimed_cover_pos
-									dist_to_cover = _flat_distance(global_position, dest)
-									should_bound = true
-									should_overwatch = false
-									speed = SPRINT_SPEED
-									sprint = true
-									crouch = false
+							if bool(chosen_hop.get("from_lb", false)) and hop_id > 0:
+								var lb_hop: Node = _resolve_level_builder()
+								if lb_hop != null and lb_hop.has_method("claim_cover_id"):
+									hop_claimed = bool(lb_hop.call("claim_cover_id", hop_id, _get_cover_claimer_id()))
+							if hop_claimed:
+								var hop_delta: Vector3 = Vector3(hop_pos.x - global_position.x, 0.0, hop_pos.z - global_position.z)
+								var lat_comp: float = absf(hop_delta.dot(hop_right_n))
+								var fwd_comp: float = hop_delta.dot(hop_fwd_n)
+								if chosen_side != 0.0 or lat_comp > maxf(absf(fwd_comp) * 0.75, 2.5):
+									_emit_battle_chatter("flanking")
 								else:
-									_bound_cooldown = 3.0
+									_emit_battle_chatter("advancing")
+								_apply_claimed_cover(chosen_hop)
+								_active_flank_side = chosen_side
+								_flank_maneuvers_count += 1
+								_is_bounding_active = true
+								_bound_travel_timer = 6.5
+								_bound_cooldown = randf_range(5.0, 8.0)
+								_was_in_cover = false
+								_cover_hold_timer = 0.0
+								_peek_active = false
+								_peek_fired_any = false
+								dest = _claimed_cover_pos
+								dist_to_cover = _flat_distance(global_position, dest)
+								should_bound = true
+								should_overwatch = false
+								speed = SPRINT_SPEED
+								sprint = true
+								crouch = false
 							else:
 								_bound_cooldown = 3.0
 						else:
@@ -1401,6 +1588,7 @@ func _maybe_refresh_cover(delta: float, anchor: Vector3, threat_pos: Vector3, ch
 				var right_t: Vector3 = Vector3(-fwd_t.z, 0.0, fwd_t.x)
 				var move_v: Vector3 = Vector3(new_cov_pos.x - global_position.x, 0.0, new_cov_pos.z - global_position.z)
 				if absf(move_v.dot(right_t)) > maxf(absf(move_v.dot(fwd_t)) * 0.85, 3.2):
+					_flank_maneuvers_count += 1
 					_emit_battle_chatter("flanking")
 	else:
 		_release_claimed_cover()
@@ -1781,6 +1969,7 @@ func _process_autonomous_combat(delta: float) -> void:
 	if (
 		_reload_timer > 0.0
 		or _suppressed_duck_timer > 0.0
+		or _evade_timer > 0.0
 		or _is_sprinting
 		or _is_bounding
 		or _is_bounding_active
@@ -1914,6 +2103,7 @@ func _fire_support_round(aim_pos: Vector3, target_node: Node3D, is_suppressing: 
 	if (
 		_reload_timer > 0.0
 		or _suppressed_duck_timer > 0.0
+		or _evade_timer > 0.0
 		or _is_sprinting
 		or _is_bounding
 		or _is_bounding_active
@@ -2632,9 +2822,149 @@ func _on_damageable_damaged(
 		_hit_flinch_timer = 0.28
 		_last_hit_origin = attacker_pos
 		_has_hit_origin = true
+		if is_instance_valid(rig_animator):
+			if rig_animator.has_method("trigger_hit_flinch"):
+				rig_animator.call("trigger_hit_flinch", attacker_pos, false)
+			else:
+				rig_animator.play_state("hit_flinch", 0.06, true)
 		add_suppression(clampf(amount * 0.012, 0.14, 0.35))
 		if amount >= 12.0 and is_instance_valid(damageable) and not damageable.is_dead and damageable.current_hp > 0.0:
 			_emit_battle_chatter("taking_fire")
+	_emit_status_now()
+
+
+func _has_sibling_squad_flanking_side(cand_pos: Vector3, side_sign: float, radius: float = 6.0) -> bool:
+	if not is_inside_tree():
+		return false
+	var tree: SceneTree = get_tree()
+	if tree == null:
+		return false
+	var r_sq: float = radius * radius
+	for sn in tree.get_nodes_in_group("squad"):
+		if sn == self or not is_instance_valid(sn) or not (sn is Node3D):
+			continue
+		var sib_side: float = float(sn.call("get_active_flank_side")) if sn.has_method("get_active_flank_side") else 0.0
+		if absf(sib_side) < 0.1:
+			continue
+		if absf(sib_side - side_sign) < 0.25:
+			var s_cov: Variant = sn.call("get_claimed_cover_pos") if sn.has_method("get_claimed_cover_pos") else (sn as Node3D).global_position
+			var check_p: Vector3 = s_cov as Vector3 if (s_cov is Vector3 and (s_cov as Vector3) != Vector3.ZERO) else (sn as Node3D).global_position
+			var dx: float = check_p.x - cand_pos.x
+			var dz: float = check_p.z - cand_pos.z
+			if (dx * dx + dz * dz) <= r_sq:
+				return true
+	return false
+
+
+func _compute_grenade_escape_target(grenade_pos: Vector3, safe_radius: float) -> Vector3:
+	var away: Vector3 = Vector3(global_position.x - grenade_pos.x, 0.0, global_position.z - grenade_pos.z)
+	var away_dir: Vector3 = away.normalized() if away.length_squared() > 0.01 else Vector3(-global_transform.basis.z.x, 0.0, -global_transform.basis.z.z).normalized()
+	if away_dir.length_squared() < 0.01:
+		away_dir = Vector3.BACK
+	var safe_dist: float = safe_radius + 4.8
+
+	var lb: Node = _resolve_level_builder()
+	if lb != null and lb.has_method("find_best_cover_near") and lb.has_method("claim_cover_id"):
+		var threat_ref: Vector3 = _resolve_threat_pos(grenade_pos)
+		for ang_deg in [0.0, 35.0, -35.0]:
+			var rdir: Vector3 = away_dir.rotated(Vector3.UP, deg_to_rad(float(ang_deg)))
+			var anchor: Vector3 = grenade_pos + rdir * safe_dist
+			var raw: Variant = _call_level_builder_cover(lb, anchor, threat_ref, 10.0, -1, false)
+			var parsed: Dictionary = _parse_cover_result(raw, anchor)
+			if bool(parsed.get("found", false)):
+				var cpos: Vector3 = parsed["pos"] as Vector3
+				var cid: int = int(parsed.get("id", -1))
+				if _flat_distance(cpos, grenade_pos) >= safe_radius + 4.5 and not _is_near_other_squadmate(cpos, 3.0):
+					if cid > 0 and bool(lb.call("claim_cover_id", cid, _get_cover_claimer_id())):
+						parsed["from_lb"] = true
+						_apply_claimed_cover(parsed)
+						return cpos
+
+	var world: World3D = get_world_3d()
+	var space: PhysicsDirectSpaceState3D = world.direct_space_state if world != null else null
+	var best_pt: Vector3 = grenade_pos + away_dir * safe_dist
+	var best_clear: float = -1.0
+	for ang_deg in [0.0, 35.0, -35.0, 75.0, -75.0]:
+		var cand_dir: Vector3 = away_dir.rotated(Vector3.UP, deg_to_rad(float(ang_deg)))
+		var cand: Vector3 = grenade_pos + cand_dir * safe_dist
+		var cy: float = global_position.y
+		if lb != null and lb.has_method("get_terrain_height"):
+			cy = float(lb.call("get_terrain_height", cand.x, cand.z)) + 0.08
+		cand.y = cy
+		if space == null:
+			best_pt = cand
+			break
+		var from_p: Vector3 = global_position + Vector3(0.0, 0.85, 0.0)
+		var to_p: Vector3 = cand + Vector3(0.0, 0.85, 0.0)
+		var pq: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
+			from_p,
+			to_p,
+			GameConstants.LAYER_WORLD_STATIC | GameConstants.LAYER_DESTRUCTIBLE
+		)
+		pq.exclude = [get_rid()]
+		var phit: Dictionary = space.intersect_ray(pq)
+		if phit.is_empty():
+			best_pt = cand
+			break
+		var hp: Vector3 = phit.get("position", cand) as Vector3
+		var clr: float = _flat_distance(hp, grenade_pos)
+		if clr > best_clear:
+			best_clear = clr
+			best_pt = Vector3(hp.x, cy, hp.z) - cand_dir * 0.9
+	return best_pt
+
+
+func _on_grenade_threat_active(
+	grenade_id: int,
+	world_pos: Vector3,
+	blast_radius: float,
+	faction: String,
+	fuse_remaining: float
+) -> void:
+	if not is_alive() or not is_inside_tree():
+		return
+	var safe_radius: float = maxf(blast_radius, 3.0)
+	var is_hostile: bool = (faction != GameConstants.FACTION_VN)
+	var trigger_dist: float = safe_radius + 3.2 if is_hostile else safe_radius + 2.6
+	var dist_to_gren: float = _flat_distance(global_position, world_pos)
+	if dist_to_gren > trigger_dist:
+		return
+
+	if _evade_grenade_id == grenade_id and _evade_timer > 0.0:
+		_evade_grenade_pos = world_pos
+		_evade_grenade_radius = safe_radius
+		_evade_timer = maxf(_evade_timer, clampf(fuse_remaining + 0.6, 0.45, 3.2))
+		if _flat_distance(_evade_target_pos, world_pos) < safe_radius + 3.8:
+			_evade_target_pos = _compute_grenade_escape_target(world_pos, safe_radius)
+		return
+
+	if _evade_grenade_id >= 0 and _evade_timer > 0.0:
+		if dist_to_gren >= _flat_distance(global_position, _evade_grenade_pos) - 0.5:
+			return
+
+	if _has_claimed_cover and _flat_distance(_claimed_cover_pos, world_pos) <= safe_radius + 2.8:
+		_release_claimed_cover()
+
+	_evade_grenade_id = grenade_id
+	_evade_grenade_pos = world_pos
+	_evade_grenade_radius = safe_radius
+	_evade_target_pos = _compute_grenade_escape_target(world_pos, safe_radius)
+	_evade_timer = clampf(fuse_remaining + 0.6, 0.55, 3.2)
+	_is_bounding = false
+	_is_bounding_active = false
+	_peek_active = false
+	_peek_fired_any = false
+	_burst_shots_left = 0
+	_grenade_evasions_count += 1
+	_emit_battle_chatter("taking_fire")
+	_emit_status_now()
+
+
+func _on_grenade_threat_cleared(grenade_id: int) -> void:
+	if grenade_id != _evade_grenade_id:
+		return
+	_evade_grenade_id = -1
+	_evade_timer = 0.0
 	_emit_status_now()
 
 

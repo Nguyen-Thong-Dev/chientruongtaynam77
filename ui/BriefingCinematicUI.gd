@@ -7,6 +7,7 @@ extends Control
 
 signal briefing_confirmed(chapter_id: String)
 signal back_to_menu_requested()
+signal reload_checkpoint_requested()
 
 const KEY_ART_PATH: String = "res://assets/textures/key_art_banner.png"
 const MIN_SAFE_PAD_X: float = 32.0
@@ -117,6 +118,7 @@ var _lbl_stat_headshots: Label = null
 var _lbl_stat_revives: Label = null
 var _lbl_stat_destructibles: Label = null
 var _lbl_stat_time: Label = null
+var _btn_reload_checkpoint: Button = null
 var _btn_next_chapter: Button = null
 
 var _cached_eb: Node = null
@@ -139,6 +141,15 @@ func _ready() -> void:
 	_build_ui()
 	_apply_safe_margins()
 	resized.connect(_apply_safe_margins)
+
+
+func _input(event: InputEvent) -> void:
+	if (event is InputEventMouseButton or event is InputEventMouseMotion) and event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
+
+
+func get_reload_checkpoint_button() -> Button:
+	return _btn_reload_checkpoint
 
 
 func show_briefing(chapter_data: Dictionary) -> void:
@@ -253,6 +264,14 @@ func show_after_action(victory: bool, chapter_data: Dictionary, stats: Dictionar
 		_lbl_stat_destructibles.text = str(destr_val)
 	if is_instance_valid(_lbl_stat_time):
 		_lbl_stat_time.text = _format_time(time_sec)
+
+	if is_instance_valid(_btn_reload_checkpoint):
+		var can_reload_cp: bool = false
+		if not victory:
+			var cs: Node = _state()
+			if cs != null and cs.has_method("has_active_checkpoint"):
+				can_reload_cp = bool(cs.call("has_active_checkpoint", _current_chapter_id))
+		_btn_reload_checkpoint.visible = can_reload_cp
 
 	if is_instance_valid(_btn_next_chapter):
 		_btn_next_chapter.visible = (victory and not _next_chapter_id.is_empty())
@@ -536,6 +555,12 @@ func _build_after_action_panel(parent: Control) -> void:
 	btn_restart.pressed.connect(_on_restart_pressed)
 	act_row.add_child(btn_restart)
 
+	_btn_reload_checkpoint = _create_button("TẢI LẠI CHECKPOINT", Vector2(204.0, 44.0), true)
+	_btn_reload_checkpoint.name = "BtnAARReloadCheckpoint"
+	_btn_reload_checkpoint.visible = false
+	_btn_reload_checkpoint.pressed.connect(_on_reload_checkpoint_pressed)
+	act_row.add_child(_btn_reload_checkpoint)
+
 	_btn_next_chapter = _create_button("CHƯƠNG TIẾP THEO", Vector2(220.0, 44.0), true)
 	_btn_next_chapter.pressed.connect(_on_next_chapter_pressed)
 	act_row.add_child(_btn_next_chapter)
@@ -645,6 +670,15 @@ func _on_restart_pressed() -> void:
 		eb.emit_signal("request_restart_chapter")
 
 
+func _on_reload_checkpoint_pressed() -> void:
+	_play_ui_click()
+	hide_overlay()
+	reload_checkpoint_requested.emit()
+	var eb: Node = _eb()
+	if eb != null and eb.has_signal("request_reload_checkpoint"):
+		eb.emit_signal("request_reload_checkpoint")
+
+
 func _on_return_menu_pressed() -> void:
 	_play_ui_click()
 	hide_overlay()
@@ -675,10 +709,10 @@ func _apply_safe_margins() -> void:
 		var win_p: Vector2i = DisplayServer.window_get_position()
 		var sx: float = vp.x / float(win_sz.x)
 		var sy: float = vp.y / float(win_sz.y)
-		left_m = maxf(MIN_SAFE_PAD_X, float(maxi(0, safe_r.position.x - win_p.x)) * sx + 12.0)
-		right_m = maxf(MIN_SAFE_PAD_X, float(maxi(0, (win_p.x + win_sz.x) - (safe_r.position.x + safe_r.size.x))) * sx + 12.0)
-		top_m = maxf(MIN_SAFE_PAD_Y, float(maxi(0, safe_r.position.y - win_p.y)) * sy + 8.0)
-		bot_m = maxf(MIN_SAFE_PAD_Y, float(maxi(0, (win_p.y + win_sz.y) - (safe_r.position.y + safe_r.size.y))) * sy + 8.0)
+		left_m = clampf(maxf(MIN_SAFE_PAD_X, float(maxi(0, safe_r.position.x - win_p.x)) * sx + 12.0), MIN_SAFE_PAD_X, vp.x * 0.14)
+		right_m = clampf(maxf(MIN_SAFE_PAD_X, float(maxi(0, (win_p.x + win_sz.x) - (safe_r.position.x + safe_r.size.x))) * sx + 12.0), MIN_SAFE_PAD_X, vp.x * 0.14)
+		top_m = clampf(maxf(MIN_SAFE_PAD_Y, float(maxi(0, safe_r.position.y - win_p.y)) * sy + 8.0), MIN_SAFE_PAD_Y, vp.y * 0.12)
+		bot_m = clampf(maxf(MIN_SAFE_PAD_Y, float(maxi(0, (win_p.y + win_sz.y) - (safe_r.position.y + safe_r.size.y))) * sy + 8.0), MIN_SAFE_PAD_Y, vp.y * 0.12)
 
 	_margin_root.add_theme_constant_override("margin_left", int(round(left_m)))
 	_margin_root.add_theme_constant_override("margin_right", int(round(right_m)))
