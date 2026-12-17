@@ -8,7 +8,30 @@ import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF\u2300-\u23FF\u25A0-\u25FF\uFE0F]")
+SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+DLC_MAX_PACK_BYTES = 1932735283
 SCAN_DIRS = ("core", "gameplay", "world", "ui", "scenes", "data", "tests")
+EXTRA_DLC_AUDIT_FILES = (
+    "tools/ci/build_dlc_packs.py",
+    "tools/ci/update_dlc_manifest.py",
+    "dlc_manifest.json",
+    "data/dlc_catalog_seed.json",
+)
+FORBIDDEN_DLC_EXTS = (
+    ".gd",
+    ".gdc",
+    ".gde",
+    ".gdshader",
+    ".gdextension",
+    ".cs",
+    ".dylib",
+    ".so",
+    ".dll",
+    ".exe",
+    ".py",
+    ".sh",
+    ".ps1",
+)
 
 V3_HERO_GLBS = [
     "assets/models/characters/soldier_vn_body.glb",
@@ -74,10 +97,30 @@ EXPECTED_CHAPTERS = [
 ]
 
 
+def _scan_text_file(fpath: str, errors: list[str]) -> bool:
+    """Run 0-Emoji Gate (and JSON syntax check for .json). Returns True if JSON was parsed."""
+    rel = os.path.relpath(fpath, ROOT).replace("\\", "/")
+    with open(fpath, "r", encoding="utf-8") as f:
+        content = f.read()
+    for idx, line in enumerate(content.splitlines(), 1):
+        found = EMOJI_RE.findall(line)
+        if found:
+            codes = ", ".join(f"U+{ord(c):04X}" for c in found)
+            errors.append(f"[0-EMOJI FAIL] {rel}:{idx}: forbidden glyph(s) {codes}")
+    if fpath.lower().endswith(".json"):
+        try:
+            json.loads(content)
+        except Exception as exc:
+            errors.append(f"[JSON FAIL] {rel}: {exc}")
+        return True
+    return False
+
+
 def check_emoji_and_json() -> list[str]:
     errors: list[str] = []
     files_checked = 0
     json_checked = 0
+    seen_paths: set[str] = set()
     for rel_dir in SCAN_DIRS:
         abs_dir = os.path.join(ROOT, rel_dir)
         if not os.path.isdir(abs_dir):
@@ -86,22 +129,42 @@ def check_emoji_and_json() -> list[str]:
             for fn in sorted(fnames):
                 if not fn.endswith((".gd", ".json", ".gdshader", ".tscn")):
                     continue
-                fpath = os.path.join(dp, fn)
-                rel = os.path.relpath(fpath, ROOT)
+                fpath = os.path.normcase(os.path.abspath(os.path.join(dp, fn)))
+                if fpath in seen_paths:
+                    continue
+                seen_paths.add(fpath)
                 files_checked += 1
-                with open(fpath, "r", encoding="utf-8") as f:
-                    content = f.read()
-                for idx, line in enumerate(content.splitlines(), 1):
-                    found = EMOJI_RE.findall(line)
-                    if found:
-                        codes = ", ".join(f"U+{ord(c):04X}" for c in found)
-                        errors.append(f"[0-EMOJI FAIL] {rel}:{idx}: forbidden glyph(s) {codes}")
-                if fn.endswith(".json"):
+                if _scan_text_file(fpath, errors):
                     json_checked += 1
-                    try:
-                        json.loads(content)
-                    except Exception as exc:
-                        errors.append(f"[JSON FAIL] {rel}: {exc}")
+
+    # Also include V3.5.0 Modular DLC scripts, manifests & seed catalog in 0-Emoji Gate + JSON check
+    for rel in EXTRA_DLC_AUDIT_FILES:
+        ap = os.path.join(ROOT, rel)
+        if not os.path.isfile(ap):
+            continue
+        norm = os.path.normcase(os.path.abspath(ap))
+        if norm in seen_paths:
+            continue
+        seen_paths.add(norm)
+        files_checked += 1
+        if _scan_text_file(ap, errors):
+            json_checked += 1
+
+    # Also include assets/packs/**/pack_meta.json in 0-Emoji Gate + JSON check
+    packs_dir = os.path.join(ROOT, "assets", "packs")
+    if os.path.isdir(packs_dir):
+        for dp, _, fnames in os.walk(packs_dir):
+            for fn in sorted(fnames):
+                if fn != "pack_meta.json":
+                    continue
+                ap = os.path.join(dp, fn)
+                norm = os.path.normcase(os.path.abspath(ap))
+                if norm in seen_paths:
+                    continue
+                seen_paths.add(norm)
+                files_checked += 1
+                if _scan_text_file(ap, errors):
+                    json_checked += 1
 
     # Also validate apps.json
     apps_path = os.path.join(ROOT, "apps.json")
@@ -113,7 +176,125 @@ def check_emoji_and_json() -> list[str]:
         except Exception as exc:
             errors.append(f"[JSON FAIL] apps.json: {exc}")
 
-    print(f"[AUDIT] Scanned {files_checked} source/data/test files ({json_checked} JSON validated).")
+    print(f"[AUDIT] Scanned {files_checked} source/data/test/DLC files ({json_checked} JSON validated).")
+    return errors
+
+
+def _validate_dlc_manifest_file(rel_path: str, errors: list[str]) -> int:
+    ap = os.path.join(ROOT, rel_path)
+    if not os.path.isfile(ap):
+        errors.append(f"[DLC MANIFEST MISSING] {rel_path}")
+        return 0
+    try:
+        with open(ap, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception as exc:
+        errors.append(f"[DLC MANIFEST JSON FAIL] {rel_path}: {exc}")
+        return 0
+    if not isinstance(data, dict):
+        errors.append(f"[DLC MANIFEST INVALID] {rel_path}: root must be a JSON object")
+        return 0
+
+    m_ver = data.get("manifest_version")
+    if not isinstance(m_ver, int) or isinstance(m_ver, bool) or m_ver < 1:
+        errors.append(f"[DLC MANIFEST INVALID] {rel_path}: manifest_version must be integer >= 1")
+    e_ver = data.get("engine_version")
+    if not isinstance(e_ver, str) or not e_ver.strip():
+        errors.append(f"[DLC MANIFEST INVALID] {rel_path}: engine_version must be a non-empty string")
+    packs = data.get("packs")
+    if not isinstance(packs, list):
+        errors.append(f"[DLC MANIFEST INVALID] {rel_path}: packs must be a JSON array")
+        return 0
+
+    for idx, pack in enumerate(packs):
+        if not isinstance(pack, dict):
+            errors.append(f"[DLC MANIFEST INVALID] {rel_path}: packs[{idx}] must be an object")
+            continue
+        pid = pack.get("id")
+        if not isinstance(pid, str) or not pid.strip():
+            errors.append(f"[DLC MANIFEST INVALID] {rel_path}: packs[{idx}].id must be a non-empty string")
+            continue
+        if not bool(pack.get("coming_soon", False)):
+            sha = pack.get("sha256")
+            if not isinstance(sha, str) or not SHA256_RE.match(sha.strip()):
+                errors.append(f"[DLC MANIFEST INVALID] {rel_path}: pack '{pid}' has invalid 64-hex sha256")
+            sz = pack.get("size_bytes")
+            if not isinstance(sz, int) or isinstance(sz, bool) or not (0 < sz < DLC_MAX_PACK_BYTES):
+                errors.append(
+                    f"[DLC MANIFEST INVALID] {rel_path}: pack '{pid}' size_bytes must satisfy 0 < size_bytes < {DLC_MAX_PACK_BYTES}"
+                )
+    return len(packs)
+
+
+def check_v35_dlc_structure() -> list[str]:
+    errors: list[str] = []
+
+    # 1. Verify export_presets.cfg excludes assets/packs/* on both [preset.0] and [preset.1]
+    presets_path = os.path.join(ROOT, "export_presets.cfg")
+    required_presets = ("preset.0", "preset.1")
+    preset_excludes: dict[str, str] = {}
+    if not os.path.isfile(presets_path):
+        errors.append("[DLC EXPORT FAIL] export_presets.cfg is missing")
+    else:
+        current_section = ""
+        with open(presets_path, "r", encoding="utf-8") as f:
+            for raw_line in f:
+                line = raw_line.strip()
+                if line.startswith("[") and line.endswith("]"):
+                    current_section = line[1:-1].strip()
+                    continue
+                if current_section in required_presets and line.startswith("exclude_filter="):
+                    val = line.split("=", 1)[1].strip()
+                    if len(val) >= 2 and val[0] == '"' and val[-1] == '"':
+                        val = val[1:-1]
+                    preset_excludes[current_section] = val
+        for sec in required_presets:
+            if sec not in preset_excludes:
+                errors.append(f"[DLC EXPORT FAIL] export_presets.cfg [{sec}] missing exclude_filter")
+                continue
+            tokens = [t.strip() for t in preset_excludes[sec].split(",") if t.strip()]
+            if "assets/packs/*" not in tokens:
+                errors.append(f"[DLC EXPORT FAIL] export_presets.cfg [{sec}] exclude_filter missing 'assets/packs/*'")
+
+    # 2. Asset-Only Gate & 3. pack_meta.json validation under assets/packs/
+    packs_root = os.path.join(ROOT, "assets", "packs")
+    meta_count = 0
+    if os.path.isdir(packs_root):
+        for dp, _, fnames in os.walk(packs_root):
+            for fn in sorted(fnames):
+                ap = os.path.join(dp, fn)
+                rel = os.path.relpath(ap, ROOT).replace("\\", "/")
+                fn_lower = fn.lower()
+                if any(fn_lower.endswith(ext) for ext in FORBIDDEN_DLC_EXTS):
+                    errors.append(f"[DLC ASSET-ONLY FAIL] Forbidden code/binary file inside assets/packs/: {rel}")
+                    continue
+                if fn == "pack_meta.json":
+                    rel_from_packs = os.path.relpath(ap, packs_root).replace("\\", "/")
+                    parts = rel_from_packs.split("/")
+                    if len(parts) != 2 or not parts[0]:
+                        errors.append(f"[DLC META INVALID] {rel}: must reside directly at assets/packs/<pack_id>/pack_meta.json")
+                        continue
+                    pack_dir_id = parts[0]
+                    try:
+                        with open(ap, "r", encoding="utf-8") as f:
+                            meta = json.load(f)
+                        if not isinstance(meta, dict):
+                            errors.append(f"[DLC META INVALID] {rel}: root must be a JSON object")
+                        elif meta.get("id") != pack_dir_id:
+                            errors.append(f"[DLC META INVALID] {rel}: id '{meta.get('id')}' != folder '{pack_dir_id}'")
+                        else:
+                            meta_count += 1
+                    except Exception as exc:
+                        errors.append(f"[DLC META JSON FAIL] {rel}: {exc}")
+
+    # 4. Validate dlc_manifest.json and data/dlc_catalog_seed.json
+    manifest_packs = _validate_dlc_manifest_file("dlc_manifest.json", errors)
+    seed_packs = _validate_dlc_manifest_file("data/dlc_catalog_seed.json", errors)
+
+    print(
+        f"[AUDIT] V3.5.0 Modular DLC Gate: presets checked={len(preset_excludes)}/2, "
+        f"pack_meta.json={meta_count}, manifest packs={manifest_packs}, seed packs={seed_packs}."
+    )
     return errors
 
 
@@ -216,6 +397,7 @@ def main() -> int:
     errors.extend(check_chapters(require_assets))
     errors.extend(check_audio(require_assets))
     errors.extend(check_v2_hdris_and_pbr(require_assets))
+    errors.extend(check_v35_dlc_structure())
     if errors:
         for e in errors:
             print(e, file=sys.stderr)

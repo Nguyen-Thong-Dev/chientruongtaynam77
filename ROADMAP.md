@@ -10,14 +10,16 @@
 - **Engine & Nền tảng mục tiêu:** Godot Engine `4.7.2` (Forward Mobile / Native Metal iOS, 60 FPS, 100% Offline)
 - **Kho mã nguồn GitHub:** `https://github.com/Nguyen-Thong-Dev/chientruongtaynam77`
 - **Link Nguồn SideStore chính thức (Source URL):** `https://raw.githubusercontent.com/Nguyen-Thong-Dev/chientruongtaynam77/main/apps.json`
-- **Lưu ý CDN:** Dùng `raw.githubusercontent.com` làm `sourceURL` (không dùng `cdn.jsdelivr.net` do repo có bộ tài sản PBR > 50 MB).
+- **Link Manifest DLC Trong Game (In-Game `.pck` Manifest):** `https://raw.githubusercontent.com/Nguyen-Thong-Dev/chientruongtaynam77/main/dlc_manifest.json`
+- **Lưu ý CDN:** Dùng `raw.githubusercontent.com` cho cả `apps.json` và `dlc_manifest.json`; các tệp `.pck` dung lượng lớn lưu trực tiếp trên **GitHub Releases** theo tag `dlc-vX.Y.Z` (không đẩy nhị phân `.pck` vào Git history).
 
 | Phiên Bản | Tên Gọi & Trọng Tâm Nâng Cấp | Trạng Thái | Ghi Chú Kỹ Thuật / Phát Hành |
 | :--- | :--- | :---: | :--- |
 | **v1.0.0** | **Nền Tảng FPS Chiến Dịch 5 Chương (1977-1979)** | DONE | 5 chương lịch sử, Kinesthetic FPS, Tiểu đội 3 AI, Kéo cứu đồng đội, Phá hủy công sự, 21 Studio DSP WAV, 116/116 QA PASS, IPA 34.9 MB |
 | **v2.0.0** | **Nâng Cấp Đồ Họa Tả Thực PBR & HDRI** | DONE | 5 Sky HDRI Poly Haven thật, 40 bản đồ PBR 512px, 32 GLB chuẩn Godot, lá cây Alpha-Cutout, chiến hào, Núi Bà Đen/Thất Sơn chân trời, mưa gió mùa, Peak 229 Draw Calls (< 350), 111/111 QA PASS, IPA **114.30 MB** đã phát hành SideStore |
-| **v3.0.0** | **Tactical Realism Core Foundation (Nền Tảng Tả Thực Chiến Thuật)** | DONE | MPFB2 53-bone Skeletal Rigging & 14 Animations (`soldier_vn_body.glb`, `enemy_kr_body.glb`), 5 vũ khí điêu khắc Sketchfab (`akm`, `rpd`, `b41`, `m79`, `k54`) + 10-Finger Skeletal FP Arms (`fp_arms.glb`, 6 anims) & nạp đạn cơ khí theo từng chi tiết, Đạn đạo vật lý & 9 vật liệu va chạm / 48 vết đạn / 36 vỏ đạn đồng, 100% va chạm địa vật đặc & Cover Graph, Zero Flares toàn chiến dịch, nhịp độ chiến thuật chậm (Nằm bò / Tự nghiêng góc / Ngụy trang bụi rậm / Tự băng bó / Bỏ Slide), AI Tiểu đội tự chủ kiểu CoD + AI Địch tầm nhìn 110 độ công bằng, HUD tối giản hiện đại + sửa chạm đúp iOS + Trình chỉnh sửa HUD kéo-thả, Thao trường `ch00_thao_truong`, 35 Studio DSP WAV, Peak **209 / 350** Live Vulkan Draw Calls, **203/203 Headless + 89/89 Live Vulkan QA PASS**, 0 leak, 0 emoji |
-| **v4.0.0+** | **Satellite DEM Terrain & Historical Campaign Story Expansion** | PLANNED | Địa hình vệ tinh DEM/GIS thực địa & kiến trúc Đông Dương vào được bên trong, lồng tiếng bộ đàm tiếng Việt & Spatial Audio 2.0, Phá hủy công sự 2.0, tương tác súng máy 12.7mm DShK / xạ thủ xe tăng T-54, mở rộng chiến dịch lịch sử (Chương 6 Neak Loeung, Chương 7 Mộc Bài, Chương 8 Hải quân đánh bộ Phú Quốc - Kông-pông Xom), Hardcore MilSim, ngắm Gyroscope/Tay cầm & Phòng thủ chốt biên giới |
+| **v3.0.0** | **Tactical Realism Core Foundation (Nền Tảng Tả Thực Chiến Thuật)** | DONE | MPFB2 53-bone Skeletal Rigging & 14 Animations (`soldier_vn_body.glb`, `enemy_kr_body.glb`), 5 vũ khí điêu khắc Sketchfab (`akm`, `rpd`, `b41`, `m79`, `k54`) + 10-Finger Skeletal FP Arms (`fp_arms.glb`, 6 anims) & nạp đạn cơ khí theo từng chi tiết, Đạn đạo vật lý & 9 vật liệu va chạm / 48 vết đạn / 36 vỏ đạn đồng, 100% va chạm địa vật đặc & Cover Graph, Zero Flares toàn chiến dịch, nhịp độ chiến thuật chậm (Nằm bò / Tự nghiêng góc / Ngụy trang bụi rậm / Tự băng bó / Bỏ Slide), AI Tiểu đội tự chủ kiểu CoD + AI Địch tầm nhìn 110 độ công bằng, HUD tối giản hiện đại + sửa chạm đúp iOS + Trình chỉnh sửa HUD kéo-thả, Thao trường `ch00_thao_truong`, 35 Studio DSP WAV, Peak **209 / 350** Live Vulkan Draw Calls, **203/203 Headless + 89/89 Live Vulkan QA PASS**, IPA **127.48 MB** đã phát hành SideStore |
+| **v3.5.0** | **In-Game Modular DLC `.pck` Streaming System (Hệ Thống Tải Tài Nguyên Mô-Đun)** | DONE | Tách 2 tầng dung lượng: Base `.ipa` SideStore luôn `< 150 MB` (loại trừ `assets/packs/*` trong `export_presets.cfg` & `build-ios-ipa.yml`), các gói Asset-Only `.pck` (`< 1.8 GB`/file, hỗ trợ Godot 4.7.2 PCK v4 + tự gọt bỏ `project.binary`/`uid_cache.bin`/`global_script_class_cache.cfg`/`app_icon.png` giúp gói mẫu `pack_hd_textures.pck` chỉ **2,064 B**), tải thẳng trong game từ GitHub Releases (`dlc-vX.Y.Z`) qua `dlc_manifest.json`, `core/DLCManager.gd` (stream `64 KB` chống JetSam, Redirect 302 + Range Resume `206`, kiểm tra bộ nhớ trống `+256 MB`, băm SHA-256 theo khối `1 MB`, đổi tên nguyên tử, chống lệch `engine_version`, 100% Offline), `ui/ResourceManagerUI.gd` (0-Emoji, chặn chạm đúp iOS, xác nhận xóa 2 bước, popup chương thiếu) và CI `build-dlc-packs.yml`. **271/271 Headless (Wave 1–7) + 68/68 Live Vulkan Wave 7 PASS**, 0 lỗi, 0 leak, đã phát hành GitHub Releases & SideStore |
+| **v4.0.0+** | **Satellite DEM Terrain & Historical Campaign Story Expansion (Gói DLC `.pck`)** | PLANNED | Triển khai trực tiếp trên nền tảng `v3.5.0` `.pck`: Địa hình vệ tinh DEM/GIS thực địa & kiến trúc Đông Dương vào được bên trong (`pack_ch01..ch08`), gói PBR 2K & HDRI sắc nét (`pack_hd_textures`), lồng tiếng bộ đàm tiếng Việt & Spatial Audio 2.0 (`pack_audio_hq`), Phá hủy công sự 2.0, tương tác súng máy 12.7mm DShK / xạ thủ xe tăng T-54, mở rộng Chương 6-8 (Neak Loeung, Mộc Bài, Phú Quốc - Kông-pông Xom), Hardcore MilSim, ngắm Gyroscope/Tay cầm & Phòng thủ chốt biên giới |
 
 ---
 
@@ -51,8 +53,8 @@
 | **06** | **Autonomous Squad AI & Fair 110-deg Enemy Perception** | `gameplay/SquadAIController.gd`, `gameplay/EnemyAIController.gd`, `data/squad.json`, `data/enemies.json` |
 | **07** | **HDRI Lighting (Zero Flares), 9-Material Impacts & VFX** | `world/EnvironmentLighting.gd`, `world/CombatVFXManager.gd`, `assets/shaders/volumetric_smoke.gdshader`, `assets/shaders/river_water.gdshader` |
 | **08** | **Studio DSP Spatial Audio & Foley** | `world/AudioManager.gd`, `tools/audio/*`, `data/dialogue_radio.json` |
-| **09** | **Minimalist HUD, iOS Touch Fix, HUD Layout Editor & Scene Wiring** | `ui/*`, `scenes/Main.gd`, `scenes/BattleLevel.gd`, `assets/shaders/screen_feedback.gdshader` |
-| **10** | **Core Constants, State, CI, QA Suite & Roadmap** | `core/GameConstants.gd`, `core/CampaignState.gd`, `core/DataCatalog.gd`, `tests/audit/*`, `tools/ci/*`, `ROADMAP.md` |
+| **09** | **Minimalist HUD, Touch Fix, HUD Editor, Resource Manager UI & Scene Wiring** | `ui/*`, `scenes/Main.gd`, `scenes/BattleLevel.gd`, `assets/shaders/screen_feedback.gdshader` |
+| **10** | **Core Constants, State, DLCManager, CI/Pack Builder, QA Suite & Roadmap** | `core/GameConstants.gd`, `core/CampaignState.gd`, `core/DataCatalog.gd`, `core/DLCManager.gd`, `tests/audit/*`, `tools/ci/*`, `.github/workflows/*`, `ROADMAP.md` |
 
 ---
 
@@ -83,18 +85,27 @@
 2. **MPFB2 (MakeHuman Plugin For Blender):** Sinh cơ thể giải phẫu chuẩn 53 xương (`Skeleton3D`) cho chiến sĩ QĐNDVN, lính Khmer Đỏ và đôi bàn tay 10 ngón góc nhìn thứ nhất (`fp_arms.glb`).
 3. **Mixamo Rig / Retarget & AmbientCG / Fab Pipeline:** Chuẩn hóa hoạt ảnh xương, nén tối ưu `@gltf-transform/cli` (`-Mode godot_safe`) và kiểm định sạch ICC profile cho Godot 4.7.2 iOS Metal ASTC.
 
-### 4.2 Ngân Sách Kỹ Thuật Cứng (Cấm Vượt Ở Mọi Version)
-- **Live Vulkan / Metal Draw Calls:** `< 350` (mục tiêu thực tế `160 - 280` trên cả 6 bản đồ `ch00`..`ch05`).
-- **Khung hình mục tiêu iPhone:** **60 FPS** ổn định (`Forward Mobile` / Native Metal).
-- **Dung lượng gói `.ipa` SideStore:** **`< 150 MB`** (CI hard-guard `< 160 MB`).
-- **Chất lượng mã nguồn:** **0-Emoji Gate**, **0 Memory/Resource/ObjectDB Leaks**, **0 Import/Parse/Vulkan Errors**, luôn có warm-cache tài nguyên chống TDR/giật khi chuyển màn.
+### 4.2 Ngân Sách Kỹ Thuật Cứng 2 Tầng (Cấm Vượt Ở Mọi Version)
+
+- **Tầng 1 — Base `.ipa` (Cài qua SideStore):**
+  - **Dung lượng tối đa:** Luôn giữ chặt **`< 150 MB`** (mục tiêu **`60 - 120 MB`**, CI hard-guard `< 160 MB`).
+  - **Thành phần bắt buộc trong Base `.ipa`:** Toàn bộ mã nguồn `.gd` (Asset-Only `.pck` tuyệt đối không chứa script `.gd`), UI/UX, lõi gameplay, vũ khí/nhân vật nền 512px và màn `ch00_thao_truong` (chơi được **100% offline** ngay lập tức sau khi cài SideStore).
+  - **Loại trừ tự động:** Preset xuất iOS & `build-ios-ipa.yml` luôn loại trừ hoàn toàn `assets/packs/*` khỏi Base `.ipa`.
+- **Tầng 2 — Các Gói Tài Nguyên Mở Rộng Mô-Đun (`.pck` tải trong game qua GitHub Releases):**
+  - **Tổng dung lượng mở rộng:** **Không giới hạn** (hỗ trợ mở rộng `2 - 5+ GB` tài sản PBR 2K, địa hình vệ tinh DEM, kiến trúc chi tiết, âm thanh HQ & lồng tiếng Việt).
+  - **Giới hạn từng tệp `.pck`:** Mỗi gói `.pck` tách gọn chặt **`< 1.8 GB`** (an toàn dưới ngưỡng cứng `2 GB/file` của GitHub Releases), đóng gói sẵn nén VRAM **ASTC** cho Apple Metal bằng `godot --headless --export-pack` trên preset iOS.
+  - **Bộ nhớ & Lưu trữ iOS:** Stream thẳng ra `user://dlc/<pack_id>.pck.part` (không đệm vào RAM chống iOS JetSam), hỗ trợ HTTP Redirect 302 + HTTP Range Resume, kiểm toàn vẹn SHA-256 theo khối 1 MB, lưu bền qua chu kỳ refresh SideStore 7 ngày và nâng cấp `.ipa`.
+- **Ngân Sách Hiệu Năng & Chất Lượng Chung (Kể Cả Khi Nạp Gói 2K HD):**
+  - **Live Vulkan / Metal Draw Calls:** **`< 350`** (mục tiêu thực tế `160 - 280` ngay cả khi bật `pack_hd_textures.pck` & các gói DEM chiến dịch).
+  - **Khung hình mục tiêu iPhone:** **60 FPS** ổn định (`Forward Mobile` / Native Metal).
+  - **Chất lượng mã nguồn:** **0-Emoji Gate**, **0 Memory/Resource/ObjectDB Leaks**, **0 Import/Parse/Vulkan Errors**, tương thích 100% chế độ Offline khi mất mạng.
 
 ---
 
-## 5. Lộ Trình Chi Tiết Các Phiên Bản (`v3.0.0` -> `v4.0.0+`)
+## 5. Lộ Trình Chi Tiết Các Phiên Bản (`v3.0.0` -> `v3.5.0` -> `v4.0.0+`)
 
-### Phiên Bản `v3.0.0` — Tactical Realism Core Foundation (`IN_PROGRESS` — Ưu Tiên Hiện Tại)
-> **Quyết định kiến trúc cốt lõi #1:** Dựng vững tuyệt đối nền tảng gameplay tả thực chiến thuật, nhân vật xương, vũ khí cơ khí, đạn đạo vật lý, va chạm địa vật đặc, AI công bằng và UX di động trước khi mở rộng địa hình vệ tinh & nội dung chiến dịch ở `v4.0.0+`.
+### Phiên Bản `v3.0.0` — Tactical Realism Core Foundation (`DONE` — Đã Phát Hành SideStore `127.48 MB`)
+> **Quyết định kiến trúc cốt lõi #1:** Dựng vững tuyệt đối nền tảng gameplay tả thực chiến thuật, nhân vật xương, vũ khí cơ khí, đạn đạo vật lý, va chạm địa vật đặc, AI công bằng và UX di động trước khi mở rộng địa hình vệ tinh & nội dung chiến dịch. *(Đã hoàn tất 100%: 203/203 Headless + 89/89 Live Vulkan PASS, Peak 209/350 Draw Calls, IPA 127.48 MB trên SideStore).*
 
 - **Hạng mục cốt lõi của `v3.0.0`:**
   1. **Nhân vật xương MPFB2 53-Bone & 14 Hoạt ảnh (`soldier_vn_body.glb`, `enemy_kr_body.glb`, `CharacterRigAnimator`):** Bộ xương `Skeleton3D` >= 50 xương, 14 clip hoàn chỉnh (`idle_ready`, `walk_tactical`, `run_combat`, `crouch_idle`, `crouch_walk`, `prone_idle`, `prone_crawl`, `aim_fire`, `reload`, `suppressed_duck`, `hit_flinch`, `downed_idle`, `death_front`, `death_back`), gắn vũ khí vào xương `hand_r` qua `BoneAttachment3D` và bám hitbox đầu sống theo xương `head`.
@@ -110,8 +121,21 @@
   8. **HUD Tối giản hiện đại + Sửa lỗi chạm đúp iOS + Trình chỉnh bố cục HUD (`TacticalHUD`, `TouchControlsOverlay`, `HUDLayoutEditorUI`, `CampaignState`):** Gỡ bỏ minimap cồng kềnh, chặn tuyệt đối sự kiện chuột giả lập `DEVICE_ID_EMULATION` của iOS để không bao giờ bị bật-tắt đúp (ADS/Ngồi/Nằm/Tạm dừng), tích hợp Trình chỉnh sửa bố cục HUD kéo thả 15 nút kèm kích thước/độ mờ/ẩn-hiện và 3 mẫu 2/3/4 ngón lưu bền vào JSON.
   9. **Thao Trường Thực Địa (`ch00_thao_truong.json`) & 35+ Âm thanh Studio DSP WAV (`AudioManager`):** Bản đồ kiểm thử ban ngày mở khóa sẵn kèm đầy đủ âm thanh va chạm từng vật liệu, sột soạt lá, vỏ đạn rơi, chốt lẫy chọn chế độ bắn, băng bó, rút chốt lựu đạn và ping chiến thuật.
 
+### Phiên Bản `v3.5.0` — In-Game Modular DLC `.pck` Streaming System (`DONE` — Đã Phát Hành)
+> **Quyết định kiến trúc mở rộng dung lượng:** Giữ Base `.ipa` SideStore mãi mãi siêu nhẹ (`< 150 MB`, không bao giờ gặp lỗi timeout cài đặt SideStore), đồng thời mở khóa khả năng nạp hàng GB tài sản 2K PBR, địa hình vệ tinh DEM từng chương và lồng tiếng HQ ngay trong game hoàn toàn miễn phí qua GitHub Releases.
+
+- **Hạng mục cốt lõi của `v3.5.0`:**
+  1. **Phân vùng tài sản Asset-Only `.pck` (`assets/packs/<pack_id>/...`):** 100% mã `.gd` nằm trong Base `.ipa`; tách gọn các nhóm gói:
+     - `pack_hd_textures.pck`: Đồ họa cao cấp PBR 2K + HDRI sắc nét (nạp đè/định tuyến từ texture nền 512px khi người chơi bật chất lượng cao).
+     - `pack_ch01_xa_mat.pck` .. `pack_ch08_*.pck`: Tài sản bản đồ DEM vệ tinh & kiến trúc riêng lẻ từng chương (tải theo nhu cầu, xóa chương đã chơi xong để giải phóng bộ nhớ iPhone).
+     - `pack_audio_hq.pck`: Âm thanh không gian & lồng tiếng bộ đàm tiếng Việt chất lượng cao.
+  2. **Điều phối Manifest & Lưu trữ GitHub Releases (`dlc_manifest.json` + tag `dlc-vX.Y.Z`):** Tệp `dlc_manifest.json` tại nhánh `main` chứa `manifest_version`, `engine_version` (`4.7.2`), `min_app_version`, và danh sách `packs[]` (`id`, `title_vi`, `description_vi`, `category`, `version`, `size_bytes`, `sha256`, `download_url`, `replace_files`, `required_for_chapters`).
+  3. **Autoload `core/DLCManager.gd` (Chống tràn RAM iOS JetSam & Bền bỉ mạng yếu):** Stream trực tiếp xuống `user://dlc/<pack_id>.pck.part` (không đệm RAM), xử lý Redirect 302 của GitHub Releases + HTTP Range Resume (`Range: bytes=<offset>-`), kiểm tra dung lượng trống trước khi tải, băm SHA-256 theo khối 1 MB (`HashingContext.HASH_SHA256`) rồi đổi tên nguyên tử sang `.pck`, nạp qua `ProjectSettings.load_resource_pack()`, tự bảo vệ lệch `engine_version`, và vận hành 100% Offline không treo khi mất mạng.
+  4. **Giao diện `ui/ResourceManagerUI.gd` (0-Emoji, chuẩn cảm ứng iOS):** Mở từ nút **"QUẢN LÝ TÀI NGUYÊN"** ở Main Menu và tự bật hộp thoại tải khi chọn chương chưa có gói; hiển thị dung lượng đã dùng trên iPhone, thanh % + tốc độ MB/s, nút **Tải / Tạm dừng / Tiếp tục / Hủy / Xóa gói**; miễn nhiễm hoàn toàn chạm đúp `DEVICE_ID_EMULATION`.
+  5. **CI/CD Tự động hóa 2 luồng (`.github/workflows/`):** Cập nhật `build-ios-ipa.yml` loại trừ `assets/packs/*` giữ Base `.ipa < 150 MB`; thêm `build-dlc-packs.yml` tự chạy `godot --headless --export-pack` chuẩn ASTC iOS, kiểm tra cứng `< 1.8 GB / file`, tính SHA-256, phát hành GitHub Release `dlc-vX.Y.Z` và cập nhật `dlc_manifest.json` lên `main`.
+
 ### Phiên Bản `v4.0.0+` — Satellite DEM Terrain & Historical Campaign Story Expansion (`PLANNED`)
-> Sau khi hoàn tất và chốt nền tảng `v3.0.0`, toàn bộ hạng mục mở rộng địa hình vệ tinh & cốt truyện lịch sử sẽ được triển khai trên nền tảng tả thực đã vững chắc:
+> Sau khi hoàn tất hạ tầng mô-đun `.pck` ở `v3.5.0`, toàn bộ các bản đồ vệ tinh DEM nặng, gói texture 2K và âm thanh lồng tiếng HQ sẽ được phát hành dưới dạng các gói `.pck` mở rộng mà không làm phình Base `.ipa`:
 
 - **Hạng mục hoạch định cho `v4.0.0+`:**
   1. **Địa hình vệ tinh thực địa (DEM/GIS) & Kiến trúc Đông Dương vào được bên trong:** Nâng cấp địa hình độ cao đối chiếu vệ tinh cho Xa Mát, Lò Gò, Ba Chúc, Bến Sỏi, Phnôm Pênh; nhà sàn gỗ có cầu thang bắn từ cửa sổ, hành lang cột đá Chùa Phi Lai Ba Chúc, hầm chữ A có lỗ châu mai thực thụ; thời tiết dông sét & bụi xích xe tăng động.
@@ -129,7 +153,7 @@
    - `tools/ci/run_godot_guarded.ps1` chạy lần lượt `--import`, `test_wave1`..`test_wave6`, và live Vulkan audit (`< 350` Draw Calls trên mọi bản đồ, `0` leak, `0` crash).
    - Tự soi toàn bộ ảnh cận cảnh Vulkan bằng `read_file` và nghiệm thu đạt 100%.
 2. **Bước 2 — Cập nhật `ROADMAP.md`:** Kiến trúc sư trưởng đánh dấu trạng thái `DONE` + ghi nhận thông số Draw Calls, số test PASS và dung lượng `.ipa`.
-3. **Bước 3 — Phát hành GitHub & SideStore:**
-   - Đẩy `git push origin main` và tag `vX.Y.Z`.
-   - GitHub Actions (`build-ios-ipa.yml` + `qa-headless.yml`) tự biên dịch `.ipa`, kiểm tra `< 160 MB`, tạo GitHub Release và tự động cập nhật `apps.json` (`raw.githubusercontent.com`).
-   - Kiểm tra trực tiếp HTTP 200 của `apps.json`, `iconURL`, và link tải `.ipa`, sau đó kéo `git pull --ff-only origin main` để đồng bộ máy cục bộ.
+3. **Bước 3 — Phát hành GitHub, SideStore & Gói DLC `.pck`:**
+   - **Phát hành Base `.ipa`:** Đẩy `git push origin main` và tag `vX.Y.Z` -> `build-ios-ipa.yml` tự loại trừ `assets/packs/*`, biên dịch `.ipa < 150 MB` (hard-guard `< 160 MB`), tạo GitHub Release và cập nhật `apps.json` (`raw.githubusercontent.com`).
+   - **Phát hành Gói Mở Rộng `.pck`:** Đẩy tag `dlc-vX.Y.Z` (hoặc kích hoạt `workflow_dispatch`) -> `build-dlc-packs.yml` đóng gói từng `.pck` chuẩn ASTC iOS (`< 1.8 GB / file`), tính SHA-256, tải lên GitHub Release `dlc-vX.Y.Z` và tự cập nhật `dlc_manifest.json` lên nhánh `main`.
+   - Kiểm tra trực tiếp HTTP 200 của `apps.json`, `dlc_manifest.json`, `iconURL`, link `.ipa` và các link `.pck`, sau đó kéo `git pull --ff-only origin main` để đồng bộ máy cục bộ.

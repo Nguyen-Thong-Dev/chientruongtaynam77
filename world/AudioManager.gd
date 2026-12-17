@@ -179,13 +179,27 @@ func _shutdown_all_audio() -> void:
 		OS.delay_msec(80)
 
 
+func _resolve_dlc_audio(res_path: String) -> String:
+	if res_path.is_empty() or not is_inside_tree():
+		return res_path
+	var tree: SceneTree = get_tree()
+	if tree == null or tree.root == null:
+		return res_path
+	var dlc: Node = tree.root.get_node_or_null("DLCManager")
+	if dlc != null and dlc.has_method("resolve_audio_path"):
+		var resolved_v: Variant = dlc.call("resolve_audio_path", res_path)
+		if resolved_v is String and not (resolved_v as String).is_empty():
+			return resolved_v as String
+	return res_path
+
+
 func _load_all_streams() -> void:
 	_streams.clear()
 	for key_var in AUDIO_ASSET_MAP.keys():
 		var key: String = str(key_var)
-		var path: String = str(AUDIO_ASSET_MAP[key])
+		var path: String = _resolve_dlc_audio(str(AUDIO_ASSET_MAP[key]))
 		if ResourceLoader.exists(path):
-			var res: Resource = load(path)
+			var res: Resource = ResourceLoader.load(path)
 			if res is AudioStream:
 				_streams[key] = res as AudioStream
 

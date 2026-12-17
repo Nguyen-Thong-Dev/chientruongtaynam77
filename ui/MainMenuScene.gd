@@ -122,6 +122,42 @@ class VectorGlyphView extends Control:
 		VectorIconDrawer.draw_icon(self, icon_name, c, sz, icon_color, icon_line_width)
 
 
+class UpdateBadgeDot extends Control:
+	var badge_active: bool = false
+	var _pulse_time: float = 0.0
+
+	func _ready() -> void:
+		visible = badge_active
+		set_process(badge_active)
+
+	func set_active(active: bool) -> void:
+		if badge_active == active and visible == active:
+			return
+		badge_active = active
+		visible = active
+		_pulse_time = 0.0
+		set_process(active)
+		queue_redraw()
+
+	func _process(delta: float) -> void:
+		_pulse_time += delta * 4.2
+		queue_redraw()
+
+	func _draw() -> void:
+		if not badge_active:
+			return
+		var c: Vector2 = size * 0.5
+		var base_r: float = minf(size.x, size.y) * 0.30
+		if base_r <= 0.4:
+			return
+		var pulse: float = 0.5 + 0.5 * sin(_pulse_time)
+		VectorIconDrawer.begin_batch()
+		VectorIconDrawer.batch_circle(c, base_r * (1.28 + 0.38 * pulse), Color(0.98, 0.62, 0.18, 0.34 - 0.16 * pulse), 16)
+		VectorIconDrawer.batch_circle(c, base_r * 1.18, Color(0.04, 0.06, 0.05, 0.95), 14)
+		VectorIconDrawer.batch_circle(c, base_r, Color(0.98, 0.72, 0.22, 1.0), 14)
+		VectorIconDrawer.flush_batch(self)
+
+
 class TimelineChapterCard extends Button:
 	var chapter_id: String = ""
 	var num_text: String = "01"
@@ -197,6 +233,10 @@ class TimelineChapterCard extends Button:
 
 var _selected_chapter_id: String = "ch01_xa_mat_1977"
 var _margin_root: MarginContainer = null
+var _top_bar: HBoxContainer = null
+var _util_row: HBoxContainer = null
+var _lbl_game_title: Label = null
+var _lbl_sub: Label = null
 
 var _lbl_date_badge: Label = null
 var _lbl_location: Label = null
@@ -212,14 +252,19 @@ var _btn_sec_m79: Button = null
 var _btn_deploy: Button = null
 var _btn_sandbox: Button = null
 var _btn_unlock_all: Button = null
+var _btn_resource_manager: Button = null
+var _resource_badge_dot: UpdateBadgeDot = null
 var _btn_hud_editor: Button = null
 var _btn_settings: Button = null
 
 var _timeline_cards: Dictionary = {} # chapter_id -> TimelineChapterCard
+var _dlc_signal_entries: Array[Dictionary] = []
+var _last_resource_manager_press_ms: int = -10000
 var _cached_eb: Node = null
 var _cached_catalog: Node = null
 var _cached_state: Node = null
 var _cached_audio: Node = null
+var _cached_dlc: Node = null
 
 
 func _ready() -> void:
@@ -231,7 +276,20 @@ func _ready() -> void:
 	_build_ui()
 	_apply_safe_margins()
 	resized.connect(_apply_safe_margins)
+	_connect_dlc_signals()
 	refresh_campaign_cards()
+	refresh_dlc_badge()
+
+
+func _exit_tree() -> void:
+	_disconnect_dlc_signals()
+	if is_connected("resized", _apply_safe_margins):
+		disconnect("resized", _apply_safe_margins)
+	_cached_eb = null
+	_cached_catalog = null
+	_cached_state = null
+	_cached_audio = null
+	_cached_dlc = null
 
 
 func get_selected_chapter_id() -> String:
@@ -290,6 +348,7 @@ func refresh_campaign_cards() -> void:
 
 	_refresh_spotlight_card(completed)
 	_refresh_loadout_buttons(prim_w, sec_w)
+	refresh_dlc_badge()
 
 
 # ==============================================================================
@@ -329,14 +388,14 @@ func _build_ui() -> void:
 	_margin_root.add_child(main_vbox)
 
 	# --- TOP HEADER ROW ---
-	var top_bar: HBoxContainer = HBoxContainer.new()
-	top_bar.add_theme_constant_override("separation", 14)
-	main_vbox.add_child(top_bar)
+	_top_bar = HBoxContainer.new()
+	_top_bar.add_theme_constant_override("separation", 12)
+	main_vbox.add_child(_top_bar)
 
 	var title_box: HBoxContainer = HBoxContainer.new()
 	title_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_box.add_theme_constant_override("separation", 12)
-	top_bar.add_child(title_box)
+	_top_bar.add_child(title_box)
 
 	var accent_bar: ColorRect = ColorRect.new()
 	accent_bar.custom_minimum_size = Vector2(5.0, 56.0)
@@ -347,36 +406,55 @@ func _build_ui() -> void:
 	title_stack.add_theme_constant_override("separation", 2)
 	title_box.add_child(title_stack)
 
-	var lbl_game_title: Label = Label.new()
-	lbl_game_title.text = "CHIẾN TRƯỜNG TÂY NAM 77–79"
-	lbl_game_title.add_theme_font_size_override("font_size", 28)
-	lbl_game_title.add_theme_color_override("font_color", COL_TEXT)
-	title_stack.add_child(lbl_game_title)
+	_lbl_game_title = Label.new()
+	_lbl_game_title.text = "CHIẾN TRƯỜNG TÂY NAM 77–79"
+	_lbl_game_title.add_theme_font_size_override("font_size", 26)
+	_lbl_game_title.add_theme_color_override("font_color", COL_TEXT)
+	title_stack.add_child(_lbl_game_title)
 
-	var lbl_sub: Label = Label.new()
-	lbl_sub.text = "TIỂU ĐỘI XUNG KÍCH  |  CHIẾN DỊCH CỐT TRUYỆN FPS"
-	lbl_sub.add_theme_font_size_override("font_size", 13)
-	lbl_sub.add_theme_color_override("font_color", COL_AMBER)
-	title_stack.add_child(lbl_sub)
+	_lbl_sub = Label.new()
+	_lbl_sub.text = "TIỂU ĐỘI XUNG KÍCH  |  CHIẾN DỊCH CỐT TRUYỆN FPS"
+	_lbl_sub.clip_text = true
+	_lbl_sub.add_theme_font_size_override("font_size", 12)
+	_lbl_sub.add_theme_color_override("font_color", COL_AMBER)
+	title_stack.add_child(_lbl_sub)
 
-	var util_row: HBoxContainer = HBoxContainer.new()
-	util_row.alignment = BoxContainer.ALIGNMENT_END
-	util_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	util_row.add_theme_constant_override("separation", 10)
-	top_bar.add_child(util_row)
+	_util_row = HBoxContainer.new()
+	_util_row.alignment = BoxContainer.ALIGNMENT_END
+	_util_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_util_row.add_theme_constant_override("separation", 8)
+	_top_bar.add_child(_util_row)
 
-	_btn_unlock_all = _create_styled_button("MỞ KHÓA 5 CHƯƠNG", Vector2(166.0, 38.0), false)
+	_btn_unlock_all = _create_styled_button("MỞ KHÓA 5 CHƯƠNG", Vector2(162.0, 38.0), false)
 	_btn_unlock_all.pressed.connect(_on_unlock_all_pressed)
-	util_row.add_child(_btn_unlock_all)
+	_util_row.add_child(_btn_unlock_all)
 
-	_btn_hud_editor = _create_icon_button("layout", "TÙY CHỈNH HUD", Vector2(146.0, 38.0))
+	_btn_resource_manager = _create_icon_button("download", "QUẢN LÝ TÀI NGUYÊN", Vector2(182.0, 38.0))
+	_btn_resource_manager.name = "BtnMainMenuResourceManager"
+	_btn_resource_manager.pressed.connect(_on_resource_manager_pressed)
+	_util_row.add_child(_btn_resource_manager)
+
+	_resource_badge_dot = UpdateBadgeDot.new()
+	_resource_badge_dot.name = "ResourceUpdateBadgeDot"
+	_resource_badge_dot.anchor_left = 1.0
+	_resource_badge_dot.anchor_right = 1.0
+	_resource_badge_dot.anchor_top = 0.0
+	_resource_badge_dot.anchor_bottom = 0.0
+	_resource_badge_dot.offset_left = -13.0
+	_resource_badge_dot.offset_right = -1.0
+	_resource_badge_dot.offset_top = 1.0
+	_resource_badge_dot.offset_bottom = 13.0
+	_resource_badge_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_btn_resource_manager.add_child(_resource_badge_dot)
+
+	_btn_hud_editor = _create_icon_button("layout", "TÙY CHỈNH HUD", Vector2(142.0, 38.0))
 	_btn_hud_editor.name = "BtnMainMenuHUDEditor"
 	_btn_hud_editor.pressed.connect(_on_hud_editor_pressed)
-	util_row.add_child(_btn_hud_editor)
+	_util_row.add_child(_btn_hud_editor)
 
-	_btn_settings = _create_icon_button("settings", "CÀI ĐẶT", Vector2(118.0, 38.0))
+	_btn_settings = _create_icon_button("settings", "CÀI ĐẶT", Vector2(110.0, 38.0))
 	_btn_settings.pressed.connect(_on_settings_pressed)
-	util_row.add_child(_btn_settings)
+	_util_row.add_child(_btn_settings)
 
 	# --- MIDDLE-LEFT SELECTED CHAPTER SPOTLIGHT CARD ---
 	var mid_row: HBoxContainer = HBoxContainer.new()
@@ -686,6 +764,109 @@ func get_hud_editor_button() -> Button:
 	return _btn_hud_editor
 
 
+func get_resource_manager_button() -> Button:
+	return _btn_resource_manager
+
+
+func _on_resource_manager_pressed() -> void:
+	var now_ms: int = Time.get_ticks_msec()
+	if now_ms - _last_resource_manager_press_ms < 160:
+		return
+	_last_resource_manager_press_ms = now_ms
+	_play_ui_click()
+	var eb: Node = _eb()
+	if eb != null and eb.has_signal("request_open_resource_manager"):
+		eb.emit_signal("request_open_resource_manager", "", false)
+
+
+func refresh_dlc_badge() -> void:
+	_connect_dlc_signals()
+	var has_updates: bool = _has_pending_dlc_updates()
+	if is_instance_valid(_resource_badge_dot):
+		_resource_badge_dot.set_active(has_updates)
+	if is_instance_valid(_btn_resource_manager):
+		var bd: Color = Color(COL_AMBER.r, COL_AMBER.g, COL_AMBER.b, 0.72) if has_updates else COL_BORDER
+		var bg: Color = Color(0.14, 0.11, 0.06, 0.90) if has_updates else COL_BG_SLATE
+		_btn_resource_manager.add_theme_stylebox_override("normal", _make_panel_style(bg, bd, 1, 0, bd))
+		var glyph: VectorGlyphView = _btn_resource_manager.find_child("IconGlyph", true, false) as VectorGlyphView
+		if is_instance_valid(glyph):
+			glyph.icon_color = COL_GOLD if has_updates else COL_TEXT
+			glyph.queue_redraw()
+
+
+func _has_pending_dlc_updates() -> bool:
+	var dlc: Node = _dlc()
+	if dlc == null:
+		return false
+	if dlc.has_method("has_pending_updates"):
+		return bool(dlc.call("has_pending_updates"))
+	if dlc.has_method("get_all_packs") and dlc.has_method("get_pack_status"):
+		var packs_v: Variant = dlc.call("get_all_packs")
+		if packs_v is Array:
+			for p_v in (packs_v as Array):
+				if not (p_v is Dictionary):
+					continue
+				var pid: String = str((p_v as Dictionary).get("id", ""))
+				if pid.is_empty():
+					continue
+				var st: int = int(dlc.call("get_pack_status", pid))
+				if st == 7 or st == 8:
+					return true
+	return false
+
+
+func _connect_dlc_signals() -> void:
+	var eb: Node = _eb()
+	var dlc: Node = _dlc()
+	var targets: Array[Node] = []
+	if eb != null:
+		targets.append(eb)
+	if dlc != null and dlc != eb:
+		targets.append(dlc)
+	for node in targets:
+		_connect_dlc_signal_once(node, "dlc_manifest_updated", _on_dlc_manifest_updated)
+		_connect_dlc_signal_once(node, "dlc_pack_installed", _on_dlc_pack_installed)
+		_connect_dlc_signal_once(node, "dlc_pack_status_changed", _on_dlc_pack_status_changed)
+		_connect_dlc_signal_once(node, "dlc_pack_deleted", _on_dlc_pack_deleted)
+
+
+func _connect_dlc_signal_once(node: Node, sig_name: String, cb: Callable) -> void:
+	if node == null or not is_instance_valid(node) or not node.has_signal(sig_name):
+		return
+	if node.is_connected(sig_name, cb):
+		return
+	node.connect(sig_name, cb)
+	_dlc_signal_entries.append({"node": node, "signal": sig_name, "callable": cb})
+
+
+func _disconnect_dlc_signals() -> void:
+	for entry in _dlc_signal_entries:
+		var node: Node = entry.get("node", null) as Node
+		var sig_name: String = str(entry.get("signal", ""))
+		var cb_v: Variant = entry.get("callable", null)
+		if is_instance_valid(node) and not sig_name.is_empty() and cb_v is Callable:
+			var cb: Callable = cb_v as Callable
+			if node.is_connected(sig_name, cb):
+				node.disconnect(sig_name, cb)
+	_dlc_signal_entries.clear()
+
+
+func _on_dlc_manifest_updated(_online_ok: bool) -> void:
+	refresh_dlc_badge()
+
+
+func _on_dlc_pack_installed(_pack_id: String) -> void:
+	refresh_dlc_badge()
+
+
+func _on_dlc_pack_status_changed(_pack_id: String, _status: int) -> void:
+	refresh_dlc_badge()
+
+
+func _on_dlc_pack_deleted(_pack_id: String, _freed_bytes: int) -> void:
+	refresh_dlc_badge()
+
+
 func _on_hud_editor_pressed() -> void:
 	_play_ui_click()
 	var eb: Node = _eb()
@@ -737,6 +918,35 @@ func _apply_safe_margins() -> void:
 	_margin_root.add_theme_constant_override("margin_right", int(round(right_m)))
 	_margin_root.add_theme_constant_override("margin_top", int(round(top_m)))
 	_margin_root.add_theme_constant_override("margin_bottom", int(round(bot_m)))
+	_update_top_bar_responsive(vp.x - left_m - right_m)
+
+
+func _update_top_bar_responsive(usable_w: float) -> void:
+	var compact: bool = usable_w < 1140.0
+	if is_instance_valid(_top_bar):
+		_top_bar.add_theme_constant_override("separation", 8 if compact else 12)
+	if is_instance_valid(_util_row):
+		_util_row.add_theme_constant_override("separation", 6 if compact else 8)
+	if is_instance_valid(_lbl_game_title):
+		_lbl_game_title.add_theme_font_size_override("font_size", 22 if compact else 26)
+	if is_instance_valid(_lbl_sub):
+		_lbl_sub.add_theme_font_size_override("font_size", 10 if compact else 12)
+	var btn_fs: int = 11 if compact else 12
+	if is_instance_valid(_btn_unlock_all):
+		_btn_unlock_all.custom_minimum_size = Vector2(150.0 if compact else 164.0, 38.0)
+		_btn_unlock_all.add_theme_font_size_override("font_size", btn_fs)
+	_resize_top_icon_button(_btn_resource_manager, 174.0 if compact else 184.0, btn_fs)
+	_resize_top_icon_button(_btn_hud_editor, 134.0 if compact else 144.0, btn_fs)
+	_resize_top_icon_button(_btn_settings, 98.0 if compact else 110.0, btn_fs)
+
+
+func _resize_top_icon_button(btn: Button, width: float, font_size: int) -> void:
+	if not is_instance_valid(btn):
+		return
+	btn.custom_minimum_size = Vector2(width, 38.0)
+	var lbl: Label = btn.find_child("BtnLabel", true, false) as Label
+	if is_instance_valid(lbl):
+		lbl.add_theme_font_size_override("font_size", font_size)
 
 
 func _create_styled_button(label_text: String, min_sz: Vector2, is_primary: bool) -> Button:
@@ -804,7 +1014,8 @@ func _create_icon_button(icon_key: String, label_text: String, min_sz: Vector2) 
 	glyph.name = "IconGlyph"
 	glyph.icon_name = icon_key
 	glyph.icon_color = COL_TEXT
-	glyph.custom_minimum_size = Vector2(20.0 if (icon_key == "settings" or icon_key == "layout") else 28.0, 22.0)
+	var is_compact_icon: bool = (icon_key == "settings" or icon_key == "layout" or icon_key == "download")
+	glyph.custom_minimum_size = Vector2(18.0 if is_compact_icon else 28.0, 20.0 if is_compact_icon else 22.0)
 	glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(glyph)
 
@@ -907,8 +1118,18 @@ func _is_chapter_unlocked(chapter_id: String) -> bool:
 
 func _eb() -> Node:
 	if not is_instance_valid(_cached_eb) and is_inside_tree():
-		_cached_eb = get_node_or_null("/root/EventBus")
-	return _cached_eb
+		var tree: SceneTree = get_tree()
+		if tree != null and tree.root != null:
+			_cached_eb = tree.root.get_node_or_null("EventBus")
+	return _cached_eb if is_instance_valid(_cached_eb) else null
+
+
+func _dlc() -> Node:
+	if not is_instance_valid(_cached_dlc) and is_inside_tree():
+		var tree: SceneTree = get_tree()
+		if tree != null and tree.root != null:
+			_cached_dlc = tree.root.get_node_or_null("DLCManager")
+	return _cached_dlc if is_instance_valid(_cached_dlc) else null
 
 
 func _catalog() -> Node:

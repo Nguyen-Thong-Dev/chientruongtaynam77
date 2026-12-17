@@ -36,6 +36,13 @@ const SUPPORTED_ICONS: Array = [
 	"fire_mode_semi",
 	"layout",
 	"stealth",
+	"download",
+	"trash",
+	"check",
+	"warning",
+	"storage",
+	"wifi_off",
+	"play",
 ]
 
 const MIN_STROKE_WIDTH: float = 1.5
@@ -158,6 +165,20 @@ static func draw_icon(
 			_draw_layout(center, r, color, lw)
 		"stealth":
 			_draw_stealth(center, r, color, lw)
+		"download":
+			_draw_download(center, r, color, lw)
+		"trash":
+			_draw_trash(center, r, color, lw)
+		"check":
+			_draw_check(center, r, color, lw)
+		"warning":
+			_draw_warning(center, r, color, lw)
+		"storage":
+			_draw_storage(center, r, color, lw)
+		"wifi_off":
+			_draw_wifi_off(center, r, color, lw)
+		"play":
+			_draw_play(center, r, color)
 		_:
 			_draw_fallback_diamond(center, r, color, lw)
 
@@ -1254,6 +1275,111 @@ static func _draw_stealth(c: Vector2, r: float, col: Color, lw: float) -> void:
 	batch_polygon(b_ol, Color(col.r, col.g, col.b, col.a * 0.85))
 	batch_polygon(b_or, Color(col.r, col.g, col.b, col.a * 0.85))
 	batch_line(_pt(c, r, -0.78, 0.72), _pt(c, r, 0.78, 0.72), Color(col.r, col.g, col.b, col.a * 0.65), maxf(lw * 0.95, MIN_STROKE_WIDTH))
+
+
+# 31. DOWNLOAD: Downward arrow into open-top horizontal tray
+static func _draw_download(c: Vector2, r: float, col: Color, lw: float) -> void:
+	var stroke: float = maxf(lw * 1.25, r * 0.14)
+	batch_line(_pt(c, r, 0.0, -0.78), _pt(c, r, 0.0, 0.06), col, stroke)
+	_draw_arrowhead(_pt(c, r, 0.0, 0.36), Vector2.DOWN, r * 0.42, r * 0.40, col)
+	var tray: PackedVector2Array = _pts(c, r, [
+		Vector2(-0.76, 0.24),
+		Vector2(-0.76, 0.72),
+		Vector2(0.76, 0.72),
+		Vector2(0.76, 0.24),
+	])
+	batch_polyline(tray, col, stroke)
+
+
+# 32. TRASH: Clean military utility trash bin with lid & interior ribs
+static func _draw_trash(c: Vector2, r: float, col: Color, lw: float) -> void:
+	var stroke: float = maxf(lw * 1.15, r * 0.12)
+	var handle: PackedVector2Array = _pts(c, r, [
+		Vector2(-0.24, -0.56),
+		Vector2(-0.24, -0.78),
+		Vector2(0.24, -0.78),
+		Vector2(0.24, -0.56),
+	])
+	batch_polyline(handle, col, maxf(lw * 1.05, r * 0.11))
+	batch_line(_pt(c, r, -0.74, -0.54), _pt(c, r, 0.74, -0.54), col, maxf(lw * 1.25, r * 0.14))
+	var bin: PackedVector2Array = _pts(c, r, [
+		Vector2(-0.56, -0.44),
+		Vector2(-0.44, 0.76),
+		Vector2(0.44, 0.76),
+		Vector2(0.56, -0.44),
+	])
+	batch_polyline(bin, col, stroke)
+	var rib_col: Color = Color(col.r, col.g, col.b, col.a * 0.82)
+	var rib_w: float = maxf(lw * 0.95, MIN_STROKE_WIDTH)
+	batch_line(_pt(c, r, -0.18, -0.22), _pt(c, r, -0.14, 0.52), rib_col, rib_w)
+	batch_line(_pt(c, r, 0.18, -0.22), _pt(c, r, 0.14, 0.52), rib_col, rib_w)
+
+
+# 33. CHECK: Crisp bold checkmark tick
+static func _draw_check(c: Vector2, r: float, col: Color, lw: float) -> void:
+	var tick: PackedVector2Array = _pts(c, r, [
+		Vector2(-0.74, 0.04),
+		Vector2(-0.20, 0.58),
+		Vector2(0.78, -0.52),
+	])
+	batch_polyline(tick, col, maxf(lw * 1.45, r * 0.19))
+
+
+# 34. WARNING: Equilateral alert triangle with exclamation bar and dot
+static func _draw_warning(c: Vector2, r: float, col: Color, lw: float) -> void:
+	var stroke: float = maxf(lw * 1.2, r * 0.13)
+	var tri: PackedVector2Array = _pts(c, r, [
+		Vector2(0.0, -0.82),
+		Vector2(0.86, 0.70),
+		Vector2(-0.86, 0.70),
+		Vector2(0.0, -0.82),
+	])
+	batch_polyline(tri, col, stroke)
+	batch_line(_pt(c, r, 0.0, -0.34), _pt(c, r, 0.0, 0.18), col, maxf(lw * 1.35, r * 0.15))
+	batch_circle(_pt(c, r, 0.0, 0.44), maxf(r * 0.11, 1.5), col, 12)
+
+
+# 35. STORAGE: Dual stacked drive bays with status indicators
+static func _draw_storage(c: Vector2, r: float, col: Color, lw: float) -> void:
+	var stroke: float = maxf(lw * 1.15, r * 0.12)
+	var top_bay: Rect2 = Rect2(c.x - r * 0.78, c.y - r * 0.66, r * 1.56, r * 0.52)
+	var bot_bay: Rect2 = Rect2(c.x - r * 0.78, c.y + r * 0.14, r * 1.56, r * 0.52)
+	batch_rect_outline(top_bay, col, stroke)
+	batch_rect_outline(bot_bay, col, stroke)
+	var vent_col: Color = Color(col.r, col.g, col.b, col.a * 0.76)
+	var vent_w: float = maxf(lw * 0.95, MIN_STROKE_WIDTH)
+	batch_line(_pt(c, r, -0.52, -0.40), _pt(c, r, -0.02, -0.40), vent_col, vent_w)
+	batch_line(_pt(c, r, -0.52, 0.40), _pt(c, r, -0.02, 0.40), vent_col, vent_w)
+	var led_r: float = maxf(r * 0.10, 1.5)
+	batch_circle(_pt(c, r, 0.48, -0.40), led_r, col, 12)
+	batch_circle(_pt(c, r, 0.48, 0.40), led_r, col, 12)
+	var strut_col: Color = Color(col.r, col.g, col.b, col.a * 0.45)
+	batch_line(_pt(c, r, -0.46, -0.10), _pt(c, r, -0.46, 0.10), strut_col, vent_w)
+	batch_line(_pt(c, r, 0.46, -0.10), _pt(c, r, 0.46, 0.10), strut_col, vent_w)
+
+
+# 36. WIFI_OFF: Concentric radio signal arcs crossed by diagonal slash
+static func _draw_wifi_off(c: Vector2, r: float, col: Color, lw: float) -> void:
+	var origin: Vector2 = _pt(c, r, 0.0, 0.58)
+	var arc_col: Color = Color(col.r, col.g, col.b, col.a * 0.68)
+	var arc_w: float = maxf(lw * 1.05, r * 0.11)
+	var a_start: float = -PI * 0.78
+	var a_end: float = -PI * 0.22
+	batch_arc(origin, r * 0.44, a_start, a_end, 10, arc_col, arc_w)
+	batch_arc(origin, r * 0.80, a_start, a_end, 14, arc_col, arc_w)
+	batch_arc(origin, r * 1.16, a_start, a_end, 16, arc_col, arc_w)
+	batch_circle(origin, maxf(r * 0.12, 1.6), arc_col, 12)
+	batch_line(_pt(c, r, -0.78, -0.70), _pt(c, r, 0.78, 0.78), col, maxf(lw * 1.35, r * 0.15))
+
+
+# 37. PLAY: Optically centered right-pointing triangle (Resume)
+static func _draw_play(c: Vector2, r: float, col: Color) -> void:
+	var tri: PackedVector2Array = _pts(c, r, [
+		Vector2(-0.46, -0.68),
+		Vector2(0.68, 0.0),
+		Vector2(-0.46, 0.68),
+	])
+	batch_polygon(tri, col)
 
 
 static func _draw_fallback_diamond(c: Vector2, r: float, col: Color, lw: float) -> void:

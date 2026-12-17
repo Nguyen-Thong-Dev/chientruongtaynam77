@@ -1,0 +1,9 @@
+{
+  "id": "pack_hd_textures",
+  "title_vi": "Gói Đồ Họa Cao Cấp (PBR 2K & Bầu Trời HD)",
+  "description_vi": "Nâng cấp bề mặt địa hình, vũ khí và công sự lên chuẩn PBR độ phân giải cao nén ASTC tối ưu cho Apple Metal.",
+  "category": "graphics",
+  "version": "1.0.0",
+  "replace_files": true,
+  "required_for_chapters": []
+}

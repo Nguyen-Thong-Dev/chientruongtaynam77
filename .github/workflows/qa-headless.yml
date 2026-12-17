@@ -20,7 +20,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -m py_compile scripts/update_apps_json.py tools/ci/static_audit.py tools/audio/generate_fps_audio.py
+          python3 -m py_compile scripts/update_apps_json.py tools/ci/static_audit.py tools/audio/generate_fps_audio.py tools/ci/build_dlc_packs.py tools/ci/update_dlc_manifest.py
+          python3 tools/ci/build_dlc_packs.py --dry-run
           python3 tools/ci/static_audit.py --require-assets
 
       - name: Cache Godot 4.7.2 Linux headless binary
@@ -51,38 +52,44 @@ jobs:
           set -euo pipefail
           "$GODOT_BIN" --headless --audio-driver Dummy --import
 
-      - name: "[1/4] Wave 1 — Core FPS Kinesthetics, Weapons & Touch Controls"
+      - name: "[1/7] Wave 1 — Core FPS Kinesthetics, Weapons & Touch Controls"
         shell: bash
         run: |
           set -euo pipefail
           "$GODOT_BIN" --headless --audio-driver Dummy --script res://tests/audit/test_wave1_core_fps.gd
 
-      - name: "[2/4] Wave 2 — Squad AI, Drag-Revive, Destruction, Enemies & Vehicles"
+      - name: "[2/7] Wave 2 — Squad AI, Drag-Revive, Destruction, Enemies & Vehicles"
         shell: bash
         run: |
           set -euo pipefail
           "$GODOT_BIN" --headless --audio-driver Dummy --script res://tests/audit/test_wave2_squad_destruction.gd
 
-      - name: "[3/4] Wave 3 — 5-Chapter Campaign (1977-1979), Levels & AAA HUD"
+      - name: "[3/7] Wave 3 — 5-Chapter Campaign (1977-1979), Levels & AAA HUD"
         shell: bash
         run: |
           set -euo pipefail
           "$GODOT_BIN" --headless --audio-driver Dummy --script res://tests/audit/test_wave3_campaign_levels.gd
 
-      - name: "[4/6] Wave 4 — Hostile Probe & Multi-Touch Stress"
+      - name: "[4/7] Wave 4 — Hostile Probe & Multi-Touch Stress"
         shell: bash
         run: |
           set -euo pipefail
           "$GODOT_BIN" --headless --audio-driver Dummy --script res://tests/audit/test_wave4_hostile_probe.gd
 
-      - name: "[5/6] Wave 5 — Photorealistic PBR, HDRI & Zero-Flare Contract"
+      - name: "[5/7] Wave 5 — Photorealistic PBR, HDRI & Zero-Flare Contract"
         shell: bash
         run: |
           set -euo pipefail
           "$GODOT_BIN" --headless --audio-driver Dummy --script res://tests/audit/test_wave5_v2_photoreal_vulkan.gd
 
-      - name: "[6/6] Wave 6 — V3.0 Tactical Realism Core, Skeletons, Ballistics & Custom HUD"
+      - name: "[6/7] Wave 6 — V3.0 Tactical Realism Core, Skeletons, Ballistics & Custom HUD"
         shell: bash
         run: |
           set -euo pipefail
           "$GODOT_BIN" --headless --audio-driver Dummy --script res://tests/audit/test_wave6_v3_core_realism.gd
+
+      - name: "[7/7] Wave 7 — Modular DLC .pck System & Streaming Resume QA"
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$GODOT_BIN" --headless --audio-driver Dummy --script res://tests/audit/test_wave7_dlc_pck_system.gd

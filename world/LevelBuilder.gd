@@ -854,14 +854,28 @@ func _build_terrain() -> void:
 	_level_root.add_child(terrain_body)
 
 
+func _resolve_dlc_asset(res_path: String) -> String:
+	if res_path.is_empty() or not is_inside_tree():
+		return res_path
+	var tree: SceneTree = get_tree()
+	if tree == null or tree.root == null:
+		return res_path
+	var dlc: Node = tree.root.get_node_or_null("DLCManager")
+	if dlc != null and dlc.has_method("resolve_asset_path"):
+		var resolved_v: Variant = dlc.call("resolve_asset_path", res_path)
+		if resolved_v is String and not (resolved_v as String).is_empty():
+			return resolved_v as String
+	return res_path
+
+
 func _load_pbr_tex(filename: String) -> Texture2D:
-	if _pbr_tex_cache.has(filename):
-		return _pbr_tex_cache[filename] as Texture2D
-	var full_path: String = PBR_TEX_DIR + filename
+	var full_path: String = _resolve_dlc_asset(PBR_TEX_DIR + filename)
+	if _pbr_tex_cache.has(full_path):
+		return _pbr_tex_cache[full_path] as Texture2D
 	var tex: Texture2D = null
 	if ResourceLoader.exists(full_path):
-		tex = load(full_path) as Texture2D
-	_pbr_tex_cache[filename] = tex
+		tex = ResourceLoader.load(full_path) as Texture2D
+	_pbr_tex_cache[full_path] = tex
 	return tex
 
 
@@ -1598,15 +1612,17 @@ func _build_static_props(chapter_data: Dictionary) -> void:
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			container.add_child(mmi)
 			_estimated_draw_calls += maxi(mesh_res.get_surface_count(), 1)
-		elif ResourceLoader.exists(mpath):
-			var ps: PackedScene = load(mpath) as PackedScene
-			if ps != null:
-				for i in range(xforms.size()):
-					var inst: Node3D = ps.instantiate() as Node3D
-					if inst != null:
-						inst.transform = xforms[i] as Transform3D
-						container.add_child(inst)
-						_estimated_draw_calls += 2
+		else:
+			var resolved_mpath: String = _resolve_dlc_asset(mpath)
+			if ResourceLoader.exists(resolved_mpath):
+				var ps: PackedScene = ResourceLoader.load(resolved_mpath) as PackedScene
+				if ps != null:
+					for i in range(xforms.size()):
+						var inst: Node3D = ps.instantiate() as Node3D
+						if inst != null:
+							inst.transform = xforms[i] as Transform3D
+							container.add_child(inst)
+							_estimated_draw_calls += 2
 
 
 func _resolve_static_prop_surface(prop_dict: Dictionary, model_path: String) -> int:
@@ -1718,9 +1734,10 @@ func _build_ammo_crates(chapter_data: Dictionary) -> void:
 		_shared_beacon_mat.emission_energy_multiplier = 2.4
 		_shared_beacon_mat.roughness = 0.35
 
+	var crate_path: String = _resolve_dlc_asset(AMMO_CRATE_GLB)
 	var crate_ps: PackedScene = null
-	if ResourceLoader.exists(AMMO_CRATE_GLB):
-		crate_ps = load(AMMO_CRATE_GLB) as PackedScene
+	if ResourceLoader.exists(crate_path):
+		crate_ps = ResourceLoader.load(crate_path) as PackedScene
 
 	var beacon_box: BoxMesh = BoxMesh.new()
 	beacon_box.size = Vector3(0.84, 0.055, 0.10)
@@ -2613,22 +2630,23 @@ func _is_alpha_foliage_material(mat: BaseMaterial3D, is_foliage_glb: bool, glb_p
 
 
 func _extract_mesh_and_local_xform(glb_path: String) -> Dictionary:
-	if _mesh_extract_cache.has(glb_path):
-		return _mesh_extract_cache[glb_path] as Dictionary
+	var resolved_path: String = _resolve_dlc_asset(glb_path)
+	if _mesh_extract_cache.has(resolved_path):
+		return _mesh_extract_cache[resolved_path] as Dictionary
 
 	var result: Dictionary = {"mesh": null, "local_xform": Transform3D.IDENTITY, "multi_node": false}
-	if glb_path == "" or not ResourceLoader.exists(glb_path):
-		_mesh_extract_cache[glb_path] = result
+	if resolved_path == "" or not ResourceLoader.exists(resolved_path):
+		_mesh_extract_cache[resolved_path] = result
 		return result
 
-	var ps: PackedScene = load(glb_path) as PackedScene
+	var ps: PackedScene = ResourceLoader.load(resolved_path) as PackedScene
 	if ps == null:
-		_mesh_extract_cache[glb_path] = result
+		_mesh_extract_cache[resolved_path] = result
 		return result
 
 	var inst: Node = ps.instantiate()
 	if inst == null:
-		_mesh_extract_cache[glb_path] = result
+		_mesh_extract_cache[resolved_path] = result
 		return result
 
 	var found_list: Array = []
@@ -2680,7 +2698,7 @@ func _extract_mesh_and_local_xform(glb_path: String) -> Dictionary:
 
 	# Free detached temp scene immediately to leave zero orphan nodes
 	inst.free()
-	_mesh_extract_cache[glb_path] = result
+	_mesh_extract_cache[resolved_path] = result
 	return result
 
 

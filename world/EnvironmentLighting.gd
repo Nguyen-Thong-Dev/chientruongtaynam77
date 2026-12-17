@@ -142,20 +142,35 @@ func _ensure_rig() -> void:
 	add_child(_fill_light)
 
 
+func _resolve_dlc_asset(res_path: String) -> String:
+	if res_path.is_empty() or not is_inside_tree():
+		return res_path
+	var tree: SceneTree = get_tree()
+	if tree == null or tree.root == null:
+		return res_path
+	var dlc: Node = tree.root.get_node_or_null("DLCManager")
+	if dlc != null and dlc.has_method("resolve_asset_path"):
+		var resolved_v: Variant = dlc.call("resolve_asset_path", res_path)
+		if resolved_v is String and not (resolved_v as String).is_empty():
+			return resolved_v as String
+	return res_path
+
+
 func _load_hdri_cached(hdr_path: String) -> Texture2D:
 	if hdr_path.is_empty():
 		return null
-	if _hdri_cache.has(hdr_path):
-		var cached: Variant = _hdri_cache[hdr_path]
+	var resolved_path: String = _resolve_dlc_asset(hdr_path)
+	if _hdri_cache.has(resolved_path):
+		var cached: Variant = _hdri_cache[resolved_path]
 		if cached is Texture2D:
 			return cached as Texture2D
-		_hdri_cache.erase(hdr_path)
-	if not ResourceLoader.exists(hdr_path):
+		_hdri_cache.erase(resolved_path)
+	if not ResourceLoader.exists(resolved_path):
 		return null
-	var res: Resource = load(hdr_path)
+	var res: Resource = ResourceLoader.load(resolved_path)
 	if res is Texture2D:
 		var tex: Texture2D = res as Texture2D
-		_hdri_cache[hdr_path] = tex
+		_hdri_cache[resolved_path] = tex
 		return tex
 	return null
 

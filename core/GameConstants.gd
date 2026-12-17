@@ -138,3 +138,35 @@ const MORTAR_LOCK_DURATION: float = 1.6
 const MORTAR_COOLDOWN: float = 22.0
 const BANDAGE_DURATION: float = 2.5
 const PING_DURATION: float = 8.0
+
+# V3.5.0 Modular In-Game DLC (.pck) Constants & Budgets
+const DLC_MANIFEST_URL: String = "https://raw.githubusercontent.com/Nguyen-Thong-Dev/chientruongtaynam77/main/dlc_manifest.json"
+const DLC_SEED_CATALOG_PATH: String = "res://data/dlc_catalog_seed.json"
+const DLC_DEFAULT_ROOT_DIR: String = "user://dlc"
+const DLC_MANIFEST_CACHE_FILE: String = "dlc_manifest_cache.json"
+const DLC_STATE_FILE: String = "dlc_state.json"
+const DLC_PACKS_RES_ROOT: String = "res://assets/packs"
+const DLC_MAX_PACK_BYTES: int = 1932735283 # 1.8 GiB hard limit (safe under 2 GB GitHub Releases)
+const DLC_STORAGE_HEADROOM_BYTES: int = 268435456 # 256 MiB free-space safety margin on iOS
+const DLC_STREAM_CHUNK_BYTES: int = 65536 # 64 KiB network/disk chunk (anti-JetSam)
+const DLC_HASH_CHUNK_BYTES: int = 1048576 # 1 MiB SHA-256 HashingContext block
+const DLC_MANIFEST_TIMEOUT_SEC: float = 6.0
+const DLC_MAX_REDIRECTS: int = 8
+const DLC_TARGET_ENGINE_VERSION: String = "4.7.2"
+const DLC_BASE_IPA_TARGET_MB: int = 150
+
+const DLC_PACK_HD_TEXTURES: String = "pack_hd_textures"
+const DLC_PACK_AUDIO_HQ: String = "pack_audio_hq"
+
+enum DLCPackStatus {
+	NOT_INSTALLED = 0,
+	QUEUED = 1,
+	CHECKING_SPACE = 2,
+	DOWNLOADING = 3,
+	PAUSED = 4,
+	VERIFYING_HASH = 5,
+	INSTALLED = 6,
+	UPDATE_AVAILABLE = 7,
+	INCOMPATIBLE_ENGINE = 8,
+	FAILED = 9,
+}

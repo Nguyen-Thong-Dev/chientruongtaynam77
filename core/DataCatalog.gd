@@ -73,6 +73,33 @@ func get_chapter(chapter_id: String) -> Dictionary:
 	return {}
 
 
+func get_chapter_with_dlc_override(chapter_id: String) -> Dictionary:
+	var merged: Dictionary = get_chapter(chapter_id).duplicate(true)
+	if not is_inside_tree():
+		return merged
+	var tree: SceneTree = get_tree()
+	if tree == null or tree.root == null:
+		return merged
+	var dlc_mgr: Node = tree.root.get_node_or_null("DLCManager")
+	if dlc_mgr == null or not dlc_mgr.has_method("get_chapter_override_path"):
+		return merged
+	var override_path_v: Variant = dlc_mgr.call("get_chapter_override_path", chapter_id)
+	var override_path: String = str(override_path_v) if override_path_v != null else ""
+	if override_path.is_empty() or not FileAccess.file_exists(override_path):
+		return merged
+	var override_data: Variant = _load_json(override_path)
+	if override_data is Dictionary:
+		_merge_dict_recursive(merged, override_data as Dictionary)
+	return merged
+
+
+func load_dlc_catalog_seed() -> Dictionary:
+	var raw: Variant = _load_json(GameConstants.DLC_SEED_CATALOG_PATH)
+	if raw is Dictionary:
+		return (raw as Dictionary).duplicate(true)
+	return {}
+
+
 func get_ordered_chapters() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for ch_id in GameConstants.CHAPTER_IDS:
@@ -109,3 +136,18 @@ func _load_json(res_path: String) -> Variant:
 	if parsed == null:
 		push_error("DataCatalog: Failed to parse JSON at %s" % res_path)
 	return parsed
+
+
+func _merge_dict_recursive(target: Dictionary, patch: Dictionary) -> void:
+	for key_v in patch.keys():
+		var val_v: Variant = patch[key_v]
+		if val_v is Dictionary:
+			var patch_sub: Dictionary = val_v as Dictionary
+			if target.has(key_v) and target[key_v] is Dictionary:
+				_merge_dict_recursive(target[key_v] as Dictionary, patch_sub)
+			else:
+				target[key_v] = patch_sub.duplicate(true)
+		elif val_v is Array:
+			target[key_v] = (val_v as Array).duplicate(true)
+		else:
+			target[key_v] = val_v

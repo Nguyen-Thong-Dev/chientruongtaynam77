@@ -3,7 +3,7 @@ extends Node
 # Persistent Campaign State & Mobile Player Settings (Autoload: CampaignState)
 
 const SAVE_PATH: String = "user://cttn77_campaign_save.json"
-const SAVE_VERSION: int = 2
+const SAVE_VERSION: int = 3
 
 const HUD_CONTROL_IDS: Array = [
 	"joystick",
@@ -53,6 +53,10 @@ var ads_hold_mode: bool = false
 var show_left_fire_button: bool = true
 var hud_preset_name: String = "2_finger"
 var hud_layout: Dictionary = {}
+
+# V3.5.0 Modular DLC Preferences
+var enable_hd_textures: bool = true
+var enable_hq_audio: bool = true
 
 
 func _ready() -> void:
@@ -314,6 +318,8 @@ func save_progress() -> bool:
 			"show_left_fire_button": show_left_fire_button,
 			"hud_preset_name": hud_preset_name,
 			"hud_layout": hud_layout,
+			"enable_hd_textures": enable_hd_textures,
+			"enable_hq_audio": enable_hq_audio,
 		},
 	}
 	var f: FileAccess = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
@@ -378,4 +384,6 @@ func load_progress() -> bool:
 			hud_layout = _sanitize_hud_layout(hl as Dictionary, fallback_preset)
 		else:
 			hud_layout = get_default_hud_layout(fallback_preset)
+		enable_hd_textures = bool(sd.get("enable_hd_textures", true))
+		enable_hq_audio = bool(sd.get("enable_hq_audio", true))
 	return true

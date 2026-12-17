@@ -119,6 +119,42 @@ jobs:
               f.write(txt)
           PY
 
+      - name: Verify Base IPA excludes assets/packs/*
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re, sys
+          with open("export_presets.cfg", "r", encoding="utf-8") as f:
+              text = f.read()
+          sections = {}
+          current = None
+          for line in text.splitlines():
+              m = re.match(r"^\[([^\]]+)\]\s*$", line)
+              if m:
+                  current = m.group(1)
+                  sections.setdefault(current, {})
+                  continue
+              if current and "=" in line:
+                  k, v = line.split("=", 1)
+                  sections[current][k.strip()] = v.strip()
+          required_patterns = ("assets/packs/*", "dlc_manifest.json")
+          for preset_key in ("preset.0", "preset.1"):
+              if preset_key not in sections:
+                  print(f"[FAIL] Missing [{preset_key}] in export_presets.cfg", file=sys.stderr)
+                  sys.exit(1)
+              raw_filter = sections[preset_key].get("exclude_filter", "").strip().strip('"')
+              tokens = [t.strip() for t in raw_filter.split(",") if t.strip()]
+              for pat in required_patterns:
+                  if pat not in tokens:
+                      print(
+                          f"[FAIL] [{preset_key}] exclude_filter is missing '{pat}': {raw_filter}",
+                          file=sys.stderr,
+                      )
+                      sys.exit(1)
+              print(f"[PASS] [{preset_key}] exclude_filter contains {', '.join(required_patterns)}.")
+          PY
+
       - name: Select Xcode 26+ SDK
         shell: bash
         run: |
@@ -186,6 +222,76 @@ jobs:
               print(f"[FAIL] IPA size {size_mb:.2f} MB exceeds SideStore limit of {max_mb} MB!", file=sys.stderr)
               sys.exit(1)
           print("[PASS] IPA size is within SideStore budget.")
+          PY
+
+      - name: Check IPA soft warning & verify embedded .pck excludes assets/packs/*
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, re, shutil, sys, tempfile, zipfile
+          sys.path.insert(0, os.path.abspath("tools/ci"))
+          from build_dlc_packs import parse_pck_metadata
+
+          ipa_path = os.environ["IPA_PATH"]
+          max_mb = float(os.environ.get("IPA_MAX_MB", "160"))
+          warn_mb = 150.0
+          size_bytes = os.path.getsize(ipa_path)
+          size_mb = size_bytes / (1024 * 1024)
+          if size_mb >= max_mb:
+              print(f"[FAIL] IPA size {size_mb:.2f} MB exceeds hard limit of {max_mb:.0f} MB!", file=sys.stderr)
+              sys.exit(1)
+          if size_mb >= warn_mb:
+              msg = (
+                  f"IPA size {size_mb:.2f} MB reached/exceeded {warn_mb:.0f} MB soft warning "
+                  f"threshold (hard fail at {max_mb:.0f} MB). Move heavy assets into assets/packs/."
+              )
+              print(f"::warning::{msg}")
+              print(f"[WARN] {msg}")
+          else:
+              print(f"[PASS] IPA size {size_mb:.2f} MB is below {warn_mb:.0f} MB soft warning threshold.")
+
+          leaked = []
+          total_entries = 0
+          with zipfile.ZipFile(ipa_path, "r") as zf:
+              for name in zf.namelist():
+                  norm = name.replace("\\", "/")
+                  if "/assets/packs/" in norm or norm.startswith("assets/packs/"):
+                      leaked.append(f"zip:{norm}")
+              pck_members = [
+                  n for n in zf.namelist()
+                  if re.fullmatch(r"Payload/[^/]+\.app/[^/]+\.pck", n)
+              ]
+              if not pck_members:
+                  print("[FAIL] No embedded Payload/*.app/*.pck found inside IPA!", file=sys.stderr)
+                  sys.exit(1)
+              with tempfile.TemporaryDirectory() as tmpdir:
+                  for idx, member in enumerate(pck_members):
+                      tmp_pck = os.path.join(tmpdir, f"embedded_{idx}.pck")
+                      with zf.open(member, "r") as src, open(tmp_pck, "wb") as dst:
+                          shutil.copyfileobj(src, dst, length=1024 * 1024)
+                      info, entries = parse_pck_metadata(tmp_pck)
+                      total_entries += len(entries)
+                      print(
+                          f"[PCK AUDIT] {member}: pck_v{info['format_version']}, "
+                          f"engine={info['engine_version']}, entries={len(entries)}"
+                      )
+                      for entry in entries:
+                          if entry.startswith("assets/packs/") or "/assets/packs/" in entry:
+                              leaked.append(f"{member}:{entry}")
+
+          if leaked:
+              print(
+                  f"[FAIL] Base IPA leaked {len(leaked)} assets/packs/ file(s):",
+                  file=sys.stderr,
+              )
+              for item in leaked[:25]:
+                  print(f"  - {item}", file=sys.stderr)
+              sys.exit(1)
+          print(
+              f"[PASS] Base IPA clean: scanned {len(pck_members)} embedded .pck file(s) "
+              f"({total_entries} directory entries), 0 assets/packs/ leaks."
+          )
           PY
 
       - name: Verify Payload/*.app/Info.plist for iOS Files App & SideStore

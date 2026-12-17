@@ -10,15 +10,18 @@ const MAIN_MENU_SCRIPT_PATH: String = "res://ui/MainMenuScene.gd"
 const BRIEFING_SCRIPT_PATH: String = "res://ui/BriefingCinematicUI.gd"
 const SETTINGS_SCRIPT_PATH: String = "res://ui/PauseAndSettingsUI.gd"
 const HUD_LAYOUT_EDITOR_PATH: String = "res://ui/HUDLayoutEditorUI.gd"
+const RESOURCE_MANAGER_PATH: String = "res://ui/ResourceManagerUI.gd"
 
 var _battle_container: Node = null
 var _menu_layer: CanvasLayer = null
 var _hud_editor_layer: CanvasLayer = null
+var _resource_manager_layer: CanvasLayer = null
 
 var _main_menu: Control = null
 var _briefing_ui: Control = null
 var _settings_ui: Control = null
 var _hud_layout_editor: Control = null
+var _resource_manager_ui: Control = null
 var _active_battle: Node = null
 
 var _current_chapter_id: String = GameConstants.CHAPTER_IDS[0]
@@ -26,6 +29,8 @@ var _pending_briefing_chapter_id: String = ""
 var _signals_connected: bool = false
 var _hud_editor_open: bool = false
 var _settings_was_open_before_hud_editor: bool = false
+var _resource_manager_open: bool = false
+var _settings_was_open_before_resource_manager: bool = false
 var _warm_resource_cache: Array[Resource] = []
 
 const WARM_CACHE_PATHS: Array[String] = [
@@ -58,6 +63,7 @@ var _cached_eb: Node = null
 var _cached_catalog: Node = null
 var _cached_state: Node = null
 var _cached_audio: Node = null
+var _cached_dlc: Node = null
 
 
 func _eb() -> Node:
@@ -100,6 +106,16 @@ func _audio() -> Node:
 	return _cached_audio
 
 
+func _dlc() -> Node:
+	if not is_instance_valid(_cached_dlc):
+		if not is_inside_tree():
+			return null
+		var tree: SceneTree = get_tree()
+		if tree != null and tree.root != null:
+			_cached_dlc = tree.root.get_node_or_null("DLCManager")
+	return _cached_dlc
+
+
 func _ready() -> void:
 	name = "Main"
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -115,6 +131,7 @@ func _exit_tree() -> void:
 	_disconnect_event_bus()
 	_disconnect_local_ui_signals()
 	_close_menu_hud_editor_silently()
+	_close_resource_manager_silently()
 	if is_instance_valid(_active_battle):
 		_destroy_active_battle()
 	_warm_resource_cache.clear()
@@ -122,6 +139,7 @@ func _exit_tree() -> void:
 	_cached_catalog = null
 	_cached_state = null
 	_cached_audio = null
+	_cached_dlc = null
 
 
 func _ensure_warm_resource_cache() -> void:
@@ -186,6 +204,7 @@ func return_to_menu() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 	_close_menu_hud_editor_silently()
+	_close_resource_manager_silently()
 	if is_instance_valid(_briefing_ui) and _briefing_ui.has_method("hide_overlay"):
 		_briefing_ui.call("hide_overlay")
 	if is_instance_valid(_settings_ui) and _settings_ui.has_method("close_panel"):
@@ -195,6 +214,8 @@ func return_to_menu() -> void:
 		_main_menu.visible = true
 		if _main_menu.has_method("refresh_campaign_cards"):
 			_main_menu.call("refresh_campaign_cards")
+		if _main_menu.has_method("refresh_dlc_badge"):
+			_main_menu.call("refresh_dlc_badge")
 
 	_start_menu_ambience()
 
@@ -226,6 +247,12 @@ func get_settings_ui() -> Control:
 func get_hud_layout_editor() -> Control:
 	if is_instance_valid(_hud_layout_editor):
 		return _hud_layout_editor
+	return null
+
+
+func get_resource_manager_ui() -> Control:
+	if is_instance_valid(_resource_manager_ui):
+		return _resource_manager_ui
 	return null
 
 
@@ -291,6 +318,22 @@ func _build_root_containers() -> void:
 		if _hud_layout_editor.has_signal("editor_closed"):
 			_hud_layout_editor.connect("editor_closed", _on_hud_editor_closed)
 
+	# High CanvasLayer (layer = 55, PROCESS_MODE_ALWAYS) for Modular DLC ResourceManagerUI
+	_resource_manager_layer = CanvasLayer.new()
+	_resource_manager_layer.name = "ResourceManagerLayer"
+	_resource_manager_layer.layer = 55
+	_resource_manager_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	_resource_manager_layer.visible = false
+	add_child(_resource_manager_layer)
+
+	_resource_manager_ui = _instantiate_control_script(RESOURCE_MANAGER_PATH, "ResourceManagerUI")
+	if is_instance_valid(_resource_manager_ui):
+		_resource_manager_ui.process_mode = Node.PROCESS_MODE_ALWAYS
+		_resource_manager_ui.visible = false
+		_resource_manager_layer.add_child(_resource_manager_ui)
+		if _resource_manager_ui.has_signal("manager_closed"):
+			_resource_manager_ui.connect("manager_closed", _on_resource_manager_closed)
+
 
 func _instantiate_control_script(script_path: String, node_name: String) -> Control:
 	if not ResourceLoader.exists(script_path):
@@ -328,6 +371,7 @@ func _destroy_active_battle() -> void:
 
 func _hide_menu_overlays() -> void:
 	_close_menu_hud_editor_silently()
+	_close_resource_manager_silently()
 	if is_instance_valid(_main_menu):
 		_main_menu.visible = false
 	if is_instance_valid(_briefing_ui) and _briefing_ui.has_method("hide_overlay"):
@@ -343,6 +387,15 @@ func _close_menu_hud_editor_silently() -> void:
 		_hud_layout_editor.visible = false
 	if is_instance_valid(_hud_editor_layer):
 		_hud_editor_layer.visible = false
+
+
+func _close_resource_manager_silently() -> void:
+	_resource_manager_open = false
+	_settings_was_open_before_resource_manager = false
+	if is_instance_valid(_resource_manager_ui):
+		_resource_manager_ui.visible = false
+	if is_instance_valid(_resource_manager_layer):
+		_resource_manager_layer.visible = false
 
 
 func _start_menu_ambience() -> void:
@@ -382,6 +435,7 @@ func _get_event_bus_signal_pairs() -> Array:
 		["request_restart_chapter", _on_request_restart_chapter],
 		["request_next_chapter", _on_request_next_chapter],
 		["request_open_hud_editor", _on_request_open_hud_editor],
+		["request_open_resource_manager", _on_request_open_resource_manager],
 	]
 
 
@@ -433,10 +487,39 @@ func _disconnect_local_ui_signals() -> void:
 	if is_instance_valid(_hud_layout_editor) and _hud_layout_editor.has_signal("editor_closed"):
 		if _hud_layout_editor.is_connected("editor_closed", _on_hud_editor_closed):
 			_hud_layout_editor.disconnect("editor_closed", _on_hud_editor_closed)
+	if is_instance_valid(_resource_manager_ui) and _resource_manager_ui.has_signal("manager_closed"):
+		if _resource_manager_ui.is_connected("manager_closed", _on_resource_manager_closed):
+			_resource_manager_ui.disconnect("manager_closed", _on_resource_manager_closed)
 
 
 func _on_deploy_chapter_requested(chapter_id: String) -> void:
 	var target_id: String = chapter_id.strip_edges()
+
+	# Smart Chapter-Pack Intercept: prompt download instead of launching an un-downloaded DLC chapter
+	var dlc: Node = _dlc()
+	if dlc != null and dlc.has_method("get_required_missing_packs_for_chapter"):
+		var missing_v: Variant = dlc.call("get_required_missing_packs_for_chapter", target_id)
+		if missing_v is Array and (missing_v as Array).size() > 0:
+			var missing: Array = missing_v as Array
+			var title: String = target_id
+			var cat: Node = _catalog()
+			if cat != null and cat.has_method("get_chapter"):
+				var raw_ch: Variant = cat.call("get_chapter", target_id)
+				if raw_ch is Dictionary:
+					var cand_title: String = str((raw_ch as Dictionary).get("title", target_id)).strip_edges()
+					if not cand_title.is_empty():
+						title = cand_title
+			if is_instance_valid(_resource_manager_ui) and _resource_manager_ui.has_method("show_missing_chapter_prompt"):
+				if not _resource_manager_open:
+					_settings_was_open_before_resource_manager = is_instance_valid(_settings_ui) and _settings_ui.visible
+				if is_instance_valid(_settings_ui) and _settings_ui.visible:
+					_settings_ui.visible = false
+				_resource_manager_open = true
+				if is_instance_valid(_resource_manager_layer):
+					_resource_manager_layer.visible = true
+				_resource_manager_ui.call("show_missing_chapter_prompt", title, missing)
+			return
+
 	_pending_briefing_chapter_id = target_id
 	_current_chapter_id = target_id
 
@@ -500,6 +583,42 @@ func _on_hud_editor_closed() -> void:
 			_settings_ui.visible = true
 	elif is_instance_valid(_main_menu) and _main_menu.visible and _main_menu.has_method("refresh_campaign_cards"):
 		_main_menu.call("refresh_campaign_cards")
+
+
+func _on_request_open_resource_manager(focus_pack_id: String = "", auto_start_download: bool = false) -> void:
+	if is_instance_valid(_active_battle):
+		return
+	if not is_instance_valid(_resource_manager_ui):
+		return
+	if not _resource_manager_open:
+		_settings_was_open_before_resource_manager = is_instance_valid(_settings_ui) and _settings_ui.visible
+	if is_instance_valid(_settings_ui) and _settings_ui.visible:
+		_settings_ui.visible = false
+	_resource_manager_open = true
+	if is_instance_valid(_resource_manager_layer):
+		_resource_manager_layer.visible = true
+	if _resource_manager_ui.has_method("open_manager"):
+		_resource_manager_ui.call("open_manager", focus_pack_id, auto_start_download)
+
+
+func _on_resource_manager_closed() -> void:
+	_resource_manager_open = false
+	if is_instance_valid(_resource_manager_layer):
+		_resource_manager_layer.visible = false
+
+	var restore_settings: bool = _settings_was_open_before_resource_manager
+	_settings_was_open_before_resource_manager = false
+
+	if is_instance_valid(_active_battle):
+		return
+
+	if restore_settings and is_instance_valid(_settings_ui):
+		if _settings_ui.has_method("open_settings_only"):
+			_settings_ui.call("open_settings_only")
+		else:
+			_settings_ui.visible = true
+	if is_instance_valid(_main_menu) and _main_menu.visible and _main_menu.has_method("refresh_dlc_badge"):
+		_main_menu.call("refresh_dlc_badge")
 
 
 func _on_briefing_confirmed(chapter_id: String) -> void:

@@ -1,0 +1,51 @@
+{
+  "manifest_version": 1,
+  "updated_at": "2026-12-17T00:00:00Z",
+  "engine_version": "4.7.2",
+  "min_app_version": "3.5.0",
+  "release_tag": "dlc-v3.5.0",
+  "packs": [
+    {
+      "id": "pack_hd_textures",
+      "title_vi": "Gói Đồ Họa Cao Cấp (PBR 2K & Bầu Trời HD)",
+      "description_vi": "Nâng cấp bề mặt địa hình, vũ khí, công sự lên chuẩn PBR 2K nén ASTC tối ưu cho Apple Metal.",
+      "category": "graphics",
+      "version": "1.0.0",
+      "engine_version": "4.7.2",
+      "size_bytes": 0,
+      "sha256": "",
+      "download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v3.5.0/pack_hd_textures.pck",
+      "replace_files": true,
+      "required_for_chapters": [],
+      "coming_soon": true
+    },
+    {
+      "id": "pack_audio_hq",
+      "title_vi": "Gói Âm Thanh Không Gian & Lồng Tiếng Bộ Đàm Việt",
+      "description_vi": "Giọng hô lệnh Tiểu đội 3 qua vô tuyến PRC-25 và âm trường rừng mưa chất lượng cao.",
+      "category": "audio",
+      "version": "1.0.0",
+      "engine_version": "4.7.2",
+      "size_bytes": 0,
+      "sha256": "",
+      "download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v3.5.0/pack_audio_hq.pck",
+      "replace_files": true,
+      "required_for_chapters": [],
+      "coming_soon": true
+    },
+    {
+      "id": "pack_ch01_xa_mat",
+      "title_vi": "Chương 1: Đêm Xa Mát 1977 (Bản Đồ Thực Địa DEM)",
+      "description_vi": "Gói địa hình vệ tinh & công sự chi tiết khu vực cửa khẩu biên giới Xa Mát, Tân Biên.",
+      "category": "chapter",
+      "version": "1.0.0",
+      "engine_version": "4.7.2",
+      "size_bytes": 0,
+      "sha256": "",
+      "download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v3.5.0/pack_ch01_xa_mat.pck",
+      "replace_files": false,
+      "required_for_chapters": [],
+      "coming_soon": true
+    }
+  ]
+}

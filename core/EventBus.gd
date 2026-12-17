@@ -91,3 +91,13 @@ signal touch_ads_state(is_holding: bool)
 # --- HUD Customization ---
 signal hud_layout_changed()
 signal request_open_hud_editor()
+
+# --- Modular In-Game DLC (.pck) ---
+signal dlc_manifest_updated(online_ok: bool)
+signal dlc_pack_status_changed(pack_id: String, status: int)
+signal dlc_download_progress(pack_id: String, bytes_done: int, bytes_total: int, speed_bps: float)
+signal dlc_verify_progress(pack_id: String, ratio: float)
+signal dlc_pack_installed(pack_id: String)
+signal dlc_pack_deleted(pack_id: String, freed_bytes: int)
+signal dlc_pack_error(pack_id: String, error_code: String, message_vi: String)
+signal request_open_resource_manager(focus_pack_id: String, auto_start_download: bool)

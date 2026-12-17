@@ -1,0 +1,178 @@
+name: Build Modular DLC Packs (.pck) & Update Manifest
+
+on:
+  workflow_dispatch:
+    inputs:
+      dlc_tag:
+        description: "DLC release tag (e.g. dlc-v3.5.0)"
+        required: false
+        default: "dlc-v3.5.0"
+        type: string
+      pack_filter:
+        description: "Comma-separated pack IDs or 'all'"
+        required: false
+        default: "all"
+        type: string
+      runner:
+        description: "macOS runner pool"
+        required: false
+        default: "macos-15-intel"
+        type: choice
+        options:
+          - "macos-15-intel"
+          - "macos-15"
+          - "macos-latest"
+  push:
+    tags:
+      - "dlc-v*"
+
+concurrency:
+  group: build-dlc-packs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-dlc-packs:
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.runner || 'macos-15-intel' }}
+    permissions:
+      contents: write
+    env:
+      GODOT_VERSION: "4.7.2"
+      GODOT_FULL_TAG: "4.7.2-stable"
+      MIN_APP_VERSION: "3.5.0"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve DLC release tag & pack filter
+        shell: bash
+        env:
+          INPUT_DLC_TAG: ${{ inputs.dlc_tag }}
+          INPUT_PACK_FILTER: ${{ inputs.pack_filter }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            RAW_TAG="${INPUT_DLC_TAG:-dlc-v3.5.0}"
+            PACK_FILTER="${INPUT_PACK_FILTER:-all}"
+          else
+            RAW_TAG="${GITHUB_REF_NAME}"
+            PACK_FILTER="all"
+          fi
+          case "$RAW_TAG" in
+            dlc-v*) DLC_TAG="$RAW_TAG" ;;
+            v*)     DLC_TAG="dlc-${RAW_TAG}" ;;
+            *)      DLC_TAG="dlc-v${RAW_TAG}" ;;
+          esac
+          if ! printf '%s' "$DLC_TAG" | grep -Eq '^dlc-v[0-9A-Za-z._-]+$'; then
+            echo "[FAIL] Invalid DLC release tag: '${DLC_TAG}'" >&2
+            exit 1
+          fi
+          echo "DLC_TAG=${DLC_TAG}" >> "$GITHUB_ENV"
+          echo "PACK_FILTER=${PACK_FILTER}" >> "$GITHUB_ENV"
+          echo "[INFO] Resolved DLC_TAG=${DLC_TAG}, PACK_FILTER=${PACK_FILTER}"
+
+      - name: Compile DLC builder scripts & run Asset-Only dry-run
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile tools/ci/build_dlc_packs.py tools/ci/update_dlc_manifest.py
+          python3 tools/ci/build_dlc_packs.py --project-dir . --pack-filter "${PACK_FILTER}" --dry-run
+
+      - name: Cache Godot 4.7.2 macOS binary & export templates
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/godot-4.7.2
+          key: godot-4.7.2-${{ runner.os }}
+
+      - name: Download & install Godot 4.7.2-stable + Export Templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          CACHE_DIR="$HOME/.cache/godot-4.7.2"
+          TEMPLATE_DIR="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$CACHE_DIR" "$TEMPLATE_DIR"
+          if [ ! -x "$CACHE_DIR/Godot.app/Contents/MacOS/Godot" ]; then
+            curl -fL --retry 3 "https://github.com/godotengine/godot/releases/download/${GODOT_FULL_TAG}/Godot_v${GODOT_FULL_TAG}_macos.universal.zip" -o "$CACHE_DIR/godot.zip"
+            rm -rf "$CACHE_DIR/Godot.app"
+            unzip -q "$CACHE_DIR/godot.zip" -d "$CACHE_DIR"
+            rm -f "$CACHE_DIR/godot.zip"
+            chmod +x "$CACHE_DIR/Godot.app/Contents/MacOS/Godot"
+          fi
+          if [ ! -f "$CACHE_DIR/templates/ios.zip" ]; then
+            curl -fL --retry 3 "https://github.com/godotengine/godot/releases/download/${GODOT_FULL_TAG}/Godot_v${GODOT_FULL_TAG}_export_templates.tpz" -o "$CACHE_DIR/templates.tpz"
+            rm -rf "$CACHE_DIR/templates"
+            unzip -q "$CACHE_DIR/templates.tpz" -d "$CACHE_DIR"
+            rm -f "$CACHE_DIR/templates.tpz"
+          fi
+          cp -Rf "$CACHE_DIR/templates/." "$TEMPLATE_DIR/"
+          echo "GODOT_BIN=$CACHE_DIR/Godot.app/Contents/MacOS/Godot" >> "$GITHUB_ENV"
+
+      - name: Import project & bake iOS ASTC textures
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/dlc
+          "$GODOT_BIN" --headless --audio-driver Dummy --import
+
+      - name: Build & audit modular Asset-Only DLC .pck packs
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/ci/build_dlc_packs.py \
+            --project-dir . \
+            --godot-bin "$GODOT_BIN" \
+            --tag "$DLC_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pack-filter "$PACK_FILTER" \
+            --platform ios \
+            --engine-version "$GODOT_VERSION" \
+            --out-dir build/dlc
+          git diff --exit-code export_presets.cfg
+          ls -lh build/dlc/*.pck
+          cp tools/ci/update_dlc_manifest.py build/dlc/update_dlc_manifest.py
+
+      - name: Create or update GitHub Release with DLC .pck packs
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.DLC_TAG }}
+          name: "Chien Truong Tay Nam 77-79 DLC Packs ${{ env.DLC_TAG }}"
+          files: build/dlc/*.pck
+          generate_release_notes: true
+
+      - name: Update dlc_manifest.json & commit to main
+        shell: bash
+        run: |
+          set -euo pipefail
+          git checkout -- .
+          git fetch origin main
+          git checkout -B main origin/main
+          python3 build/dlc/update_dlc_manifest.py \
+            --manifest dlc_manifest.json \
+            --generated build/dlc/generated_packs.json \
+            --tag "${DLC_TAG}" \
+            --engine-version "${GODOT_VERSION}" \
+            --min-app-version "${MIN_APP_VERSION}" \
+            --repo "${GITHUB_REPOSITORY}"
+          python3 - <<'PY'
+          import json, re, sys
+          emoji_re = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF\u2300-\u23FF\u25A0-\u25FF\uFE0F]")
+          with open("dlc_manifest.json", "r", encoding="utf-8") as f:
+              raw = f.read()
+          data = json.loads(raw)
+          found = emoji_re.findall(raw)
+          if found:
+              codes = ", ".join(sorted({f"U+{ord(c):04X}" for c in found}))
+              print(f"[FAIL] 0-Emoji Gate failed on dlc_manifest.json: {codes}", file=sys.stderr)
+              sys.exit(1)
+          print(f"[PASS] Updated dlc_manifest.json parsed cleanly ({len(data.get('packs', []))} pack(s), 0 emojis).")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dlc_manifest.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(dlc): update dlc_manifest.json for ${DLC_TAG}"
+            git push origin main
+          fi

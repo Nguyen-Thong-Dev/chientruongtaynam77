@@ -163,13 +163,14 @@ func load_chapter(chapter_id: String) -> bool:
 
 	var cat: Node = _catalog()
 	var ch_data: Dictionary = {}
-	if cat != null and cat.has_method("get_chapter"):
-		var raw: Variant = cat.call("get_chapter", chapter_id)
+	if cat != null and (cat.has_method("get_chapter_with_dlc_override") or cat.has_method("get_chapter")):
+		var fetch_method: String = "get_chapter_with_dlc_override" if cat.has_method("get_chapter_with_dlc_override") else "get_chapter"
+		var raw: Variant = cat.call(fetch_method, chapter_id)
 		if raw is Dictionary:
 			ch_data = raw as Dictionary
 		if ch_data.is_empty() and cat.has_method("reload_all"):
 			cat.call("reload_all")
-			var retry: Variant = cat.call("get_chapter", chapter_id)
+			var retry: Variant = cat.call(fetch_method, chapter_id)
 			if retry is Dictionary:
 				ch_data = retry as Dictionary
 
