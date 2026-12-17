@@ -1,20 +1,20 @@
 {
   "manifest_version": 1,
-  "updated_at": "2026-12-17T16:33:36Z",
+  "updated_at": "2026-12-17T19:12:45Z",
   "engine_version": "4.7.2",
   "min_app_version": "3.5.0",
-  "release_tag": "dlc-v3.9.0",
+  "release_tag": "dlc-v3.10.0",
   "packs": [
     {
       "id": "pack_audio_hq",
-      "title_vi": "Gói Âm Thanh Chiến Trường HQ & Lồng Tiếng Bộ Đàm Việt",
-      "description_vi": "Nâng cấp toàn bộ 16 nhóm âm thanh chiến trường lên chuẩn 44.1 kHz stereo, biến thể súng đạn chống lặp, môi trường rừng mưa đa lớp và lồng tiếng bộ đàm PRC-25 cùng tiếng hô tác chiến 3D của Tiểu đội 3.",
+      "title_vi": "Gói Âm Thanh Chiến Trường Thực Tế HQ (44.1 kHz)",
+      "description_vi": "100% âm thanh thu âm thực tế chuẩn CC0 độ phân giải 44.1 kHz stereo: nhiều bản thu đạn nổ AK-47/RPD/K54/DShK/B41/M79/T-54 thật, vỏ đạn đồng rơi thật, vang nội thất và cự ly xa, rừng mưa Borneo/Thái Lan 40 giây, bộ đàm PRC-25 và nhạc tác chiến thực tế.",
       "category": "audio",
-      "version": "1.0.0",
+      "version": "2.0.0",
       "engine_version": "4.7.2",
-      "size_bytes": 8506764,
-      "sha256": "c7de769cbedb814bddc4e93ac2a235b9f78c1c8ab734b858ddcf81773eb10afb",
-      "download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v3.9.0/pack_audio_hq.pck",
+      "size_bytes": 18552740,
+      "sha256": "f5f8468cd89f88c1b563a2d16d96143a9f27d04034717f84d4ab23a6b0fc75b2",
+      "download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v3.10.0/pack_audio_hq.pck",
       "replace_files": true,
       "required_for_chapters": [],
       "coming_soon": false
@@ -42,7 +42,7 @@
       "engine_version": "4.7.2",
       "size_bytes": 76220628,
       "sha256": "3041e1d4a6985d56302a254615775dab8c8bb4567f77a2217f13006c0d5f7967",
-      "download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v3.9.0/pack_hd_textures.pck",
+      "download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v3.10.0/pack_hd_textures.pck",
       "replace_files": true,
       "required_for_chapters": [],
       "coming_soon": false
