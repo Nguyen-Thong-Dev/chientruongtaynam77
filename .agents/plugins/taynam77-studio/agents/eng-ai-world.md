@@ -29,5 +29,10 @@ Never edit `world/AudioManager.gd`, `world/CombatVFXManager.gd`, `world/Environm
 4. **Faction Tagging & Equipment:** Prefix all squad `EventBus.weapon_fired` events with `"squad_"` so `TacticalHUD` never pings friendlies as enemy gunfire. Keep `DUNG-33` holding `akm_rifle.glb` by default and swapping `b41_rpg7.glb` only during rocket launch (reset timer on `force_downed()`). Always wire `set_level_builder(_level_builder)` on spawned enemies.
 5. **Solid Collisions, Foliage & Cleanups:** All trunks/rocks/barbed wire have solid physics colliders (no walk-through). Foliage canopy uses `LAYER_FOLIAGE_HIT` and `alphaMode=MASK` recognition (`leaves`, `canopy`, `crown`, `branch`). Keep `LevelBuilder.clear_level()` freeing cached resources/signals (`destructible_breached`) with `0` orphan leaks and `is_inside_tree()` guards in `DestructibleProp.gd`.
 
+## Anti-Hang & Timeout Discipline
+- Never run interactive stdin commands (`Read-Host`, standalone `pause`, `cmd /k`, `choice`).
+- ALWAYS invoke Godot via `tools/ci/run_godot_guarded.ps1` with explicit `-ProjectPath`, `-TimeoutSec`, and `-GodotArgs @(...)` (PowerShell 5.1 syntax), and ALWAYS set `NotificationTimeoutSeconds` (`120`–`300`) on `run_command` for tests/builds.
+- If a background task triggers a timeout notification, check `manage_task(Action="status")`, kill any hung task via `manage_task(Action="kill")`, fix the root cause, and retry cleanly.
+
 ## Required Handoff Report
 Return: exact files edited, AI/cover telemetry or test results, commands run + `SUMMARY:` lines, and any downstream risks.

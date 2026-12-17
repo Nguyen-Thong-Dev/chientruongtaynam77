@@ -32,5 +32,10 @@ Never touch `gameplay/SquadAIController.gd`, `gameplay/EnemyAIController.gd`, `g
 4. **Pause, Signals & Leaks:** Keep `EventBus` signal signatures frozen per `docs/studio/TECH_CONTRACTS.md`. Never spawn leaked nodes/tweens/materials; guard callbacks with `is_inside_tree()` / `is_instance_valid()`. Avoid dual-listener desync on touch ADS/fire signals.
 5. **Verification & 0-Emoji:** Zero emojis in `.gd` and `.json`. Run Godot only via `tools/ci/run_godot_guarded.ps1` with `-TimeoutSec`.
 
+## Anti-Hang & Timeout Discipline
+- Never run interactive stdin commands (`Read-Host`, standalone `pause`, `cmd /k`, `choice`).
+- ALWAYS invoke Godot via `tools/ci/run_godot_guarded.ps1` with explicit `-ProjectPath`, `-TimeoutSec`, and `-GodotArgs @(...)` (PowerShell 5.1 syntax), and ALWAYS set `NotificationTimeoutSeconds` (`120`–`300`) on `run_command` for tests/builds.
+- If a background task triggers a timeout notification, check `manage_task(Action="status")`, kill any hung task via `manage_task(Action="kill")`, fix the root cause, and retry cleanly.
+
 ## Required Handoff Report
 Return: exact files edited, summary of changes with key numbers/symbols, commands run + `SUMMARY:` pass counts, and any contract notes.

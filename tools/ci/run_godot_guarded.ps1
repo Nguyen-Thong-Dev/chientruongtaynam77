@@ -1,16 +1,48 @@
 param(
-    [Parameter(Mandatory=$true)][string]$ProjectPath,
-    [Parameter(Mandatory=$true)][string[]]$GodotArgs,
+    [string]$ProjectPath = "",
+    [string[]]$GodotArgs = @(),
     [int]$TimeoutSec = 45
 )
 
+if ([string]::IsNullOrWhiteSpace($ProjectPath)) {
+    $ProjectPath = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+}
+
+$cleanArgs = @($GodotArgs | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+if ($cleanArgs.Count -eq 0) {
+    [Console]::Error.WriteLine("[GUARD FAIL] Missing -GodotArgs. Refusing to prompt interactively on stdin.")
+    [Console]::Error.WriteLine("Example: & 'C:\ChienTruongTayNam77_FPS\tools\ci\run_godot_guarded.ps1' -ProjectPath 'C:\ChienTruongTayNam77_FPS' -TimeoutSec 90 -GodotArgs @('--headless','--audio-driver','Dummy','--script','res://tests/audit/test_wave9_v37_hq_audio_dlc.gd')")
+    exit 2
+}
+
+if ($TimeoutSec -le 0) {
+    [Console]::Error.WriteLine("[GUARD FAIL] -TimeoutSec must be a positive integer (got $TimeoutSec).")
+    exit 2
+}
+
 $godot = "C:\Tools\Godot\Godot_v4.7.2-stable_win64_console.exe"
-$argList = @("--path", $ProjectPath) + $GodotArgs
+if (-not (Test-Path $godot)) {
+    [Console]::Error.WriteLine("[GUARD FAIL] Godot binary not found at: $godot")
+    exit 2
+}
+
+if (-not (Test-Path $ProjectPath)) {
+    [Console]::Error.WriteLine("[GUARD FAIL] ProjectPath does not exist: $ProjectPath")
+    exit 2
+}
+
+$isVersionOnly = ($cleanArgs.Count -eq 1 -and $cleanArgs[0] -eq "--version")
+if ($isVersionOnly) {
+    $argList = $cleanArgs
+} else {
+    $argList = @("--path", $ProjectPath) + $cleanArgs
+}
+
 $tmpOut = [System.IO.Path]::GetTempFileName()
 $tmpErr = [System.IO.Path]::GetTempFileName()
 
 try {
-    $proc = Start-Process -FilePath $godot -ArgumentList $argList -NoNewWindow -PassThru -RedirectStandardOutput $tmpOut -RedirectStandardError $tmpErr
+    $proc = Start-Process -FilePath $godot -ArgumentList $argList -WorkingDirectory $ProjectPath -NoNewWindow -PassThru -RedirectStandardOutput $tmpOut -RedirectStandardError $tmpErr
     $exited = $proc.WaitForExit($TimeoutSec * 1000)
     if (-not $exited) {
         try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch {}

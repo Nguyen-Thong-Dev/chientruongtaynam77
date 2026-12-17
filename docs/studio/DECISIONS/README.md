@@ -9,6 +9,7 @@ Record **why** major architectural, visual, or process choices were made so futu
 | [0003](./0003-raw-github-sidestore-and-pbr-pipeline.md) | 2026-12 | Accepted | `raw.githubusercontent.com` Feeds & Lossless PNG Non-Color PBR |
 | [0004](./0004-taynam77-studio-operating-model.md) | 2026-12-17 | Accepted | Dedicated `taynam77-studio` Workspace & Plugin Operating Model |
 | [0005](./0005-v37-hq-audio-dlc.md) | 2026-12-17 | Accepted | v3.7.0 Studio HQ Combat Audio Engine & Modular `pack_audio_hq.pck` DLC |
+| [0006](./0006-anti-hang-watchdog-guard.md) | 2026-12-17 | Accepted | 3-Tier Anti-Hang Guard & Watchdog Self-Rescue Architecture (`TN-STD-002`) |
 
 ## When to Add a New ADR
 - Changing `core/EventBus.gd` or physics layers/masks in a breaking way.

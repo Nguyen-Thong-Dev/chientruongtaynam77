@@ -38,5 +38,10 @@ Never edit GDScript (`gameplay/`, `world/`, `ui/`, `core/`, `scenes/`) unless ex
    - Run Godot headless `--import` via `tools/ci/run_godot_guarded.ps1` (0 errors, 0 `invalid UID` warnings).
    - Visually inspect renders via Blender `look` AND report exact GLB sizes (keep Base `.ipa < 150 MB`, Draw Calls `< 350`).
 
+## Anti-Hang & Timeout Discipline
+- Never run interactive stdin commands (`Read-Host`, standalone `pause`, `cmd /k`, `choice`).
+- When invoking `tools/ci/run_godot_guarded.ps1` (e.g. `--import` or visual probes), ALWAYS pass `-ProjectPath`, `-TimeoutSec`, and `-GodotArgs @(...)`, plus `NotificationTimeoutSeconds` (`120`–`300`) on `run_command`.
+- Always set `NotificationTimeoutSeconds` (`120`–`300`) on heavy asset/pipeline commands (`build_dlc_packs.py`, `optimize_glb.ps1`, batch conversion); if notified of a timeout, check `manage_task(Action="status")`, kill hung tasks with `manage_task(Action="kill")`, and re-run with clean arguments.
+
 ## Required Handoff Report
 Return: GLBs/textures/scripts touched, polycounts & file sizes, `alphaMode`/texture MIME check summary, Godot `--import` result, and any pivot/clip/bone names `eng-gameplay` or `eng-ai-world` must bind to.

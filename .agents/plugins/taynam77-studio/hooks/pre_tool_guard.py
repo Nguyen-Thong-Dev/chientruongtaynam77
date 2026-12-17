@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
-"""PreToolUse mechanical safety guard for Tay Nam 77 Game Studio.
+"""PreToolUse mechanical safety & anti-hang guard for Tay Nam 77 Game Studio.
 
 Enforces:
 1. Blender MCP guard: denies bpy.ops.wm.read_factory_settings() (drops addon).
-2. Godot timeout guard: denies direct Godot execution bypassing run_godot_guarded.ps1.
-3. Destructive git guard: asks confirmation before force-push or hard reset.
-4. 0-Emoji Gate: denies forbidden emoji/dingbat glyphs in repo code/data/docs writes.
-5. Asset-Only DLC Gate: denies code/script/binary files inside assets/packs/.
+2. Godot timeout & syntax guard:
+   - Denies direct Godot execution bypassing run_godot_guarded.ps1.
+   - Denies run_godot_guarded.ps1 calls missing -GodotArgs or -TimeoutSec.
+3. Anti-hang stdin guard: denies interactive stdin-blocking commands
+   (Read-Host, standalone pause, cmd /k, standalone choice).
+4. Long-command NotificationTimeoutSeconds guard: requires NotificationTimeoutSeconds
+   in [1, 900] when executing heavy/long scripts (run_godot_guarded.ps1,
+   build_dlc_packs.py, generate_hq_audio_dlc.py, generate_fps_audio.py).
+5. Destructive git guard: asks confirmation before force-push, hard reset, or git clean -f.
+6. 0-Emoji Gate: denies forbidden emoji/dingbat glyphs in repo code/data/docs writes.
+7. Asset-Only DLC Gate: denies code/script/binary files inside assets/packs/.
 
 Output contract (Antigravity PreToolUse):
 - Exit 0 and print strict camelCase JSON on stdout:
@@ -39,6 +46,7 @@ EMOJI_CHECK_EXTS = (
     ".cfg",
     ".yml",
     ".yaml",
+    ".ps1",
 )
 
 FORBIDDEN_DLC_EXTS = (
@@ -69,11 +77,65 @@ GODOT_BIN_RE = re.compile(
     """
 )
 GODOT_SAFE_CMD_RE = re.compile(
-    r"(?i)(run_godot_guarded\.ps1|--version|Select-String|Get-Process|Stop-Process|taskkill|git\s+commit|git\s+log|git\s+tag|Test-Path)"
+    r"(?i)(run_godot_guarded\.ps1|--version|Select-String|Get-Process|Get-CimInstance|Stop-Process|taskkill|git\s+commit|git\s+log|git\s+tag|Test-Path)"
 )
 
 DESTRUCTIVE_GIT_RE = re.compile(
     r"(?i)\bgit\b[^\r\n;|&]*\b(push\b[^\r\n;|&]*(--force|-f)\b|reset\s+--hard\b|clean\s+-[a-z]*f)"
+)
+
+# Read-only / non-execution prefixes that merely inspect or commit script paths.
+NON_EXEC_PREFIX_RE = re.compile(
+    r"""(?ix)
+    ^(?:
+        git\s+(?:add|commit|diff|log|show|status|tag|checkout|restore|blame)\b |
+        Select-String\b |
+        Get-Content\b |
+        Get-Item\b |
+        Get-ChildItem\b |
+        Test-Path\b |
+        Write-Host\b |
+        echo\b |
+        python3?\s+(?:-[A-Za-z]+\s+)*-m\s+py_compile\b
+    )
+    """
+)
+
+# Actual execution of run_godot_guarded.ps1 (direct, call operator, assignment, or powershell -File).
+RUN_GODOT_EXEC_RE = re.compile(
+    r"""(?ix)
+    (?:
+        ^\s*(?:\$[A-Za-z_][A-Za-z0-9_]*\s*=\s*)?(?:&\s*|\.\s*)?['"]?(?:[^\r\n;|&'"\s]*[\\/])?run_godot_guarded\.ps1['"]?(?:\s|$) |
+        ^\s*(?:\$[A-Za-z_][A-Za-z0-9_]*\s*=\s*)?(?:powershell|pwsh)(?:\.exe)?\b[^\r\n;|&]*-File\s+['"]?(?:[^\r\n;|&'"\s]*[\\/])?run_godot_guarded\.ps1['"]?(?:\s|$)
+    )
+    """
+)
+HAS_GODOT_ARGS_RE = re.compile(r"(?i)(?:^|\s)-GodotArgs(?:\s|$|:)")
+HAS_TIMEOUT_SEC_RE = re.compile(r"(?i)(?:^|\s)-TimeoutSec(?:\s|$|:)")
+
+# Interactive stdin-blocking command detectors.
+READ_HOST_RE = re.compile(r"(?i)(?:^|[\s=(|;&{])Read-Host(?:\s|$|[;&|)}])")
+STANDALONE_PAUSE_RE = re.compile(r"(?i)^\s*pause(?:\s*$)")
+CMD_SLASH_K_RE = re.compile(r"(?i)\bcmd(?:\.exe)?\b[^\r\n;|&]*(?:\s|/)/k(?:\s|$)")
+STANDALONE_CHOICE_RE = re.compile(r"(?i)^\s*choice(?:\.exe)?(?:\s|$)")
+
+# Heavy/long task script execution detector requiring NotificationTimeoutSeconds.
+HEAVY_PY_EXEC_RE = re.compile(
+    r"""(?ix)
+    ^\s*(?:\$[A-Za-z_][A-Za-z0-9_]*\s*=\s*)?(?:&\s*)?['"]?(?:[^\r\n;|&'"\s]*[\\/])?(?:python3?|py)(?:\.exe)?['"]?\s+
+    (?:-[A-Za-z0-9.]+\s+)*
+    ['"]?(?:[^\r\n;|&'"\s]*[\\/])?
+    (build_dlc_packs\.py|generate_hq_audio_dlc\.py|generate_fps_audio\.py)
+    ['"]?(?:\s|$)
+    """
+)
+MIN_NOTIFICATION_TIMEOUT_SEC = 1
+MAX_NOTIFICATION_TIMEOUT_SEC = 900
+
+GODOT_EXAMPLE_PS51 = (
+    "& 'C:\\ChienTruongTayNam77_FPS\\tools\\ci\\run_godot_guarded.ps1' "
+    "-ProjectPath 'C:\\ChienTruongTayNam77_FPS' -TimeoutSec 120 "
+    "-GodotArgs @('--headless','--audio-driver','Dummy','--script','res://tests/audit/test_wave9_v37_hq_audio_dlc.gd')"
 )
 
 
@@ -100,6 +162,11 @@ def _rel_in_repo(path_str: str):
     return None
 
 
+def _split_ps_statements(cmd: str) -> list:
+    """Split a PowerShell command string into executable pipeline segments on ; | newline."""
+    return [seg.strip() for seg in re.split(r"[;|\r\n]+", cmd) if seg.strip()]
+
+
 def _check_blender(tool_name: str, args: dict):
     code = ""
     if tool_name == "execute_blender_code":
@@ -119,16 +186,97 @@ def _check_blender(tool_name: str, args: dict):
     return None
 
 
+def _check_notification_timeout(args: dict, task_label: str):
+    nts = args.get("NotificationTimeoutSeconds")
+    valid = (
+        isinstance(nts, (int, float))
+        and not isinstance(nts, bool)
+        and MIN_NOTIFICATION_TIMEOUT_SEC <= nts <= MAX_NOTIFICATION_TIMEOUT_SEC
+    )
+    if not valid:
+        return (
+            "deny",
+            f"Blocked by Tay Nam 77 Studio anti-hang guard: running heavy/long task '{task_label}' "
+            "requires NotificationTimeoutSeconds set between 1 and 900 (recommended: 120-300) "
+            "so the runtime wakes the agent automatically if the background command stalls.",
+        )
+    return None
+
+
 def _check_run_command(args: dict):
     cmd = str(args.get("CommandLine") or "")
     if not cmd:
         return None
+
+    # 1. Destructive git check (asks confirmation).
     if DESTRUCTIVE_GIT_RE.search(cmd):
         return (
             "ask",
             "Tay Nam 77 Studio guard: destructive git command detected (force-push, reset --hard, "
             "or git clean -f). Confirm before executing.",
         )
+
+    statements = _split_ps_statements(cmd)
+    heavy_task_detected = None
+
+    for seg in statements:
+        # Strip leading PowerShell loop/conditional wrappers like `foreach (...) { & ...` or `if (...) { ...`.
+        seg_inner = re.sub(r"^\s*(?:foreach\s*\([^)]*\)\s*\{|if\s*\([^)]*\)\s*\{|else\s*\{|try\s*\{)\s*", "", seg, flags=re.IGNORECASE).strip()
+        seg_inner = seg_inner.rstrip("}").strip()
+        if not seg_inner:
+            continue
+
+        is_non_exec = bool(NON_EXEC_PREFIX_RE.search(seg_inner))
+
+        # 2. Interactive stdin-blocking command guard.
+        if not is_non_exec:
+            if READ_HOST_RE.search(seg_inner):
+                return (
+                    "deny",
+                    "Blocked by Tay Nam 77 Studio anti-hang guard: interactive 'Read-Host' waits on stdin "
+                    "and hangs headless agent shells. Pass explicit parameters or non-interactive arguments instead.",
+                )
+            if STANDALONE_PAUSE_RE.search(seg_inner):
+                return (
+                    "deny",
+                    "Blocked by Tay Nam 77 Studio anti-hang guard: interactive 'pause' waits on stdin "
+                    "and hangs agent shells. Remove 'pause' from commands.",
+                )
+            if CMD_SLASH_K_RE.search(seg_inner):
+                return (
+                    "deny",
+                    "Blocked by Tay Nam 77 Studio anti-hang guard: 'cmd /k' leaves an interactive shell open "
+                    "forever. Use 'cmd /c' or direct PowerShell commands instead.",
+                )
+            if STANDALONE_CHOICE_RE.search(seg_inner):
+                return (
+                    "deny",
+                    "Blocked by Tay Nam 77 Studio anti-hang guard: interactive 'choice' waits on stdin "
+                    "and hangs agent shells. Use non-interactive PowerShell logic instead.",
+                )
+
+        # 3. Guarded Godot script syntax enforcement (-GodotArgs and -TimeoutSec required).
+        if not is_non_exec and RUN_GODOT_EXEC_RE.search(seg_inner):
+            heavy_task_detected = heavy_task_detected or "run_godot_guarded.ps1"
+            missing = []
+            if not HAS_GODOT_ARGS_RE.search(seg_inner):
+                missing.append("-GodotArgs")
+            if not HAS_TIMEOUT_SEC_RE.search(seg_inner):
+                missing.append("-TimeoutSec")
+            if missing:
+                return (
+                    "deny",
+                    f"Blocked by Tay Nam 77 Studio anti-hang guard: run_godot_guarded.ps1 invocation is missing "
+                    f"{' and '.join(missing)}. PowerShell 5.1 standard syntax: {GODOT_EXAMPLE_PS51}",
+                )
+
+        # 4. Heavy Python generator / DLC pack build detection.
+        if not is_non_exec:
+            m_heavy = HEAVY_PY_EXEC_RE.search(seg_inner)
+            if m_heavy:
+                heavy_task_detected = heavy_task_detected or m_heavy.group(1)
+
+    # 5. Bare Godot binary guard (bypassing run_godot_guarded.ps1).
     if "run_godot_guarded.ps1" not in cmd:
         for seg in re.split(r"[;&|\r\n]+", cmd):
             seg_s = seg.strip()
@@ -149,6 +297,13 @@ def _check_run_command(args: dict):
                     "Blocked by Tay Nam 77 Studio guard: invoke Godot via "
                     "tools/ci/run_godot_guarded.ps1 with -TimeoutSec instead of raw Start-Process.",
                 )
+
+    # 6. Mandatory NotificationTimeoutSeconds on heavy/long tasks.
+    if heavy_task_detected is not None:
+        nts_verdict = _check_notification_timeout(args, heavy_task_detected)
+        if nts_verdict is not None:
+            return nts_verdict
+
     return None
 
 

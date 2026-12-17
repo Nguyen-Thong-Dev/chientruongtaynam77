@@ -34,5 +34,10 @@ Never edit `world/LevelBuilder.gd` (owned by `eng-ai-world`) or `core/*` (owned 
 3. **Zero Flares & Mobile Budget:** Never re-introduce parachute flares in any chapter (`EnvironmentLighting.gd`). Keep Ch01 night readable to 65m using silver-blue moonlight. Keep Combat VFX pooled/batched so Live Vulkan/Metal Draw Calls stay `< 350` (target `160-280`).
 4. **Audio & Memory Hygiene:** Keep `Main.gd` `_warm_resource_cache` intact and cleared in `_exit_tree()`. Disconnect all `EventBus` listeners on exit; `0` ObjectDB/orphan leaks.
 
+## Anti-Hang & Timeout Discipline
+- Never run interactive stdin commands (`Read-Host`, standalone `pause`, `cmd /k`, `choice`).
+- ALWAYS invoke Godot via `tools/ci/run_godot_guarded.ps1` with explicit `-ProjectPath`, `-TimeoutSec`, and `-GodotArgs @(...)`, and ALWAYS pass `NotificationTimeoutSeconds` (`120`–`300`) on `run_command` for Godot tests and heavy audio generators (`generate_fps_audio.py`, `generate_hq_audio_dlc.py`).
+- If a background task triggers a timeout notification, inspect it via `manage_task(Action="status")`, kill any hung task with `manage_task(Action="kill")`, fix the syntax/runtime issue, and retry cleanly.
+
 ## Required Handoff Report
 Return: exact files edited, input/UI/VFX/audio verification results (including `19.5:9` or pause/joystick checks if relevant), commands run + `SUMMARY:` lines.

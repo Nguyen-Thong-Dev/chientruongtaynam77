@@ -26,7 +26,7 @@ Dedicated studio workspace for **Chiến Trường Tây Nam 77-79: Tiểu Đội
 - **Performance:** Live Vulkan/Metal Draw Calls `< 350` (target `160-280`), 60 FPS iPhone, `0` ObjectDB/orphan leaks, `0` Godot import/UID/script errors.
 - **0-Emoji Gate:** Forbidden Unicode emoji/dingbat glyphs (`[\U0001F300-\U0001FAFF\u2600-\u27BF\u2300-\u23FF\u25A0-\u25FF\uFE0F]`) are banned in all code, JSON, shader, scene, config, and studio docs. Use `ui/VectorIconDrawer.gd`.
 - **Zero Parachute Flares:** Never add flares to any chapter.
-- **Guarded Godot Execution:** Always invoke Godot via `tools/ci/run_godot_guarded.ps1` with `-TimeoutSec` (PowerShell 5.1 syntax: `;` not `&&`, pass `-GodotArgs @(...)`).
+- **Guarded Godot & Anti-Hang Execution (`ADR-0006`):** Always invoke Godot via fail-fast `tools/ci/run_godot_guarded.ps1` with `-ProjectPath`, `-TimeoutSec`, and `-GodotArgs @(...)` (PowerShell 5.1 syntax: `;` not `&&`). Never run stdin-blocking commands (`Read-Host`, standalone `pause`, `cmd /k`, `choice`). Always set `NotificationTimeoutSeconds` (`120`–`300`) on heavy/long `run_command` tasks (`run_godot_guarded.ps1`, `build_dlc_packs.py`, `generate_*_audio*.py`), and arm a Producer `schedule` Watchdog (`DurationSeconds: 480`, `TimerCondition: "any"`) on every `invoke_subagent` Wave or Dual QA dispatch.
 - **Single Blender MCP Lock:** Only `art-blender-lead` operates Blender MCP at a time; never call `bpy.ops.wm.read_factory_settings()`.
 - **SideStore Feeds:** Always use `https://raw.githubusercontent.com/Nguyen-Thong-Dev/chientruongtaynam77/main/apps.json` and `dlc_manifest.json` (never jsDelivr — repo > 50 MB).
 

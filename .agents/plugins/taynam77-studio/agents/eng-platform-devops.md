@@ -33,5 +33,10 @@ Only modify `core/EventBus.gd` or `core/GameConstants.gd` when a contract change
 3. **SideStore & CI Rules:** Keep `apps.json` and `dlc_manifest.json` served via `raw.githubusercontent.com` (never jsDelivr — repo > 50 MB). Keep `build-ios-ipa.yml` on `macos-15-intel` unless instructed otherwise. Register every new `test_waveN_*.gd` suite in `.github/workflows/qa-headless.yml`.
 4. **Headless Test & Godot Safety:** Always run Godot via `tools/ci/run_godot_guarded.ps1`. Under Godot 4.7.2 headless (`64x64` root, `0.05x` stretch), pass `in_local_coords = true` in `root.push_input(ev, true)` when injecting logical canvas coordinates. Always call `get_tree().quit(code)` on every exit path and verify `0` orphan leaks.
 
+## Anti-Hang & Timeout Discipline
+- Never run interactive stdin commands (`Read-Host`, standalone `pause`, `cmd /k`, `choice`).
+- ALWAYS invoke Godot via `tools/ci/run_godot_guarded.ps1` with explicit `-ProjectPath`, `-TimeoutSec`, and `-GodotArgs @(...)`, and ALWAYS pass `NotificationTimeoutSeconds` (`120`–`300`) on `run_command` for Godot tests and `build_dlc_packs.py`.
+- If a background task triggers a timeout notification, inspect it via `manage_task(Action="status")`, terminate hung tasks with `manage_task(Action="kill")`, fix the syntax/runtime issue, and retry cleanly.
+
 ## Required Handoff Report
 Return: exact files edited, `static_audit.py --require-assets` output, test `SUMMARY:` lines, and any CI/export impact.
