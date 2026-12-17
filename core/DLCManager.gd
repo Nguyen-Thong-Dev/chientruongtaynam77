@@ -690,13 +690,16 @@ func resolve_audio_path(base_res_path: String) -> String:
 
 	if base_res_path.begins_with("res://assets/audio/"):
 		var rel_audio: String = base_res_path.trim_prefix("res://assets/audio/")
-		var hq_path: String = "res://assets/packs/%s/%s" % [PACK_ID_AUDIO_HQ, rel_audio]
-		if _res_exists(hq_path):
-			return hq_path
-		if rel_audio.to_lower().ends_with(".wav"):
-			var hq_ogg: String = "res://assets/packs/%s/%s.ogg" % [PACK_ID_AUDIO_HQ, rel_audio.substr(0, rel_audio.length() - 4)]
-			if _res_exists(hq_ogg):
-				return hq_ogg
+		var stem: String = rel_audio.get_basename()
+		var candidates: Array[String] = [
+			"res://assets/packs/%s/ambience/%s.ogg" % [PACK_ID_AUDIO_HQ, stem],
+			"res://assets/packs/%s/sfx/%s" % [PACK_ID_AUDIO_HQ, rel_audio],
+			"res://assets/packs/%s/%s.ogg" % [PACK_ID_AUDIO_HQ, stem],
+			"res://assets/packs/%s/%s" % [PACK_ID_AUDIO_HQ, rel_audio],
+		]
+		for cand in candidates:
+			if _res_exists(cand):
+				return cand
 	return base_res_path
 
 

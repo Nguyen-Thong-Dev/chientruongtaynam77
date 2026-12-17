@@ -196,6 +196,16 @@ const ENTERABLE_STILT_HOUSE_GLB: String = "res://assets/models/env/indochina_sti
 const ENTERABLE_COLONNADE_GLB: String = "res://assets/models/env/indochina_colonnade_enterable.glb"
 const ENTERABLE_BUNKER_AFRAME_GLB: String = "res://assets/models/env/indochina_bunker_aframe_enterable.glb"
 
+# V3.10.0 AAA Real-Recording Audio & Dynamic Acoustic Engine Constants
+const AUDIO_HQ_PACK_FORMAT_VERSION: int = 2
+const AUDIO_HQ_PACK_MIN_FORMAT_VERSION: int = 2
+const AUDIO_HDR_DUCK_MAX_DB: float = -8.5
+const AUDIO_HDR_ATTACK_SEC: float = 0.015
+const AUDIO_HDR_RELEASE_SEC: float = 0.34
+const AUDIO_WEAPON_FAR_START_M: float = 28.0
+const AUDIO_WEAPON_FAR_FULL_M: float = 75.0
+const AUDIO_INDOOR_TAIL_GAIN_DB: float = 1.5
+
 enum DLCPackStatus {
 	NOT_INSTALLED = 0,
 	QUEUED = 1,

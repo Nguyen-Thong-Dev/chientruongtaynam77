@@ -267,7 +267,7 @@ func _run() -> void:
 	var loaded_streams: int = int(audio.call("get_loaded_stream_count"))
 	var pool_3d_sz: int = int(audio.call("get_pool_3d_size"))
 	var pool_2d_sz: int = int(audio.call("get_pool_2d_size"))
-	_assert(loaded_streams >= 101, "AudioManager loaded >= 101 Base Studio DSP WAV streams (got %d)" % loaded_streams)
+	_assert(loaded_streams >= 109, "AudioManager loaded >= 109 Base Real-Recording WAV streams (got %d)" % loaded_streams)
 	_assert(pool_3d_sz == 36, "AudioManager 3D spatial voice pool == 36 (got %d)" % pool_3d_sz)
 	_assert(pool_2d_sz == 14, "AudioManager 2D stereo voice pool == 14 (got %d)" % pool_2d_sz)
 	_assert(not bool(audio.call("is_hq_audio_loaded")), "AudioManager starts in clean Base mode when pack_audio_hq is uninstalled")
@@ -756,16 +756,18 @@ func _run() -> void:
 	_assert(hm_ok == 4, "All 4 hitmarker tiers (normal/armor/kill/headshot) route cleanly (%d/4)" % hm_ok)
 
 	# ==========================================================================
-	# SUITE 4 -- PACK_AUDIO_HQ DLC HOT-RELOAD, TOGGLE, PRC-25 VO & 3D CHATTER
+	# SUITE 4 -- PACK_AUDIO_HQ V2.0.0 DLC HOT-RELOAD, TOGGLE & ZERO-TTS RADIO
 	# ==========================================================================
-	print("[4/5] Suite 4: pack_audio_hq DLC Hot-Reload, Toggle, Vietnamese Radio VO & 3D Squad Chatter...")
+	print("[4/5] Suite 4: pack_audio_hq v2.0.0 DLC Hot-Reload, Toggle, Real PRC-25 Radio & Zero-TTS Gate...")
 
+	var vo_dir_abs: String = ProjectSettings.globalize_path("res://assets/packs/pack_audio_hq/vo")
 	_assert(
 		FileAccess.file_exists("res://assets/packs/pack_audio_hq/audio_hq_manifest.json")
-		and FileAccess.file_exists("res://assets/packs/pack_audio_hq/amb_jungle_border.ogg")
-		and FileAccess.file_exists("res://assets/packs/pack_audio_hq/vo/radio/radio_ch01_o1_start.ogg")
-		and FileAccess.file_exists("res://assets/packs/pack_audio_hq/vo/chatter/chatter_b41_fire_dung.ogg"),
-		"Real pack_audio_hq files present on disk (manifest, HQ OGG ambience, radio VO, 3D battle chatter)"
+		and FileAccess.file_exists("res://assets/packs/pack_audio_hq/ambience/amb_jungle_border.ogg")
+		and FileAccess.file_exists("res://assets/packs/pack_audio_hq/sfx/sfx_akm_shot.wav")
+		and FileAccess.file_exists("res://assets/packs/pack_audio_hq/variants/sfx_akm_shot_v2.wav")
+		and not DirAccess.dir_exists_absolute(vo_dir_abs),
+		"Real pack_audio_hq v2.0.0 files present on disk (manifest, ambience OGG, 44.1kHz sfx/variants WAVs, zero vo/ TTS dir)"
 	)
 
 	# Build a real Godot 4.7.2 PCKPacker fixture in isolated QA_DLC_ROOT and mount via DLCManager
@@ -777,19 +779,19 @@ func _run() -> void:
 
 	var resolved_amb: String = str(dlc.call("resolve_audio_path", "res://assets/audio/amb_jungle_border.wav"))
 	var resolved_akm: String = str(dlc.call("resolve_audio_path", "res://assets/audio/sfx_akm_shot.wav"))
-	var resolved_chatter: String = str(dlc.call("resolve_hq_audio_path", "vo/chatter/chatter_b41_fire_dung.ogg"))
+	var resolved_variant: String = str(dlc.call("resolve_hq_audio_path", "variants/sfx_akm_shot_v2.wav"))
 	var resolved_manifest: String = str(dlc.call("get_audio_hq_manifest_path"))
 	_assert(
-		resolved_amb == "res://assets/packs/pack_audio_hq/amb_jungle_border.ogg",
-		"DLCManager.resolve_audio_path routes .wav -> HQ .ogg override (got '%s')" % resolved_amb
+		resolved_amb == "res://assets/packs/pack_audio_hq/ambience/amb_jungle_border.ogg",
+		"DLCManager.resolve_audio_path routes .wav -> v2.0.0 ambience/*.ogg override (got '%s')" % resolved_amb
 	)
 	_assert(
-		resolved_akm == "res://assets/packs/pack_audio_hq/sfx_akm_shot.wav",
-		"DLCManager.resolve_audio_path routes .wav -> HQ 44.1kHz .wav (got '%s')" % resolved_akm
+		resolved_akm == "res://assets/packs/pack_audio_hq/sfx/sfx_akm_shot.wav",
+		"DLCManager.resolve_audio_path routes .wav -> v2.0.0 sfx/*.wav 44.1kHz override (got '%s')" % resolved_akm
 	)
 	_assert(
-		resolved_chatter == "res://assets/packs/pack_audio_hq/vo/chatter/chatter_b41_fire_dung.ogg",
-		"DLCManager.resolve_hq_audio_path resolves chatter clip cleanly"
+		resolved_variant == "res://assets/packs/pack_audio_hq/variants/sfx_akm_shot_v2.wav",
+		"DLCManager.resolve_hq_audio_path resolves v2.0.0 variant take cleanly (got '%s')" % resolved_variant
 	)
 	_assert(
 		resolved_manifest == GameConstants.DLC_AUDIO_HQ_MANIFEST_PATH,
@@ -802,26 +804,39 @@ func _run() -> void:
 	var hq_loaded: bool = bool(audio.call("is_hq_audio_loaded"))
 	var hq_count: int = int(audio.call("get_hq_stream_count"))
 	var vo_counts: Dictionary = audio.call("get_vo_manifest_counts") as Dictionary
-	var radio_vo_count: int = int(vo_counts.get("radio_vo_exact", 0))
-	var chatter_cats: int = int(vo_counts.get("battle_chatter_categories", 0))
+	var radio_vo_by_id_count: int = int(vo_counts.get("radio_vo_by_id", -1))
+	var chatter_cats: int = int(vo_counts.get("battle_chatter_categories", -1))
 	var variant_loaded: int = int(vo_counts.get("variant_streams_loaded", 0))
+	var pack_ver: String = str(audio.call("get_audio_pack_version"))
+	var tts_enabled: bool = bool(audio.call("is_tts_vo_enabled"))
 
 	_assert(hq_loaded, "AudioManager.is_hq_audio_loaded() == true after hot-reload")
-	_assert(hq_count >= 100, "AudioManager.get_hq_stream_count() >= 100 (got %d)" % hq_count)
-	_assert(radio_vo_count >= 105, "HQ VO manifest radio_vo_exact >= 105 (got %d)" % radio_vo_count)
-	_assert(chatter_cats >= 12, "HQ VO manifest battle_chatter_categories >= 12 (got %d)" % chatter_cats)
-	_assert(variant_loaded >= 40, "HQ anti-repetition variant streams loaded >= 40 (got %d)" % variant_loaded)
+	_assert(hq_count >= 109, "AudioManager.get_hq_stream_count() >= 109 (got %d)" % hq_count)
+	_assert(pack_ver == "2.0.0" and not tts_enabled, "pack_audio_hq v2.0.0 active with Zero-TTS (ver='%s', tts=%s)" % [pack_ver, str(tts_enabled)])
+	_assert(radio_vo_by_id_count == 0 and chatter_cats == 0, "Zero robotic TTS manifest entries in v2.0.0 (radio_by_id=%d, chatter_cats=%d)" % [radio_vo_by_id_count, chatter_cats])
+	_assert(variant_loaded >= 140, "HQ 44.1kHz real-recording multi-take variants loaded >= 140 (got %d)" % variant_loaded)
 
 	# Verify HQ anti-repetition variant pickup on AKM
 	audio.call("play_weapon_shot", "akm", Vector3.ZERO, true)
 	var hq_akm_layers: Dictionary = (audio.call("get_audio_feature_telemetry") as Dictionary).get("last_weapon_layers", {}) as Dictionary
 	_assert(bool(hq_akm_layers.get("used_hq_variant", false)), "AKM weapon fire uses HQ anti-repetition variant pool")
 
-	# Emit EventBus.radio_message with real Ch01 Vietnamese objective line -> verify _radio_vo_player plays OGG
+	# Verify Zero-TTS PRC-25 real radio squelch/static carrier & safe chatter no-op
 	var c3d_player: AudioStreamPlayer3D = audio.get("_chatter_3d_player") as AudioStreamPlayer3D
 	if is_instance_valid(c3d_player):
 		c3d_player.stop()
-	var prev_radio_played: int = int((audio.call("get_audio_feature_telemetry") as Dictionary).get("radio_vo_played", 0))
+	var rvo_player: AudioStreamPlayer = audio.get("_radio_vo_player") as AudioStreamPlayer
+	var radio_static_player: AudioStreamPlayer = audio.get("_radio_static_player") as AudioStreamPlayer
+	var radio_ok: bool = bool(audio.call("play_radio_vo", "obj_ch00_01", "HUNG-30"))
+	_assert(
+		radio_ok
+		and bool(audio.get("_radio_static_active"))
+		and is_instance_valid(radio_static_player)
+		and radio_static_player.playing
+		and (not is_instance_valid(rvo_player) or not rvo_player.playing),
+		"play_radio_vo triggers clean real PRC-25 radio static/squelch carrier with zero robotic TTS"
+	)
+
 	eb.emit_signal(
 		"radio_message",
 		"Tiểu đội trưởng",
@@ -830,49 +845,15 @@ func _run() -> void:
 		4.5,
 		2
 	)
-	var rvo_player: AudioStreamPlayer = audio.get("_radio_vo_player") as AudioStreamPlayer
-	var radio_played_now: int = int((audio.call("get_audio_feature_telemetry") as Dictionary).get("radio_vo_played", 0))
 	_assert(
-		is_instance_valid(rvo_player)
-		and rvo_player.stream != null
-		and rvo_player.stream is AudioStreamOggVorbis
-		and rvo_player.playing
-		and radio_played_now > prev_radio_played,
-		"EventBus.radio_message plays matched Vietnamese Ch01 PRC-25 OGG VO on _radio_vo_player (count=%d)" % radio_played_now
+		(not is_instance_valid(rvo_player) or not rvo_player.playing) and bool(audio.get("_radio_static_active")),
+		"EventBus.radio_message plays real PRC-25 radio static/squelch cleanly without TTS"
 	)
 
-	# V37-P1-03 Regression Guard: Single-Channel Radio vs 3D Battle Chatter Arbitration
-	var prev_chatter_played: int = int((audio.call("get_audio_feature_telemetry") as Dictionary).get("battle_chatter_played", 0))
-	eb.emit_signal("squad_battle_chatter", "enemy_spotted", "HUNG-30", Vector3(2.0, 0.0, -4.0))
-	var after_same_call_count: int = int((audio.call("get_audio_feature_telemetry") as Dictionary).get("battle_chatter_played", 0))
+	var chatter_res: bool = bool(audio.call("play_battle_chatter", "enemy_spotted", "HUNG-30", Vector3(2.0, 0.0, -4.0)))
 	_assert(
-		is_instance_valid(c3d_player)
-		and not c3d_player.playing
-		and after_same_call_count == prev_chatter_played,
-		"[V37-P1-03] Same-callsign ('HUNG-30') 3D chatter blocked during active PRC-25 radio VO (no double-talk)"
-	)
-
-	eb.emit_signal("squad_battle_chatter", "flanking", "NAM-32", Vector3(3.0, 0.0, -5.0))
-	var after_non_urgent_count: int = int((audio.call("get_audio_feature_telemetry") as Dictionary).get("battle_chatter_played", 0))
-	_assert(
-		is_instance_valid(c3d_player)
-		and not c3d_player.playing
-		and after_non_urgent_count == prev_chatter_played,
-		"[V37-P1-03] Non-urgent cross-soldier ('NAM-32' flanking) 3D chatter blocked during active PRC-25 radio VO"
-	)
-
-	# Urgent cross-soldier callout ('b41_fire' from 'DUNG-33') IS allowed while 'HUNG-30' is on radio
-	var chatter_pos: Vector3 = Vector3(4.0, 0.0, -6.0)
-	eb.emit_signal("squad_battle_chatter", "b41_fire", "DUNG-33", chatter_pos)
-	var chatter_played_now: int = int((audio.call("get_audio_feature_telemetry") as Dictionary).get("battle_chatter_played", 0))
-	_assert(
-		is_instance_valid(c3d_player)
-		and c3d_player.stream != null
-		and c3d_player.stream is AudioStreamOggVorbis
-		and c3d_player.playing
-		and c3d_player.global_position.distance_to(chatter_pos) < 0.05
-		and chatter_played_now > prev_chatter_played,
-		"[V37-P1-03] Urgent cross-soldier ('DUNG-33' b41_fire) 3D battle chatter plays at %s during active radio" % str(chatter_pos)
+		not chatter_res and (not is_instance_valid(c3d_player) or not c3d_player.playing),
+		"play_battle_chatter returns false cleanly in v2.0.0 Zero-TTS mode with 0 errors"
 	)
 
 	# Live toggle OFF -> instant fallback to Base -> live toggle ON -> instant reload back to HQ
@@ -883,8 +864,8 @@ func _run() -> void:
 		not bool(dlc.call("is_hq_audio_active"))
 		and not bool(audio.call("is_hq_audio_loaded"))
 		and int(audio.call("get_hq_stream_count")) == 0
-		and int(audio.call("get_loaded_stream_count")) >= 101,
-		"Toggling enable_hq_audio=false instantly falls back to Base 101 WAV streams"
+		and int(audio.call("get_loaded_stream_count")) >= 109,
+		"Toggling enable_hq_audio=false instantly falls back to Base 109 WAV streams"
 	)
 
 	cs.set("enable_hq_audio", true)
@@ -893,8 +874,8 @@ func _run() -> void:
 	_assert(
 		bool(dlc.call("is_hq_audio_active"))
 		and bool(audio.call("is_hq_audio_loaded"))
-		and int(audio.call("get_hq_stream_count")) >= 100,
-		"Toggling enable_hq_audio=true instantly hot-reloads back to HQ 44.1 kHz pack"
+		and int(audio.call("get_hq_stream_count")) >= 109,
+		"Toggling enable_hq_audio=true instantly hot-reloads back to HQ 44.1 kHz v2.0.0 pack"
 	)
 
 	# ==========================================================================
@@ -1250,7 +1231,7 @@ func _install_isolated_hq_audio_pck(dlc: Node, cs: Node) -> Dictionary:
 		"state_version": 1,
 		"installed": {
 			GameConstants.DLC_PACK_AUDIO_HQ: {
-				"version": "1.0.0",
+				"version": "2.0.0",
 				"engine_version": eng_ver,
 				"size_bytes": pck_bytes.size(),
 				"sha256": sha_hex,
@@ -1274,18 +1255,18 @@ func _install_isolated_hq_audio_pck(dlc: Node, cs: Node) -> Dictionary:
 		"updated_at": "2026-12-17T00:00:00Z",
 		"engine_version": eng_ver,
 		"min_app_version": "3.5.0",
-		"release_tag": "dlc-v3.7.0",
+		"release_tag": "dlc-v3.10.0",
 		"packs": [
 			{
 				"id": GameConstants.DLC_PACK_AUDIO_HQ,
-				"title_vi": "Gói Âm Thanh Chiến Trường HQ & Lồng Tiếng Bộ Đàm Việt",
-				"description_vi": "QA Gate 9 isolated pack_audio_hq mount fixture.",
+				"title_vi": "Gói Âm Thanh Chiến Trường AAA (Bản Thu Thật 44.1 kHz)",
+				"description_vi": "QA Gate 9 isolated pack_audio_hq v2.0.0 mount fixture.",
 				"category": "audio",
-				"version": "1.0.0",
+				"version": "2.0.0",
 				"engine_version": eng_ver,
 				"size_bytes": pck_bytes.size(),
 				"sha256": sha_hex,
-				"download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v3.7.0/pack_audio_hq.pck",
+				"download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v3.10.0/pack_audio_hq.pck",
 				"replace_files": false,
 				"required_for_chapters": [],
 				"coming_soon": false,

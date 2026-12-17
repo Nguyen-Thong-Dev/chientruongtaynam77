@@ -497,10 +497,13 @@ func load_chapter(chapter_id: String) -> bool:
 			_touch_overlay.call("apply_hud_layout")
 	_restore_gameplay_overlays_after_pause()
 
-	# 8. Start chapter spatial ambience & adaptive combat music
+	# 8. Bind LevelBuilder indoor/outdoor acoustics & start chapter ambience + adaptive combat music
 	var au: Node = _audio()
-	if au != null and au.has_method("start_chapter_ambience"):
-		au.call("start_chapter_ambience", chapter_id)
+	if au != null:
+		if au.has_method("set_level_builder"):
+			au.call("set_level_builder", _level_builder)
+		if au.has_method("start_chapter_ambience"):
+			au.call("start_chapter_ambience", chapter_id)
 
 	return true
 
@@ -533,6 +536,10 @@ func cleanup_level() -> void:
 
 	if is_instance_valid(_env_lighting):
 		_env_lighting.clear_flares()
+
+	var au_clean: Node = _audio()
+	if au_clean != null and au_clean.has_method("set_level_builder"):
+		au_clean.call("set_level_builder", null)
 
 	if is_instance_valid(_level_builder) and _level_builder.has_method("clear_level"):
 		_level_builder.call("clear_level")
@@ -1747,8 +1754,11 @@ func reload_from_checkpoint() -> bool:
 		_touch_overlay.call("reset_all_touches")
 
 	var au: Node = _audio()
-	if au != null and au.has_method("start_chapter_ambience"):
-		au.call("start_chapter_ambience", _chapter_id)
+	if au != null:
+		if au.has_method("set_level_builder"):
+			au.call("set_level_builder", _level_builder)
+		if au.has_method("start_chapter_ambience"):
+			au.call("start_chapter_ambience", _chapter_id)
 
 	return true
 

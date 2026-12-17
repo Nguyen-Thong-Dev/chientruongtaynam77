@@ -20,7 +20,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -m py_compile scripts/update_apps_json.py tools/ci/static_audit.py tools/audio/generate_fps_audio.py tools/audio/generate_hq_audio_dlc.py tools/ci/build_dlc_packs.py tools/ci/update_dlc_manifest.py
+          python3 -m py_compile scripts/update_apps_json.py tools/ci/static_audit.py tools/audio/generate_fps_audio.py tools/audio/generate_hq_audio_dlc.py tools/audio/fetch_real_cc0_audio.py tools/audio/master_aaa_audio.py tools/ci/build_dlc_packs.py tools/ci/update_dlc_manifest.py
           python3 tools/ci/build_dlc_packs.py --dry-run
           python3 tools/ci/static_audit.py --require-assets
 
@@ -52,68 +52,74 @@ jobs:
           set -euo pipefail
           "$GODOT_BIN" --headless --audio-driver Dummy --import
 
-      - name: "[1/11] Wave 1 — Core FPS Kinesthetics, Weapons & Touch Controls"
+      - name: "[1/12] Wave 1 — Core FPS Kinesthetics, Weapons & Touch Controls"
         shell: bash
         run: |
           set -euo pipefail
           "$GODOT_BIN" --headless --audio-driver Dummy --script res://tests/audit/test_wave1_core_fps.gd
 
-      - name: "[2/11] Wave 2 — Squad AI, Drag-Revive, Destruction, Enemies & Vehicles"
+      - name: "[2/12] Wave 2 — Squad AI, Drag-Revive, Destruction, Enemies & Vehicles"
         shell: bash
         run: |
           set -euo pipefail
           "$GODOT_BIN" --headless --audio-driver Dummy --script res://tests/audit/test_wave2_squad_destruction.gd
 
-      - name: "[3/11] Wave 3 — 5-Chapter Campaign (1977-1979), Levels & AAA HUD"
+      - name: "[3/12] Wave 3 — 5-Chapter Campaign (1977-1979), Levels & AAA HUD"
         shell: bash
         run: |
           set -euo pipefail
           "$GODOT_BIN" --headless --audio-driver Dummy --script res://tests/audit/test_wave3_campaign_levels.gd
 
-      - name: "[4/11] Wave 4 — Hostile Probe & Multi-Touch Stress"
+      - name: "[4/12] Wave 4 — Hostile Probe & Multi-Touch Stress"
         shell: bash
         run: |
           set -euo pipefail
           "$GODOT_BIN" --headless --audio-driver Dummy --script res://tests/audit/test_wave4_hostile_probe.gd
 
-      - name: "[5/11] Wave 5 — Photorealistic PBR, HDRI & Zero-Flare Contract"
+      - name: "[5/12] Wave 5 — Photorealistic PBR, HDRI & Zero-Flare Contract"
         shell: bash
         run: |
           set -euo pipefail
           "$GODOT_BIN" --headless --audio-driver Dummy --script res://tests/audit/test_wave5_v2_photoreal_vulkan.gd
 
-      - name: "[6/11] Wave 6 — V3.0 Tactical Realism Core, Skeletons, Ballistics & Custom HUD"
+      - name: "[6/12] Wave 6 — V3.0 Tactical Realism Core, Skeletons, Ballistics & Custom HUD"
         shell: bash
         run: |
           set -euo pipefail
           "$GODOT_BIN" --headless --audio-driver Dummy --script res://tests/audit/test_wave6_v3_core_realism.gd
 
-      - name: "[7/11] Wave 7 — Modular DLC .pck System & Streaming Resume QA"
+      - name: "[7/12] Wave 7 — Modular DLC .pck System & Streaming Resume QA"
         shell: bash
         run: |
           set -euo pipefail
           "$GODOT_BIN" --headless --audio-driver Dummy --script res://tests/audit/test_wave7_dlc_pck_system.gd
 
-      - name: "[8/11] Wave 8 — V3.6.0 Fixes QA"
+      - name: "[8/12] Wave 8 — V3.6.0 Fixes QA"
         shell: bash
         run: |
           set -euo pipefail
           "$GODOT_BIN" --headless --audio-driver Dummy --script res://tests/audit/test_wave8_v36_fixes.gd
 
-      - name: "[9/11] Wave 9 — V3.7.0 HQ Combat Audio Engine & pack_audio_hq DLC QA"
+      - name: "[9/12] Wave 9 — V3.7.0 HQ Combat Audio Engine & pack_audio_hq DLC QA"
         shell: bash
         run: |
           set -euo pipefail
           "$GODOT_BIN" --headless --audio-driver Dummy --script res://tests/audit/test_wave9_v37_hq_audio_dlc.gd
 
-      - name: "[10/11] Wave 10 — V3.8.0 Core MilSim FP Rig, 4-Tab Settings, Lean, LOS Aim Assist & Firing Range QA"
+      - name: "[10/12] Wave 10 — V3.8.0 Core MilSim FP Rig, 4-Tab Settings, Lean, LOS Aim Assist & Firing Range QA"
         shell: bash
         run: |
           set -euo pipefail
           "$GODOT_BIN" --headless --audio-driver Dummy --script res://tests/audit/test_wave10_v38_core_milsim.gd
 
-      - name: "[11/11] Wave 11 (v3.9.0 AI 2.0, 2K PBR/HDRI DLC, Enterable Kit & Setpiece/Checkpoint Core)"
+      - name: "[11/12] Wave 11 (v3.9.0 AI 2.0, 2K PBR/HDRI DLC, Enterable Kit & Setpiece/Checkpoint Core)"
         shell: bash
         run: |
           set -euo pipefail
           "$GODOT_BIN" --headless --audio-driver Dummy --script res://tests/audit/test_wave11_v39_core_systems.gd
+
+      - name: "[12/12] Wave 12 (v3.10.0 AAA Real-Recording Audio, HDR Dynamic Mixing, Indoor/Outdoor & Far Distance Acoustics)"
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$GODOT_BIN" --headless --audio-driver Dummy --script res://tests/audit/test_wave12_v310_aaa_audio.gd

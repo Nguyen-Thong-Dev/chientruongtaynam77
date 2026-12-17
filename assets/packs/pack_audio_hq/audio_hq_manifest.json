@@ -1,131 +1,153 @@
 {
+  "format_version": 2,
   "pack_id": "pack_audio_hq",
-  "version": "1.0.0",
+  "pack_version": "2.0.0",
   "sample_rate_hz": 44100,
+  "source_type": "real_recordings_mastered",
+  "tts_vo_enabled": false,
+  "sfx_overrides": {
+    "sfx_akm_mech": "sfx/sfx_akm_mech.wav",
+    "sfx_akm_shot": "sfx/sfx_akm_shot.wav",
+    "sfx_akm_shot_far": "sfx/sfx_akm_shot_far.wav",
+    "sfx_b41_launch": "sfx/sfx_b41_launch.wav",
+    "sfx_b41_mech": "sfx/sfx_b41_mech.wav",
+    "sfx_bamboo_creak": "sfx/sfx_bamboo_creak.wav",
+    "sfx_bandage": "sfx/sfx_bandage.wav",
+    "sfx_bipod_deploy": "sfx/sfx_bipod_deploy.wav",
+    "sfx_bird_call_01": "sfx/sfx_bird_call_01.wav",
+    "sfx_bird_call_02": "sfx/sfx_bird_call_02.wav",
+    "sfx_breath_exhale": "sfx/sfx_breath_exhale.wav",
+    "sfx_breath_heavy": "sfx/sfx_breath_heavy.wav",
+    "sfx_bullet_whiz": "sfx/sfx_bullet_whiz.wav",
+    "sfx_bullet_whiz_crack": "sfx/sfx_bullet_whiz_crack.wav",
+    "sfx_debris_fall_dirt": "sfx/sfx_debris_fall_dirt.wav",
+    "sfx_debris_fall_wood_brick": "sfx/sfx_debris_fall_wood_brick.wav",
+    "sfx_distant_artillery": "sfx/sfx_distant_artillery.wav",
+    "sfx_distant_mg_burst": "sfx/sfx_distant_mg_burst.wav",
+    "sfx_distant_rifle_skirmish": "sfx/sfx_distant_rifle_skirmish.wav",
+    "sfx_dshk_mech": "sfx/sfx_dshk_mech.wav",
+    "sfx_dshk_shot": "sfx/sfx_dshk_shot.wav",
+    "sfx_dshk_shot_far": "sfx/sfx_dshk_shot_far.wav",
+    "sfx_explosion_artillery": "sfx/sfx_explosion_artillery.wav",
+    "sfx_explosion_frag": "sfx/sfx_explosion_frag.wav",
+    "sfx_explosion_heavy": "sfx/sfx_explosion_heavy.wav",
+    "sfx_fire_selector": "sfx/sfx_fire_selector.wav",
+    "sfx_foliage_rustle": "sfx/sfx_foliage_rustle.wav",
+    "sfx_footstep": "sfx/sfx_footstep.wav",
+    "sfx_footstep_foliage": "sfx/sfx_footstep_foliage.wav",
+    "sfx_footstep_metal": "sfx/sfx_footstep_metal.wav",
+    "sfx_footstep_stone": "sfx/sfx_footstep_stone.wav",
+    "sfx_footstep_water": "sfx/sfx_footstep_water.wav",
+    "sfx_footstep_wood": "sfx/sfx_footstep_wood.wav",
+    "sfx_gear_rattle_sprint": "sfx/sfx_gear_rattle_sprint.wav",
+    "sfx_gear_rattle_step": "sfx/sfx_gear_rattle_step.wav",
+    "sfx_gear_stance_change": "sfx/sfx_gear_stance_change.wav",
+    "sfx_gear_vault": "sfx/sfx_gear_vault.wav",
+    "sfx_grenade_pin": "sfx/sfx_grenade_pin.wav",
+    "sfx_grenade_throw": "sfx/sfx_grenade_throw.wav",
+    "sfx_hitmarker": "sfx/sfx_hitmarker.wav",
+    "sfx_hitmarker_armor": "sfx/sfx_hitmarker_armor.wav",
+    "sfx_hitmarker_headshot": "sfx/sfx_hitmarker_headshot.wav",
+    "sfx_hitmarker_kill": "sfx/sfx_hitmarker_kill.wav",
+    "sfx_impact_brick": "sfx/sfx_impact_brick.wav",
+    "sfx_impact_dirt": "sfx/sfx_impact_dirt.wav",
+    "sfx_impact_flesh": "sfx/sfx_impact_flesh.wav",
+    "sfx_impact_foliage": "sfx/sfx_impact_foliage.wav",
+    "sfx_impact_metal": "sfx/sfx_impact_metal.wav",
+    "sfx_impact_rock": "sfx/sfx_impact_rock.wav",
+    "sfx_impact_sandbag": "sfx/sfx_impact_sandbag.wav",
+    "sfx_impact_water": "sfx/sfx_impact_water.wav",
+    "sfx_impact_wood": "sfx/sfx_impact_wood.wav",
+    "sfx_k54_mech": "sfx/sfx_k54_mech.wav",
+    "sfx_k54_shot": "sfx/sfx_k54_shot.wav",
+    "sfx_k54_shot_far": "sfx/sfx_k54_shot_far.wav",
+    "sfx_land_impact": "sfx/sfx_land_impact.wav",
+    "sfx_m79_mech": "sfx/sfx_m79_mech.wav",
+    "sfx_m79_shot": "sfx/sfx_m79_shot.wav",
+    "sfx_mortar_whistle": "sfx/sfx_mortar_whistle.wav",
+    "sfx_ping": "sfx/sfx_ping.wav",
+    "sfx_player_downed_gasp": "sfx/sfx_player_downed_gasp.wav",
+    "sfx_player_hurt_heavy": "sfx/sfx_player_hurt_heavy.wav",
+    "sfx_player_hurt_light": "sfx/sfx_player_hurt_light.wav",
+    "sfx_prone_crawl": "sfx/sfx_prone_crawl.wav",
+    "sfx_radio_beep": "sfx/sfx_radio_beep.wav",
+    "sfx_radio_close": "sfx/sfx_radio_close.wav",
+    "sfx_radio_open": "sfx/sfx_radio_open.wav",
+    "sfx_reload": "sfx/sfx_reload.wav",
+    "sfx_reload_b41": "sfx/sfx_reload_b41.wav",
+    "sfx_reload_k54": "sfx/sfx_reload_k54.wav",
+    "sfx_reload_m79": "sfx/sfx_reload_m79.wav",
+    "sfx_reload_rpd": "sfx/sfx_reload_rpd.wav",
+    "sfx_revive_done": "sfx/sfx_revive_done.wav",
+    "sfx_rpd_mech": "sfx/sfx_rpd_mech.wav",
+    "sfx_rpd_shot": "sfx/sfx_rpd_shot.wav",
+    "sfx_rpd_shot_far": "sfx/sfx_rpd_shot_far.wav",
+    "sfx_shell_casing": "sfx/sfx_shell_casing.wav",
+    "sfx_shell_casing_dirt": "sfx/sfx_shell_casing_dirt.wav",
+    "sfx_shell_casing_water": "sfx/sfx_shell_casing_water.wav",
+    "sfx_shrapnel_whiz": "sfx/sfx_shrapnel_whiz.wav",
+    "sfx_tail_heavy_indoor": "sfx/sfx_tail_heavy_indoor.wav",
+    "sfx_tail_heavy_valley": "sfx/sfx_tail_heavy_valley.wav",
+    "sfx_tail_launcher": "sfx/sfx_tail_launcher.wav",
+    "sfx_tail_launcher_indoor": "sfx/sfx_tail_launcher_indoor.wav",
+    "sfx_tail_pistol": "sfx/sfx_tail_pistol.wav",
+    "sfx_tail_pistol_indoor": "sfx/sfx_tail_pistol_indoor.wav",
+    "sfx_tail_rifle_indoor": "sfx/sfx_tail_rifle_indoor.wav",
+    "sfx_tail_rifle_jungle": "sfx/sfx_tail_rifle_jungle.wav",
+    "sfx_tail_rifle_urban": "sfx/sfx_tail_rifle_urban.wav",
+    "sfx_tank_cannon": "sfx/sfx_tank_cannon.wav",
+    "sfx_thunder_close": "sfx/sfx_thunder_close.wav",
+    "sfx_thunder_distant": "sfx/sfx_thunder_distant.wav",
+    "sfx_ui_click": "sfx/sfx_ui_click.wav",
+    "sfx_weapon_ads_in": "sfx/sfx_weapon_ads_in.wav",
+    "sfx_weapon_ads_out": "sfx/sfx_weapon_ads_out.wav",
+    "sfx_weapon_dry_fire": "sfx/sfx_weapon_dry_fire.wav",
+    "sfx_weapon_equip_heavy": "sfx/sfx_weapon_equip_heavy.wav",
+    "sfx_weapon_equip_pistol": "sfx/sfx_weapon_equip_pistol.wav",
+    "sfx_weapon_equip_rifle": "sfx/sfx_weapon_equip_rifle.wav"
+  },
   "variants": {
+    "sfx_akm_mech": [
+      "variants/sfx_akm_mech_v2.wav",
+      "variants/sfx_akm_mech_v3.wav",
+      "variants/sfx_akm_mech_v4.wav"
+    ],
     "sfx_akm_shot": [
       "variants/sfx_akm_shot_v2.wav",
-      "variants/sfx_akm_shot_v3.wav"
+      "variants/sfx_akm_shot_v3.wav",
+      "variants/sfx_akm_shot_v4.wav",
+      "variants/sfx_akm_shot_v5.wav",
+      "variants/sfx_akm_shot_v6.wav"
     ],
-    "sfx_akm_mech": [
-      "variants/sfx_akm_mech_v2.wav"
+    "sfx_akm_shot_far": [
+      "variants/sfx_akm_shot_far_v2.wav",
+      "variants/sfx_akm_shot_far_v3.wav",
+      "variants/sfx_akm_shot_far_v4.wav"
     ],
-    "sfx_rpd_shot": [
-      "variants/sfx_rpd_shot_v2.wav"
+    "sfx_b41_launch": [
+      "variants/sfx_b41_launch_v2.wav"
     ],
-    "sfx_k54_shot": [
-      "variants/sfx_k54_shot_v2.wav"
+    "sfx_bamboo_creak": [
+      "variants/sfx_bamboo_creak_v2.wav"
     ],
-    "sfx_dshk_shot": [
-      "variants/sfx_dshk_shot_v2.wav"
+    "sfx_bird_call_01": [
+      "variants/sfx_bird_call_01_v2.wav"
     ],
-    "sfx_tail_rifle_jungle": [
-      "variants/sfx_tail_rifle_jungle_v2.wav"
-    ],
-    "sfx_tail_rifle_urban": [
-      "variants/sfx_tail_rifle_urban_v2.wav"
-    ],
-    "sfx_tail_heavy_valley": [
-      "variants/sfx_tail_heavy_valley_v2.wav"
-    ],
-    "sfx_tail_pistol": [
-      "variants/sfx_tail_pistol_v2.wav"
-    ],
-    "sfx_tail_launcher": [
-      "variants/sfx_tail_launcher_v2.wav"
+    "sfx_bird_call_02": [
+      "variants/sfx_bird_call_02_v2.wav"
     ],
     "sfx_bullet_whiz": [
       "variants/sfx_bullet_whiz_v2.wav",
-      "variants/sfx_bullet_whiz_v3.wav"
+      "variants/sfx_bullet_whiz_v3.wav",
+      "variants/sfx_bullet_whiz_v4.wav"
     ],
     "sfx_bullet_whiz_crack": [
       "variants/sfx_bullet_whiz_crack_v2.wav",
-      "variants/sfx_bullet_whiz_crack_v3.wav"
-    ],
-    "sfx_impact_dirt": [
-      "variants/sfx_impact_dirt_v2.wav"
-    ],
-    "sfx_impact_wood": [
-      "variants/sfx_impact_wood_v2.wav"
-    ],
-    "sfx_impact_brick": [
-      "variants/sfx_impact_brick_v2.wav"
-    ],
-    "sfx_impact_sandbag": [
-      "variants/sfx_impact_sandbag_v2.wav"
-    ],
-    "sfx_impact_metal": [
-      "variants/sfx_impact_metal_v2.wav"
-    ],
-    "sfx_impact_flesh": [
-      "variants/sfx_impact_flesh_v2.wav"
-    ],
-    "sfx_impact_water": [
-      "variants/sfx_impact_water_v2.wav"
-    ],
-    "sfx_impact_rock": [
-      "variants/sfx_impact_rock_v2.wav"
-    ],
-    "sfx_impact_foliage": [
-      "variants/sfx_impact_foliage_v2.wav"
-    ],
-    "sfx_shell_casing": [
-      "variants/sfx_shell_casing_v2.wav"
-    ],
-    "sfx_shell_casing_dirt": [
-      "variants/sfx_shell_casing_dirt_v2.wav"
-    ],
-    "sfx_shell_casing_water": [
-      "variants/sfx_shell_casing_water_v2.wav"
-    ],
-    "sfx_explosion_frag": [
-      "variants/sfx_explosion_frag_v2.wav"
-    ],
-    "sfx_explosion_heavy": [
-      "variants/sfx_explosion_heavy_v2.wav"
-    ],
-    "sfx_mortar_whistle": [
-      "variants/sfx_mortar_whistle_v2.wav"
+      "variants/sfx_bullet_whiz_crack_v3.wav",
+      "variants/sfx_bullet_whiz_crack_v4.wav"
     ],
     "sfx_debris_fall_dirt": [
       "variants/sfx_debris_fall_dirt_v2.wav"
-    ],
-    "sfx_footstep": [
-      "variants/sfx_footstep_v2.wav",
-      "variants/sfx_footstep_v3.wav"
-    ],
-    "sfx_footstep_wood": [
-      "variants/sfx_footstep_wood_v2.wav"
-    ],
-    "sfx_footstep_stone": [
-      "variants/sfx_footstep_stone_v2.wav"
-    ],
-    "sfx_footstep_water": [
-      "variants/sfx_footstep_water_v2.wav"
-    ],
-    "sfx_footstep_foliage": [
-      "variants/sfx_footstep_foliage_v2.wav"
-    ],
-    "sfx_gear_rattle_step": [
-      "variants/sfx_gear_rattle_step_v2.wav"
-    ],
-    "sfx_gear_rattle_sprint": [
-      "variants/sfx_gear_rattle_sprint_v2.wav"
-    ],
-    "sfx_player_hurt_light": [
-      "variants/sfx_player_hurt_light_v2.wav"
-    ],
-    "sfx_player_hurt_heavy": [
-      "variants/sfx_player_hurt_heavy_v2.wav"
-    ],
-    "sfx_bird_call_01": [
-      "variants/sfx_bird_call_03.wav"
-    ],
-    "sfx_thunder_close": [
-      "variants/sfx_thunder_close_v2.wav"
-    ],
-    "sfx_thunder_distant": [
-      "variants/sfx_thunder_distant_v2.wav"
     ],
     "sfx_distant_artillery": [
       "variants/sfx_distant_artillery_v2.wav"
@@ -133,777 +155,233 @@
     "sfx_distant_mg_burst": [
       "variants/sfx_distant_mg_burst_v2.wav"
     ],
-    "sfx_bird_call_02": [
-      "variants/sfx_bird_call_03.wav"
+    "sfx_dshk_shot": [
+      "variants/sfx_dshk_shot_v2.wav",
+      "variants/sfx_dshk_shot_v3.wav",
+      "variants/sfx_dshk_shot_v4.wav",
+      "variants/sfx_dshk_shot_v5.wav",
+      "variants/sfx_dshk_shot_v6.wav"
+    ],
+    "sfx_dshk_shot_far": [
+      "variants/sfx_dshk_shot_far_v2.wav"
+    ],
+    "sfx_explosion_artillery": [
+      "variants/sfx_explosion_artillery_v2.wav",
+      "variants/sfx_explosion_artillery_v3.wav"
+    ],
+    "sfx_explosion_frag": [
+      "variants/sfx_explosion_frag_v2.wav",
+      "variants/sfx_explosion_frag_v3.wav",
+      "variants/sfx_explosion_frag_v4.wav"
+    ],
+    "sfx_explosion_heavy": [
+      "variants/sfx_explosion_heavy_v2.wav",
+      "variants/sfx_explosion_heavy_v3.wav",
+      "variants/sfx_explosion_heavy_v4.wav"
+    ],
+    "sfx_footstep": [
+      "variants/sfx_footstep_v2.wav",
+      "variants/sfx_footstep_v3.wav",
+      "variants/sfx_footstep_v4.wav",
+      "variants/sfx_footstep_v5.wav"
+    ],
+    "sfx_footstep_foliage": [
+      "variants/sfx_footstep_foliage_v2.wav",
+      "variants/sfx_footstep_foliage_v3.wav",
+      "variants/sfx_footstep_foliage_v4.wav",
+      "variants/sfx_footstep_foliage_v5.wav"
+    ],
+    "sfx_footstep_metal": [
+      "variants/sfx_footstep_metal_v2.wav",
+      "variants/sfx_footstep_metal_v3.wav",
+      "variants/sfx_footstep_metal_v4.wav",
+      "variants/sfx_footstep_metal_v5.wav"
+    ],
+    "sfx_footstep_stone": [
+      "variants/sfx_footstep_stone_v2.wav",
+      "variants/sfx_footstep_stone_v3.wav",
+      "variants/sfx_footstep_stone_v4.wav",
+      "variants/sfx_footstep_stone_v5.wav"
+    ],
+    "sfx_footstep_water": [
+      "variants/sfx_footstep_water_v2.wav",
+      "variants/sfx_footstep_water_v3.wav",
+      "variants/sfx_footstep_water_v4.wav",
+      "variants/sfx_footstep_water_v5.wav"
+    ],
+    "sfx_footstep_wood": [
+      "variants/sfx_footstep_wood_v2.wav",
+      "variants/sfx_footstep_wood_v3.wav",
+      "variants/sfx_footstep_wood_v4.wav",
+      "variants/sfx_footstep_wood_v5.wav"
+    ],
+    "sfx_gear_rattle_sprint": [
+      "variants/sfx_gear_rattle_sprint_v2.wav",
+      "variants/sfx_gear_rattle_sprint_v3.wav",
+      "variants/sfx_gear_rattle_sprint_v4.wav"
+    ],
+    "sfx_gear_rattle_step": [
+      "variants/sfx_gear_rattle_step_v2.wav",
+      "variants/sfx_gear_rattle_step_v3.wav",
+      "variants/sfx_gear_rattle_step_v4.wav"
+    ],
+    "sfx_impact_brick": [
+      "variants/sfx_impact_brick_v2.wav",
+      "variants/sfx_impact_brick_v3.wav",
+      "variants/sfx_impact_brick_v4.wav"
+    ],
+    "sfx_impact_dirt": [
+      "variants/sfx_impact_dirt_v2.wav",
+      "variants/sfx_impact_dirt_v3.wav",
+      "variants/sfx_impact_dirt_v4.wav"
+    ],
+    "sfx_impact_flesh": [
+      "variants/sfx_impact_flesh_v2.wav",
+      "variants/sfx_impact_flesh_v3.wav",
+      "variants/sfx_impact_flesh_v4.wav"
+    ],
+    "sfx_impact_foliage": [
+      "variants/sfx_impact_foliage_v2.wav",
+      "variants/sfx_impact_foliage_v3.wav",
+      "variants/sfx_impact_foliage_v4.wav"
+    ],
+    "sfx_impact_metal": [
+      "variants/sfx_impact_metal_v2.wav",
+      "variants/sfx_impact_metal_v3.wav",
+      "variants/sfx_impact_metal_v4.wav"
+    ],
+    "sfx_impact_rock": [
+      "variants/sfx_impact_rock_v2.wav",
+      "variants/sfx_impact_rock_v3.wav",
+      "variants/sfx_impact_rock_v4.wav"
+    ],
+    "sfx_impact_sandbag": [
+      "variants/sfx_impact_sandbag_v2.wav",
+      "variants/sfx_impact_sandbag_v3.wav",
+      "variants/sfx_impact_sandbag_v4.wav"
+    ],
+    "sfx_impact_water": [
+      "variants/sfx_impact_water_v2.wav",
+      "variants/sfx_impact_water_v3.wav",
+      "variants/sfx_impact_water_v4.wav"
+    ],
+    "sfx_impact_wood": [
+      "variants/sfx_impact_wood_v2.wav",
+      "variants/sfx_impact_wood_v3.wav",
+      "variants/sfx_impact_wood_v4.wav"
+    ],
+    "sfx_k54_shot": [
+      "variants/sfx_k54_shot_v2.wav",
+      "variants/sfx_k54_shot_v3.wav",
+      "variants/sfx_k54_shot_v4.wav",
+      "variants/sfx_k54_shot_v5.wav"
+    ],
+    "sfx_k54_shot_far": [
+      "variants/sfx_k54_shot_far_v2.wav"
+    ],
+    "sfx_m79_shot": [
+      "variants/sfx_m79_shot_v2.wav"
+    ],
+    "sfx_mortar_whistle": [
+      "variants/sfx_mortar_whistle_v2.wav",
+      "variants/sfx_mortar_whistle_v3.wav"
+    ],
+    "sfx_player_hurt_heavy": [
+      "variants/sfx_player_hurt_heavy_v2.wav"
+    ],
+    "sfx_player_hurt_light": [
+      "variants/sfx_player_hurt_light_v2.wav"
+    ],
+    "sfx_rpd_mech": [
+      "variants/sfx_rpd_mech_v2.wav",
+      "variants/sfx_rpd_mech_v3.wav",
+      "variants/sfx_rpd_mech_v4.wav"
+    ],
+    "sfx_rpd_shot": [
+      "variants/sfx_rpd_shot_v2.wav",
+      "variants/sfx_rpd_shot_v3.wav",
+      "variants/sfx_rpd_shot_v4.wav",
+      "variants/sfx_rpd_shot_v5.wav",
+      "variants/sfx_rpd_shot_v6.wav"
+    ],
+    "sfx_rpd_shot_far": [
+      "variants/sfx_rpd_shot_far_v2.wav",
+      "variants/sfx_rpd_shot_far_v3.wav",
+      "variants/sfx_rpd_shot_far_v4.wav"
+    ],
+    "sfx_shell_casing": [
+      "variants/sfx_shell_casing_v2.wav",
+      "variants/sfx_shell_casing_v3.wav",
+      "variants/sfx_shell_casing_v4.wav"
+    ],
+    "sfx_shell_casing_dirt": [
+      "variants/sfx_shell_casing_dirt_v2.wav",
+      "variants/sfx_shell_casing_dirt_v3.wav",
+      "variants/sfx_shell_casing_dirt_v4.wav"
+    ],
+    "sfx_shell_casing_water": [
+      "variants/sfx_shell_casing_water_v2.wav",
+      "variants/sfx_shell_casing_water_v3.wav",
+      "variants/sfx_shell_casing_water_v4.wav"
+    ],
+    "sfx_tail_heavy_indoor": [
+      "variants/sfx_tail_heavy_indoor_v2.wav",
+      "variants/sfx_tail_heavy_indoor_v3.wav"
+    ],
+    "sfx_tail_heavy_valley": [
+      "variants/sfx_tail_heavy_valley_v2.wav",
+      "variants/sfx_tail_heavy_valley_v3.wav"
+    ],
+    "sfx_tail_launcher": [
+      "variants/sfx_tail_launcher_v2.wav",
+      "variants/sfx_tail_launcher_v3.wav"
+    ],
+    "sfx_tail_launcher_indoor": [
+      "variants/sfx_tail_launcher_indoor_v2.wav",
+      "variants/sfx_tail_launcher_indoor_v3.wav"
+    ],
+    "sfx_tail_pistol": [
+      "variants/sfx_tail_pistol_v2.wav",
+      "variants/sfx_tail_pistol_v3.wav"
+    ],
+    "sfx_tail_pistol_indoor": [
+      "variants/sfx_tail_pistol_indoor_v2.wav",
+      "variants/sfx_tail_pistol_indoor_v3.wav"
+    ],
+    "sfx_tail_rifle_indoor": [
+      "variants/sfx_tail_rifle_indoor_v2.wav",
+      "variants/sfx_tail_rifle_indoor_v3.wav"
+    ],
+    "sfx_tail_rifle_jungle": [
+      "variants/sfx_tail_rifle_jungle_v2.wav",
+      "variants/sfx_tail_rifle_jungle_v3.wav"
+    ],
+    "sfx_tail_rifle_urban": [
+      "variants/sfx_tail_rifle_urban_v2.wav",
+      "variants/sfx_tail_rifle_urban_v3.wav"
+    ],
+    "sfx_tank_cannon": [
+      "variants/sfx_tank_cannon_v2.wav"
+    ],
+    "sfx_thunder_close": [
+      "variants/sfx_thunder_close_v2.wav"
+    ],
+    "sfx_thunder_distant": [
+      "variants/sfx_thunder_distant_v2.wav"
     ]
   },
-  "radio_vo": {
-    "toàn tiểu đội 3 triển khai thao ": "vo/radio/radio_ch00_o1_start.ogg",
-    "toàn tiểu đội 3 triển khai thao trường thực địa!": "vo/radio/radio_ch00_o1_start.ogg",
-    "đã dọn sạch toán tuần tra! tuyến": "vo/radio/radio_ch00_o1_complete.ogg",
-    "đã dọn sạch toán tuần tra! tuyến bắc xuất hiện l": "vo/radio/radio_ch00_o1_complete.ogg",
-    "lô cốt gỗ đất án ngữ tuyến bắc c": "vo/radio/radio_ch00_o2_start.ogg",
-    "lô cốt gỗ đất án ngữ tuyến bắc có ổ dshk yểm trợ": "vo/radio/radio_ch00_o2_start.ogg",
-    "xuất sắc! lô cốt mục tiêu đã sập": "vo/radio/radio_ch00_o2_complete.ogg",
-    "xuất sắc! lô cốt mục tiêu đã sập hoàn toàn. tiểu": "vo/radio/radio_ch00_o2_complete.ogg",
-    "báo động toàn chốt! địch vượt bi": "vo/radio/radio_ch01_o1_start.ogg",
-    "báo động toàn chốt! địch vượt biên tập kích tron": "vo/radio/radio_ch01_o1_start.ogg",
-    "đợt xung phong đầu của chúng bị ": "vo/radio/radio_ch01_o1_complete.ogg",
-    "đợt xung phong đầu của chúng bị bẻ gãy rồi! phía": "vo/radio/radio_ch01_o1_complete.ogg",
-    "phát hiện địch trên tháp canh cá": "vo/radio/radio_ch01_o2_start.ogg",
-    "phát hiện địch trên tháp canh cánh phải và ổ dsh": "vo/radio/radio_ch01_o2_start.ogg",
-    "tháp canh đổ sập rồi! hỏa điểm c": "vo/radio/radio_ch01_o2_complete.ogg",
-    "tháp canh đổ sập rồi! hỏa điểm cao bị xóa sổ, to": "vo/radio/radio_ch01_o2_complete.ogg",
-    "tuyến cuối của chúng ngay sân cộ": "vo/radio/radio_ch01_o3_start.ogg",
-    "tuyến cuối của chúng ngay sân cột cờ phía bắc! c": "vo/radio/radio_ch01_o3_start.ogg",
-    "chốt xa mát đã trở về tay ta! to": "vo/radio/radio_ch01_o3_complete.ogg",
-    "chốt xa mát đã trở về tay ta! toàn tiểu đội củng": "vo/radio/radio_ch01_o3_complete.ogg",
-    "sư đoàn 302 đã phát lệnh tổng ph": "vo/radio/radio_ch02_o1_start.ogg",
-    "sư đoàn 302 đã phát lệnh tổng phản kích! cẩn thậ": "vo/radio/radio_ch02_o1_start.ogg",
-    "quét sạch ổ phục kích đầu đường ": "vo/radio/radio_ch02_o1_complete.ogg",
-    "quét sạch ổ phục kích đầu đường mòn rồi! phía tr": "vo/radio/radio_ch02_o1_complete.ogg",
-    "lô cốt gỗ đất án ngữ giữa trục đ": "vo/radio/radio_ch02_o2_start.ogg",
-    "lô cốt gỗ đất án ngữ giữa trục đường! đạn súng t": "vo/radio/radio_ch02_o2_start.ogg",
-    "lô cốt lò gò nổ tung rồi! tranh ": "vo/radio/radio_ch02_o2_complete.ogg",
-    "lô cốt lò gò nổ tung rồi! tranh thủ khói bụi chư": "vo/radio/radio_ch02_o2_complete.ogg",
-    "trên đồi phía trước địch có khẩu": "vo/radio/radio_ch02_o3_start.ogg",
-    "trên đồi phía trước địch có khẩu đội cối 82mm đa": "vo/radio/radio_ch02_o3_start.ogg",
-    "điểm cao lò gò đã thuộc về ta! t": "vo/radio/radio_ch02_o3_complete.ogg",
-    "điểm cao lò gò đã thuộc về ta! toàn tuyến rừng k": "vo/radio/radio_ch02_o3_complete.ogg",
-    "ổ đại liên 12.7mm địch đang quét": "vo/radio/radio_ch03_o1_start.ogg",
-    "ổ đại liên 12.7mm địch đang quét rát qua sân gạc": "vo/radio/radio_ch03_o1_start.ogg",
-    "ổ đại liên câm họng rồi! nghe ti": "vo/radio/radio_ch03_o1_complete.ogg",
-    "ổ đại liên câm họng rồi! nghe tiếng đạn cối địch": "vo/radio/radio_ch03_o1_complete.ogg",
-    "trận địa cối 82mm của chúng đặt ": "vo/radio/radio_ch03_o2_start.ogg",
-    "trận địa cối 82mm của chúng đặt ngay phía sau ha": "vo/radio/radio_ch03_o2_start.ogg",
-    "khẩu đội cối địch tan xác rồi! p": "vo/radio/radio_ch03_o2_complete.ogg",
-    "khẩu đội cối địch tan xác rồi! phía bắc là cổng ": "vo/radio/radio_ch03_o2_complete.ogg",
-    "phá bức tường chắn cuối cùng rồi": "vo/radio/radio_ch03_o3_start.ogg",
-    "phá bức tường chắn cuối cùng rồi tràn qua cổng c": "vo/radio/radio_ch03_o3_start.ogg",
-    "chùa tam bửu đã an toàn! gọi quâ": "vo/radio/radio_ch03_o3_complete.ogg",
-    "chùa tam bửu đã an toàn! gọi quân y và đội cứu h": "vo/radio/radio_ch03_o3_complete.ogg",
-    "xe tăng t-54 và m113 của ta đã v": "vo/radio/radio_ch04_o1_start.ogg",
-    "xe tăng t-54 và m113 của ta đã vào đội hình! dọn": "vo/radio/radio_ch04_o1_start.ogg",
-    "bờ nam sạch bóng địch! bên kia s": "vo/radio/radio_ch04_o1_complete.ogg",
-    "bờ nam sạch bóng địch! bên kia sông có xe thiết ": "vo/radio/radio_ch04_o1_complete.ogg",
-    "thiết giáp m113 địch chắn ngay b": "vo/radio/radio_ch04_o2_start.ogg",
-    "thiết giáp m113 địch chắn ngay bờ bắc! phối hợp ": "vo/radio/radio_ch04_o2_start.ogg",
-    "thiết giáp địch bốc cháy dữ dội ": "vo/radio/radio_ch04_o2_complete.ogg",
-    "thiết giáp địch bốc cháy dữ dội rồi! toàn tiểu đ": "vo/radio/radio_ch04_o2_complete.ogg",
-    "tất cả tràn qua cầu phao! đè bẹp": "vo/radio/radio_ch04_o3_start.ogg",
-    "tất cả tràn qua cầu phao! đè bẹp tuyến phòng ngự": "vo/radio/radio_ch04_o3_start.ogg",
-    "đầu cầu bến sỏi đã nằm trọn tron": "vo/radio/radio_ch04_o3_complete.ogg",
-    "đầu cầu bến sỏi đã nằm trọn trong tay ta! đại qu": "vo/radio/radio_ch04_o3_complete.ogg",
-    "thần tốc tiến vào phnôm pênh! th": "vo/radio/radio_ch05_o1_start.ogg",
-    "thần tốc tiến vào phnôm pênh! thiết giáp m113 đị": "vo/radio/radio_ch05_o1_start.ogg",
-    "thiết giáp địch thành đống sắt v": "vo/radio/radio_ch05_o1_complete.ogg",
-    "thiết giáp địch thành đống sắt vụn rồi! phía trư": "vo/radio/radio_ch05_o1_complete.ogg",
-    "hầm chỉ huy địch nằm ngay giữa đ": "vo/radio/radio_ch05_o2_start.ogg",
-    "hầm chỉ huy địch nằm ngay giữa đại lộ, có đại li": "vo/radio/radio_ch05_o2_start.ogg",
-    "hầm chỉ huy sụp đổ rồi! cổng quả": "vo/radio/radio_ch05_o2_complete.ogg",
-    "hầm chỉ huy sụp đổ rồi! cổng quảng trường giải p": "vo/radio/radio_ch05_o2_complete.ogg",
-    "vượt cổng đá tiến vào quảng trườ": "vo/radio/radio_ch05_o3_start.ogg",
-    "vượt cổng đá tiến vào quảng trường giải phóng! q": "vo/radio/radio_ch05_o3_start.ogg",
-    "pháo sáng chiến thắng đã rực sán": "vo/radio/radio_ch05_o3_complete.ogg",
-    "pháo sáng chiến thắng đã rực sáng trên bầu trời ": "vo/radio/radio_ch05_o3_complete.ogg",
-    "rõ! tiểu đội 3 xung phong, tiến ": "vo/radio/radio_squad_order_advance_01.ogg",
-    "rõ! tiểu đội 3 xung phong, tiến lên chiếm lĩnh t": "vo/radio/radio_squad_order_advance_01.ogg",
-    "nhận lệnh! tản rộng hai cánh, vậ": "vo/radio/radio_squad_order_advance_02.ogg",
-    "nhận lệnh! tản rộng hai cánh, vận động từ công s": "vo/radio/radio_squad_order_advance_02.ogg",
-    "tiểu đội bão lửa tiến công! giữ ": "vo/radio/radio_squad_order_advance_03.ogg",
-    "tiểu đội bão lửa tiến công! giữ cự ly, yểm trợ c": "vo/radio/radio_squad_order_advance_03.ogg",
-    "rõ rồi quan-31! anh em cơ động l": "vo/radio/radio_squad_order_advance_04.ogg",
-    "rõ rồi quan-31! anh em cơ động lên điểm cao ngay": "vo/radio/radio_squad_order_advance_04.ogg",
-    "để rpd lo! đang trải hỏa lực chế": "vo/radio/radio_squad_order_suppress_01.ogg",
-    "để rpd lo! đang trải hỏa lực chế áp ghìm đầu địc": "vo/radio/radio_squad_order_suppress_01.ogg",
-    "nhận lệnh chế áp! địch không ngó": "vo/radio/radio_squad_order_suppress_02.ogg",
-    "nhận lệnh chế áp! địch không ngóc đầu lên nổi đâ": "vo/radio/radio_squad_order_suppress_02.ogg",
-    "khai hỏa chế áp toàn tuyến! giữ ": "vo/radio/radio_squad_order_suppress_03.ogg",
-    "khai hỏa chế áp toàn tuyến! giữ nhịp bắn, ép chú": "vo/radio/radio_squad_order_suppress_03.ogg",
-    "nam-32 đang kéo cò liên thanh! t": "vo/radio/radio_squad_order_suppress_04.ogg",
-    "nam-32 đang kéo cò liên thanh! tranh thủ cơ động": "vo/radio/radio_squad_order_suppress_04.ogg",
-    "rõ! toàn tiểu đội triển khai côn": "vo/radio/radio_squad_order_hold_01.ogg",
-    "rõ! toàn tiểu đội triển khai công sự, giữ chặt v": "vo/radio/radio_squad_order_hold_01.ogg",
-    "nhận lệnh phòng ngự! đứng chân t": "vo/radio/radio_squad_order_hold_02.ogg",
-    "nhận lệnh phòng ngự! đứng chân tại chỗ, kiểm soá": "vo/radio/radio_squad_order_hold_02.ogg",
-    "bám chặt trận địa! không cho một": "vo/radio/radio_squad_order_hold_03.ogg",
-    "bám chặt trận địa! không cho một tên địch nào vư": "vo/radio/radio_squad_order_hold_03.ogg",
-    "đã vào vị trí chốt giữ! sẵn sàng": "vo/radio/radio_squad_order_hold_04.ogg",
-    "đã vào vị trí chốt giữ! sẵn sàng đánh bật mọi đợ": "vo/radio/radio_squad_order_hold_04.ogg",
-    "ném khói ngay! chờ màn khói bung": "vo/radio/radio_squad_order_smoke_01.ogg",
-    "ném khói ngay! chờ màn khói bung dày rồi anh em ": "vo/radio/radio_squad_order_smoke_01.ogg",
-    "rõ! lựu đạn khói đã rời tay, che": "vo/radio/radio_squad_order_smoke_02.ogg",
-    "rõ! lựu đạn khói đã rời tay, che kín tầm nhìn ổ ": "vo/radio/radio_squad_order_smoke_02.ogg",
-    "đang thả màn khói chiến thuật ph": "vo/radio/radio_squad_order_smoke_03.ogg",
-    "đang thả màn khói chiến thuật phía trước! chuẩn ": "vo/radio/radio_squad_order_smoke_03.ogg",
-    "khói mù đang phủ kín giao thông ": "vo/radio/radio_squad_order_smoke_04.ogg",
-    "khói mù đang phủ kín giao thông hào, tiến lên dư": "vo/radio/radio_squad_order_smoke_04.ogg",
-    "tránh luồng phụt phía sau! b41 k": "vo/radio/radio_squad_order_breach_01.ogg",
-    "tránh luồng phụt phía sau! b41 khai hỏa phá công": "vo/radio/radio_squad_order_breach_01.ogg",
-    "dung-33 đã lên đạn b41! phá toan": "vo/radio/radio_squad_order_breach_02.ogg",
-    "dung-33 đã lên đạn b41! phá toang lô cốt kia nga": "vo/radio/radio_squad_order_breach_02.ogg",
-    "nhận lệnh mở cửa đột phá! đạn b4": "vo/radio/radio_squad_order_breach_03.ogg",
-    "nhận lệnh mở cửa đột phá! đạn b41 bay rồi, cúi đ": "vo/radio/radio_squad_order_breach_03.ogg",
-    "mục tiêu đã vào kính ngắm b41! c": "vo/radio/radio_squad_order_breach_04.ogg",
-    "mục tiêu đã vào kính ngắm b41! cho chúng nếm mùi": "vo/radio/radio_squad_order_breach_04.ogg",
-    "nhận điểm chỉ thị địch! rpd chuy": "vo/radio/radio_squad_ping_enemy_01.ogg",
-    "nhận điểm chỉ thị địch! rpd chuyển hướng chế áp ": "vo/radio/radio_squad_ping_enemy_01.ogg",
-    "đã thấy mục tiêu quan-31 đánh dấ": "vo/radio/radio_squad_ping_enemy_02.ogg",
-    "đã thấy mục tiêu quan-31 đánh dấu! tản cánh mở g": "vo/radio/radio_squad_ping_enemy_02.ogg",
-    "khóa mục tiêu vừa chỉ thị! tập t": "vo/radio/radio_squad_ping_enemy_03.ogg",
-    "khóa mục tiêu vừa chỉ thị! tập trung hỏa lực dập": "vo/radio/radio_squad_ping_enemy_03.ogg",
-    "rõ tọa độ địch! dung-33 chuẩn bị": "vo/radio/radio_squad_ping_enemy_04.ogg",
-    "rõ tọa độ địch! dung-33 chuẩn bị b41 nếu chúng c": "vo/radio/radio_squad_ping_enemy_04.ogg",
-    "rõ tọa độ cơ động! tiểu đội chia": "vo/radio/radio_squad_ping_move_01.ogg",
-    "rõ tọa độ cơ động! tiểu đội chia hai mũi tiến lê": "vo/radio/radio_squad_ping_move_01.ogg",
-    "nhận vị trí mới! anh em vận động": "vo/radio/radio_squad_ping_move_02.ogg",
-    "nhận vị trí mới! anh em vận động bám gốc cây và ": "vo/radio/radio_squad_ping_move_02.ogg",
-    "đã rõ điểm tập kết! một tổ ghìm ": "vo/radio/radio_squad_ping_move_03.ogg",
-    "đã rõ điểm tập kết! một tổ ghìm hỏa lực, một tổ ": "vo/radio/radio_squad_ping_move_03.ogg",
-    "tiểu đội 3 chuyển tuyến ngay the": "vo/radio/radio_squad_ping_move_04.ogg",
-    "tiểu đội 3 chuyển tuyến ngay theo điểm chỉ thị c": "vo/radio/radio_squad_ping_move_04.ogg",
-    "nam-32 đang ghìm đầu địch! hung-": "vo/radio/radio_squad_bounding_overwatch_01.ogg",
-    "nam-32 đang ghìm đầu địch! hung-30 bật lên chiếm": "vo/radio/radio_squad_bounding_overwatch_01.ogg",
-    "tôi yểm trợ đây, anh em vận động": "vo/radio/radio_squad_bounding_overwatch_02.ogg",
-    "tôi yểm trợ đây, anh em vận động sang cánh trái ": "vo/radio/radio_squad_bounding_overwatch_02.ogg",
-    "đã vào chỗ ẩn nấp! trung liên ch": "vo/radio/radio_squad_bounding_overwatch_03.ogg",
-    "đã vào chỗ ẩn nấp! trung liên chuyển tuyến lên n": "vo/radio/radio_squad_bounding_overwatch_03.ogg",
-    "phát hiện địch phía trước! áo bà": "vo/radio/radio_squad_enemy_spotted_01.ogg",
-    "phát hiện địch phía trước! áo bà ba đen đang bám": "vo/radio/radio_squad_enemy_spotted_01.ogg",
-    "cảnh giác! toán bộ binh địch đan": "vo/radio/radio_squad_enemy_spotted_02.ogg",
-    "cảnh giác! toán bộ binh địch đang di chuyển ở tu": "vo/radio/radio_squad_enemy_spotted_02.ogg",
-    "có hỏa điểm địch! tất cả tìm vật": "vo/radio/radio_squad_enemy_spotted_03.ogg",
-    "có hỏa điểm địch! tất cả tìm vật che khuất và ch": "vo/radio/radio_squad_enemy_spotted_03.ogg",
-    "địch xuất hiện bên cánh! nhắm ch": "vo/radio/radio_squad_enemy_spotted_04.ogg",
-    "địch xuất hiện bên cánh! nhắm chắc mục tiêu, kha": "vo/radio/radio_squad_enemy_spotted_04.ogg",
-    "hạ gọn một mục tiêu! tiếp tục qu": "vo/radio/radio_squad_enemy_killed_01.ogg",
-    "hạ gọn một mục tiêu! tiếp tục quét sạch khu vực ": "vo/radio/radio_squad_enemy_killed_01.ogg",
-    "một tên địch đã bị tiêu diệt! gi": "vo/radio/radio_squad_enemy_killed_02.ogg",
-    "một tên địch đã bị tiêu diệt! giữ vững nhịp tiến": "vo/radio/radio_squad_enemy_killed_02.ogg",
-    "trúng đích rồi! hỏa điểm kia vừa": "vo/radio/radio_squad_enemy_killed_03.ogg",
-    "trúng đích rồi! hỏa điểm kia vừa im bặt!": "vo/radio/radio_squad_enemy_killed_03.ogg",
-    "hạ gục mục tiêu phía trước! đề p": "vo/radio/radio_squad_enemy_killed_04.ogg",
-    "hạ gục mục tiêu phía trước! đề phòng địch phản k": "vo/radio/radio_squad_enemy_killed_04.ogg",
-    "trúng đạn rồi! tôi bị thương nặn": "vo/radio/radio_squad_squad_downed_01.ogg",
-    "trúng đạn rồi! tôi bị thương nặng, cần đồng đội ": "vo/radio/radio_squad_squad_downed_01.ogg",
-    "á! không đứng dậy được nữa, quan": "vo/radio/radio_squad_squad_downed_02.ogg",
-    "á! không đứng dậy được nữa, quan-31 kéo tôi khỏi": "vo/radio/radio_squad_squad_downed_02.ogg",
-    "địch bắn rát quá, tôi gục rồi! a": "vo/radio/radio_squad_squad_downed_03.ogg",
-    "địch bắn rát quá, tôi gục rồi! ai đó yểm trợ và ": "vo/radio/radio_squad_squad_downed_03.ogg",
-    "bị thương rồi đồng đội ơi! kéo t": "vo/radio/radio_squad_squad_downed_04.ogg",
-    "bị thương rồi đồng đội ơi! kéo tôi vào sau bờ đấ": "vo/radio/radio_squad_squad_downed_04.ogg",
-    "cố lên quan-31! tung khói che rồ": "vo/radio/radio_squad_reviving_player_01.ogg",
-    "cố lên quan-31! tung khói che rồi, tôi chạy tới ": "vo/radio/radio_squad_reviving_player_01.ogg",
-    "gắng chịu đau nhé đồng đội! tôi ": "vo/radio/radio_squad_reviving_player_02.ogg",
-    "gắng chịu đau nhé đồng đội! tôi đang áp sát để b": "vo/radio/radio_squad_reviving_player_02.ogg",
-    "đừng bỏ cuộc! dung-33 tới rồi, n": "vo/radio/radio_squad_reviving_player_03.ogg",
-    "đừng bỏ cuộc! dung-33 tới rồi, nằm yên để tôi cầ": "vo/radio/radio_squad_reviving_player_03.ogg",
-    "đang vào cứu quan-31! anh em bắn": "vo/radio/radio_squad_reviving_player_04.ogg",
-    "đang vào cứu quan-31! anh em bắn yểm trợ mạnh lê": "vo/radio/radio_squad_reviving_player_04.ogg",
-    "cảm ơn quan-31! kéo tôi ra khỏi ": "vo/radio/radio_squad_player_revived_me_01.ogg",
-    "cảm ơn quan-31! kéo tôi ra khỏi chỗ chết đúng lú": "vo/radio/radio_squad_player_revived_me_01.ogg",
-    "ổn rồi, tôi đứng dậy chiến đấu t": "vo/radio/radio_squad_player_revived_me_02.ogg",
-    "ổn rồi, tôi đứng dậy chiến đấu tiếp được! nợ anh": "vo/radio/radio_squad_player_revived_me_02.ogg",
-    "băng xong rồi, cảm ơn đồng đội! ": "vo/radio/radio_squad_player_revived_me_03.ogg",
-    "băng xong rồi, cảm ơn đồng đội! trả đủ món nợ nà": "vo/radio/radio_squad_player_revived_me_03.ogg",
-    "sức lực hồi lại rồi! tiểu đội 3 ": "vo/radio/radio_squad_player_revived_me_04.ogg",
-    "sức lực hồi lại rồi! tiểu đội 3 tiếp tục xung ph": "vo/radio/radio_squad_player_revived_me_04.ogg",
-    "bắt lấy băng đạn này quan-31! đừ": "vo/radio/radio_squad_resupply_ammo_01.ogg",
-    "bắt lấy băng đạn này quan-31! đừng để súng cạn đ": "vo/radio/radio_squad_resupply_ammo_01.ogg",
-    "nam-32 tiếp đạn đây! nạp đầy cơ ": "vo/radio/radio_squad_resupply_ammo_02.ogg",
-    "nam-32 tiếp đạn đây! nạp đầy cơ số rồi đánh tiếp": "vo/radio/radio_squad_resupply_ammo_02.ogg",
-    "đạn dự trữ và lựu đạn bổ sung đâ": "vo/radio/radio_squad_resupply_ammo_03.ogg",
-    "đạn dự trữ và lựu đạn bổ sung đây! chia nhau mà ": "vo/radio/radio_squad_resupply_ammo_03.ogg",
-    "nhận tiếp tế đi quan-31! rpd tôi": "vo/radio/radio_squad_resupply_ammo_04.ogg",
-    "nhận tiếp tế đi quan-31! rpd tôi vẫn còn đầy băn": "vo/radio/radio_squad_resupply_ammo_04.ogg",
-    "bão lửa gọi trận địa cối 82 ly! ": "vo/radio/radio_squad_mortar_calling_01.ogg",
-    "bão lửa gọi trận địa cối 82 ly! đã khóa tọa độ m": "vo/radio/radio_squad_mortar_calling_01.ogg",
-    "trận địa pháo cối nghe rõ không?": "vo/radio/radio_squad_mortar_calling_02.ogg",
-    "trận địa pháo cối nghe rõ không? tọa độ đã chốt,": "vo/radio/radio_squad_mortar_calling_02.ogg",
-    "cối 82 ly xác nhận! đạn đang rời": "vo/radio/radio_squad_mortar_calling_03.ogg",
-    "cối 82 ly xác nhận! đạn đang rời nòng, toàn tiểu": "vo/radio/radio_squad_mortar_calling_03.ogg",
-    "khóa xong mục tiêu qua ống nhòm!": "vo/radio/radio_squad_mortar_calling_04.ogg",
-    "khóa xong mục tiêu qua ống nhòm! yêu cầu hỏa lực": "vo/radio/radio_squad_mortar_calling_04.ogg",
-    "đạn cối nổ trùm mục tiêu rồi! cô": "vo/radio/radio_squad_mortar_impact_01.ogg",
-    "đạn cối nổ trùm mục tiêu rồi! công sự địch tan h": "vo/radio/radio_squad_mortar_impact_01.ogg",
-    "trúng giữa trận địa địch! tranh ": "vo/radio/radio_squad_mortar_impact_02.ogg",
-    "trúng giữa trận địa địch! tranh thủ khói bụi còn": "vo/radio/radio_squad_mortar_impact_02.ogg",
-    "loạt đạn cối 82 ly quá chính xác": "vo/radio/radio_squad_mortar_impact_03.ogg",
-    "loạt đạn cối 82 ly quá chính xác! hỏa lực địch b": "vo/radio/radio_squad_mortar_impact_03.ogg",
-    "pháo cối vừa dọn sạch tuyến trướ": "vo/radio/radio_squad_mortar_impact_04.ogg",
-    "pháo cối vừa dọn sạch tuyến trước! toàn tiểu đội": "vo/radio/radio_squad_mortar_impact_04.ogg",
-    "lô cốt địch vỡ toang rồi! tràn v": "vo/radio/radio_squad_bunker_breached_01.ogg",
-    "lô cốt địch vỡ toang rồi! tràn vào thanh toán nố": "vo/radio/radio_squad_bunker_breached_01.ogg",
-    "công sự bị đánh sập hoàn toàn! đ": "vo/radio/radio_squad_bunker_breached_02.ogg",
-    "công sự bị đánh sập hoàn toàn! đường tiến công đ": "vo/radio/radio_squad_bunker_breached_02.ogg",
-    "phá hủy thành công hỏa điểm kiên": "vo/radio/radio_squad_bunker_breached_03.ogg",
-    "phá hủy thành công hỏa điểm kiên cố! giữ tốc độ ": "vo/radio/radio_squad_bunker_breached_03.ogg",
-    "cửa mở đã thông! tiểu đội 3 áp s": "vo/radio/radio_squad_bunker_breached_04.ogg",
-    "cửa mở đã thông! tiểu đội 3 áp sát chiếm giữ khu": "vo/radio/radio_squad_bunker_breached_04.ogg",
-    "xe tăng t-54 của ta đang tiến lê": "vo/radio/radio_squad_tank_support_01.ogg",
-    "xe tăng t-54 của ta đang tiến lên! bám sát sườn ": "vo/radio/radio_squad_tank_support_01.ogg",
-    "chiến xa chi viện tới rồi! hỏa l": "vo/radio/radio_squad_tank_support_02.ogg",
-    "chiến xa chi viện tới rồi! hỏa lực pháo 100 ly đ": "vo/radio/radio_squad_tank_support_02.ogg",
-    "phối hợp chặt với bộ binh cơ giớ": "vo/radio/radio_squad_tank_support_03.ogg",
-    "phối hợp chặt với bộ binh cơ giới! bảo vệ hai bê": "vo/radio/radio_squad_tank_support_03.ogg",
-    "có t-54 dẫn đầu đội hình! địch k": "vo/radio/radio_squad_tank_support_04.ogg",
-    "có t-54 dẫn đầu đội hình! địch không còn cửa giữ": "vo/radio/radio_squad_tank_support_04.ogg"
+  "ambience_loops": {
+    "amb_jungle_border": "ambience/amb_jungle_border.ogg",
+    "amb_jungle_insects": "ambience/amb_jungle_insects.ogg",
+    "amb_weather_rain_heavy": "ambience/amb_weather_rain_heavy.ogg",
+    "amb_weather_rain_light": "ambience/amb_weather_rain_light.ogg",
+    "amb_distant_war": "ambience/amb_distant_war.ogg",
+    "sfx_radio_static": "ambience/sfx_radio_static.ogg",
+    "amb_heartbeat_loop": "ambience/amb_heartbeat_loop.ogg",
+    "amb_tinnitus_loop": "ambience/amb_tinnitus_loop.ogg",
+    "mus_stealth_loop": "ambience/mus_stealth_loop.ogg",
+    "mus_combat_loop": "ambience/mus_combat_loop.ogg"
   },
-  "radio_vo_exact": {
-    "Toàn Tiểu đội 3 triển khai thao trường thực địa! Kiểm tra chế độ bắn, lợi dụng bao cát và bụi rậm quét sạch toán tuần tra phía trước!": "vo/radio/radio_ch00_o1_start.ogg",
-    "Đã dọn sạch toán tuần tra! Tuyến bắc xuất hiện lô cốt gỗ đất cùng ổ đại liên DShK, sẵn sàng kiểm thử B41 và cối 82mm!": "vo/radio/radio_ch00_o1_complete.ogg",
-    "Lô cốt gỗ đất án ngữ tuyến bắc có ổ DShK yểm trợ! Đánh dấu mục tiêu cho Tiểu đội 3 hoặc dùng B41 phá sập lô cốt ngay QUAN-31!": "vo/radio/radio_ch00_o2_start.ogg",
-    "Xuất sắc! Lô cốt mục tiêu đã sập hoàn toàn. Tiểu đội 3 hoàn thành diễn tập thực địa và sẵn sàng ra trận!": "vo/radio/radio_ch00_o2_complete.ogg",
-    "Báo động toàn chốt! Địch vượt biên tập kích trong màn mưa đêm! Bám tuyến bao cát giữ chặt cửa khẩu!": "vo/radio/radio_ch01_o1_start.ogg",
-    "Đợt xung phong đầu của chúng bị bẻ gãy rồi! Phía trước địch đang chiếm tháp canh gỗ và đặt đại liên!": "vo/radio/radio_ch01_o1_complete.ogg",
-    "Phát hiện địch trên tháp canh cánh phải và ổ DShK cánh trái! Dùng B41 hoặc thổi tung thùng xăng chân tháp ngay QUAN-31!": "vo/radio/radio_ch01_o2_start.ogg",
-    "Tháp canh đổ sập rồi! Hỏa điểm cao bị xóa sổ, toàn tiểu đội vượt cổng chốt tiến lên giành lại cột cờ!": "vo/radio/radio_ch01_o2_complete.ogg",
-    "Tuyến cuối của chúng ngay sân cột cờ phía bắc! Có lô cốt gỗ cánh trái, ném khói áp sát và chiếm lại chốt Xa Mát!": "vo/radio/radio_ch01_o3_start.ogg",
-    "Chốt Xa Mát đã trở về tay ta! Toàn tiểu đội củng cố công sự, báo về Trung đoàn: biên giới Tây Ninh vẫn đứng vững!": "vo/radio/radio_ch01_o3_complete.ogg",
-    "Sư đoàn 302 đã phát lệnh tổng phản kích! Cẩn thận hai bên bìa rừng khộp phía trước, có dấu hiệu phục kích!": "vo/radio/radio_ch02_o1_start.ogg",
-    "Quét sạch ổ phục kích đầu đường mòn rồi! Phía trước lộ ra lô cốt gỗ đất cực kiên cố có đại liên DShK bảo vệ!": "vo/radio/radio_ch02_o1_complete.ogg",
-    "Lô cốt gỗ đất án ngữ giữa trục đường! Đạn súng trường khó xuyên, dùng B41 hoặc chỉ thị cối 82mm đập tan nó ngay!": "vo/radio/radio_ch02_o2_start.ogg",
-    "Lô cốt Lò Gò nổ tung rồi! Tranh thủ khói bụi chưa tan, toàn tiểu đội xung phong đánh chiếm đồi biên giới phía bắc!": "vo/radio/radio_ch02_o2_complete.ogg",
-    "Trên đồi phía trước địch có khẩu đội cối 82mm đang chỉnh tầm! Áp sát nhanh, không cho chúng kịp bắn chặn!": "vo/radio/radio_ch02_o3_start.ogg",
-    "Điểm cao Lò Gò đã thuộc về ta! Toàn tuyến rừng khộp được khai thông cho đại quân Sư đoàn 302 tiến lên!": "vo/radio/radio_ch02_o3_complete.ogg",
-    "Ổ đại liên 12.7mm địch đang quét rát qua sân gạch phía trước! Phá tường gạch mở lối đánh thọc sườn, cứu lấy thị trấn Ba Chúc!": "vo/radio/radio_ch03_o1_start.ogg",
-    "Ổ đại liên câm họng rồi! Nghe tiếng đạn cối địch đề-pa ngay sân sau cổng tam quan, tiến lên dập tắt chúng ngay!": "vo/radio/radio_ch03_o1_complete.ogg",
-    "Trận địa cối 82mm của chúng đặt ngay phía sau hai bức tường gạch! Bắn nổ thùng xăng giữa trận địa để thổi bay khẩu đội!": "vo/radio/radio_ch03_o2_start.ogg",
-    "Khẩu đội cối địch tan xác rồi! Phía bắc là cổng chùa Tam Bửu, đồng bào đang kẹt bên trong, xung phong!": "vo/radio/radio_ch03_o2_complete.ogg",
-    "Phá bức tường chắn cuối cùng rồi tràn qua cổng chùa Tam Bửu! Không cho bất kỳ tên địch nào tiến vào sân chùa!": "vo/radio/radio_ch03_o3_start.ogg",
-    "Chùa Tam Bửu đã an toàn! Gọi quân y và đội cứu hộ tiến vào ngay. Ba Chúc đã được giải phóng!": "vo/radio/radio_ch03_o3_complete.ogg",
-    "Xe tăng T-54 và M113 của ta đã vào đội hình! Dọn sạch địch ở bờ nam để bảo vệ cầu phao gỗ Bến Sỏi!": "vo/radio/radio_ch04_o1_start.ogg",
-    "Bờ nam sạch bóng địch! Bên kia sông có xe thiết giáp M113 Khmer Đỏ đang xả đạn 12.7mm vào cầu phao!": "vo/radio/radio_ch04_o1_complete.ogg",
-    "Thiết giáp M113 địch chắn ngay bờ bắc! Phối hợp cùng pháo 100mm của T-54 và khóa B41 hạ gục nó ngay QUAN-31!": "vo/radio/radio_ch04_o2_start.ogg",
-    "Thiết giáp địch bốc cháy dữ dội rồi! Toàn tiểu đội bám sát sườn T-54 xung phong vượt cầu phao sang bờ bắc!": "vo/radio/radio_ch04_o2_complete.ogg",
-    "Tất cả tràn qua cầu phao! Đè bẹp tuyến phòng ngự bờ bắc để mở cửa tiến quân qua biên giới!": "vo/radio/radio_ch04_o3_start.ogg",
-    "Đầu cầu Bến Sỏi đã nằm trọn trong tay ta! Đại quân cơ giới đang ùn ùn vượt sông Vàm Cỏ Đông tiến thẳng về phía trước!": "vo/radio/radio_ch04_o3_complete.ogg",
-    "Thần tốc tiến vào Phnôm Pênh! Thiết giáp M113 địch đang chặn giữa đại lộ, phối hợp T-54 thổi tung nó ngay!": "vo/radio/radio_ch05_o1_start.ogg",
-    "Thiết giáp địch thành đống sắt vụn rồi! Phía trước là hầm chỉ huy cửa ngõ của chúng, hỏa lực rất dày!": "vo/radio/radio_ch05_o1_complete.ogg",
-    "Hầm chỉ huy địch nằm ngay giữa đại lộ, có đại liên và tháp canh yểm trợ! Gọi pháo cối 82mm hoặc bắn B41 thẳng vào công sự!": "vo/radio/radio_ch05_o2_start.ogg",
-    "Hầm chỉ huy sụp đổ rồi! Cổng Quảng trường Giải phóng ngay trước mặt, toàn tiểu đội 3 xung phong trận cuối!": "vo/radio/radio_ch05_o2_complete.ogg",
-    "Vượt cổng đá tiến vào Quảng trường Giải phóng! Quét sạch ổ kháng cự cuối cùng và bắn pháo sáng báo tin thắng lợi!": "vo/radio/radio_ch05_o3_start.ogg",
-    "Pháo sáng chiến thắng đã rực sáng trên bầu trời Phnôm Pênh! Ngày 7 tháng 1 năm 1979 — hoàn thành xuất sắc nhiệm vụ, Tiểu đội 3 Bão Lửa!": "vo/radio/radio_ch05_o3_complete.ogg",
-    "Rõ! Tiểu đội 3 xung phong, tiến lên chiếm lĩnh tuyến trước!": "vo/radio/radio_squad_order_advance_01.ogg",
-    "Nhận lệnh! Tản rộng hai cánh, vận động từ công sự này sang công sự khác!": "vo/radio/radio_squad_order_advance_02.ogg",
-    "Tiểu đội Bão Lửa tiến công! Giữ cự ly, yểm trợ chéo cho nhau!": "vo/radio/radio_squad_order_advance_03.ogg",
-    "Rõ rồi QUAN-31! Anh em cơ động lên điểm cao ngay!": "vo/radio/radio_squad_order_advance_04.ogg",
-    "Để RPD lo! Đang trải hỏa lực chế áp ghìm đầu địch xuống!": "vo/radio/radio_squad_order_suppress_01.ogg",
-    "Nhận lệnh chế áp! Địch không ngóc đầu lên nổi đâu, anh em tiến đi!": "vo/radio/radio_squad_order_suppress_02.ogg",
-    "Khai hỏa chế áp toàn tuyến! Giữ nhịp bắn, ép chúng núp sâu vào công sự!": "vo/radio/radio_squad_order_suppress_03.ogg",
-    "NAM-32 đang kéo cò liên thanh! Tranh thủ cơ động sang sườn phải đi!": "vo/radio/radio_squad_order_suppress_04.ogg",
-    "Rõ! Toàn tiểu đội triển khai công sự, giữ chặt vị trí này!": "vo/radio/radio_squad_order_hold_01.ogg",
-    "Nhận lệnh phòng ngự! Đứng chân tại chỗ, kiểm soát các hướng tiếp cận!": "vo/radio/radio_squad_order_hold_02.ogg",
-    "Bám chặt trận địa! Không cho một tên địch nào vượt qua phòng tuyến!": "vo/radio/radio_squad_order_hold_03.ogg",
-    "Đã vào vị trí chốt giữ! Sẵn sàng đánh bật mọi đợt phản kích!": "vo/radio/radio_squad_order_hold_04.ogg",
-    "Ném khói ngay! Chờ màn khói bung dày rồi anh em băng qua!": "vo/radio/radio_squad_order_smoke_01.ogg",
-    "Rõ! Lựu đạn khói đã rời tay, che kín tầm nhìn ổ súng địch!": "vo/radio/radio_squad_order_smoke_02.ogg",
-    "Đang thả màn khói chiến thuật phía trước! Chuẩn bị cơ động!": "vo/radio/radio_squad_order_smoke_03.ogg",
-    "Khói mù đang phủ kín giao thông hào, tiến lên dưới lớp khói che!": "vo/radio/radio_squad_order_smoke_04.ogg",
-    "Tránh luồng phụt phía sau! B41 khai hỏa phá công sự địch!": "vo/radio/radio_squad_order_breach_01.ogg",
-    "DUNG-33 đã lên đạn B41! Phá toang lô cốt kia ngay lập tức!": "vo/radio/radio_squad_order_breach_02.ogg",
-    "Nhận lệnh mở cửa đột phá! Đạn B41 bay rồi, cúi đầu xuống!": "vo/radio/radio_squad_order_breach_03.ogg",
-    "Mục tiêu đã vào kính ngắm B41! Cho chúng nếm mùi hỏa tiễn!": "vo/radio/radio_squad_order_breach_04.ogg",
-    "Nhận điểm chỉ thị địch! RPD chuyển hướng chế áp mục tiêu ngay!": "vo/radio/radio_squad_ping_enemy_01.ogg",
-    "Đã thấy mục tiêu QUAN-31 đánh dấu! Tản cánh mở góc bắn!": "vo/radio/radio_squad_ping_enemy_02.ogg",
-    "Khóa mục tiêu vừa chỉ thị! Tập trung hỏa lực dập tắt ổ súng đó!": "vo/radio/radio_squad_ping_enemy_03.ogg",
-    "Rõ tọa độ địch! DUNG-33 chuẩn bị B41 nếu chúng có xe bọc thép!": "vo/radio/radio_squad_ping_enemy_04.ogg",
-    "Rõ tọa độ cơ động! Tiểu đội chia hai mũi tiến lên chiếm vật che!": "vo/radio/radio_squad_ping_move_01.ogg",
-    "Nhận vị trí mới! Anh em vận động bám gốc cây và bờ đất tiến lên!": "vo/radio/radio_squad_ping_move_02.ogg",
-    "Đã rõ điểm tập kết! Một tổ ghìm hỏa lực, một tổ bật lên chiếm chốt!": "vo/radio/radio_squad_ping_move_03.ogg",
-    "Tiểu đội 3 chuyển tuyến ngay theo điểm chỉ thị của QUAN-31!": "vo/radio/radio_squad_ping_move_04.ogg",
-    "NAM-32 đang ghìm đầu địch! HUNG-30 bật lên chiếm gốc cây phía trước!": "vo/radio/radio_squad_bounding_overwatch_01.ogg",
-    "Tôi yểm trợ đây, anh em vận động sang cánh trái đi!": "vo/radio/radio_squad_bounding_overwatch_02.ogg",
-    "Đã vào chỗ ẩn nấp! Trung liên chuyển tuyến lên ngay đi!": "vo/radio/radio_squad_bounding_overwatch_03.ogg",
-    "Phát hiện địch phía trước! Áo bà ba đen đang bám sau hàng cây!": "vo/radio/radio_squad_enemy_spotted_01.ogg",
-    "Cảnh giác! Toán bộ binh địch đang di chuyển ở tuyến hỏa lực trước mặt!": "vo/radio/radio_squad_enemy_spotted_02.ogg",
-    "Có hỏa điểm địch! Tất cả tìm vật che khuất và chuẩn bị nổ súng!": "vo/radio/radio_squad_enemy_spotted_03.ogg",
-    "Địch xuất hiện bên cánh! Nhắm chắc mục tiêu, khai hỏa điểm xạ!": "vo/radio/radio_squad_enemy_spotted_04.ogg",
-    "Hạ gọn một mục tiêu! Tiếp tục quét sạch khu vực còn lại!": "vo/radio/radio_squad_enemy_killed_01.ogg",
-    "Một tên địch đã bị tiêu diệt! Giữ vững nhịp tiến công!": "vo/radio/radio_squad_enemy_killed_02.ogg",
-    "Trúng đích rồi! Hỏa điểm kia vừa im bặt!": "vo/radio/radio_squad_enemy_killed_03.ogg",
-    "Hạ gục mục tiêu phía trước! Đề phòng địch phản kích từ hai sườn!": "vo/radio/radio_squad_enemy_killed_04.ogg",
-    "Trúng đạn rồi! Tôi bị thương nặng, cần đồng đội kéo vào chỗ kín!": "vo/radio/radio_squad_squad_downed_01.ogg",
-    "Á! Không đứng dậy được nữa, QUAN-31 kéo tôi khỏi làn đạn với!": "vo/radio/radio_squad_squad_downed_02.ogg",
-    "Địch bắn rát quá, tôi gục rồi! Ai đó yểm trợ và băng bó giúp!": "vo/radio/radio_squad_squad_downed_03.ogg",
-    "Bị thương rồi đồng đội ơi! Kéo tôi vào sau bờ đất gấp!": "vo/radio/radio_squad_squad_downed_04.ogg",
-    "Cố lên QUAN-31! Tung khói che rồi, tôi chạy tới kéo anh ngay!": "vo/radio/radio_squad_reviving_player_01.ogg",
-    "Gắng chịu đau nhé đồng đội! Tôi đang áp sát để băng bó cho anh!": "vo/radio/radio_squad_reviving_player_02.ogg",
-    "Đừng bỏ cuộc! DUNG-33 tới rồi, nằm yên để tôi cầm máu ngay!": "vo/radio/radio_squad_reviving_player_03.ogg",
-    "Đang vào cứu QUAN-31! Anh em bắn yểm trợ mạnh lên!": "vo/radio/radio_squad_reviving_player_04.ogg",
-    "Cảm ơn QUAN-31! Kéo tôi ra khỏi chỗ chết đúng lúc lắm!": "vo/radio/radio_squad_player_revived_me_01.ogg",
-    "Ổn rồi, tôi đứng dậy chiến đấu tiếp được! Nợ anh một mạng đấy!": "vo/radio/radio_squad_player_revived_me_02.ogg",
-    "Băng xong rồi, cảm ơn đồng đội! Trả đủ món nợ này cho lũ địch thôi!": "vo/radio/radio_squad_player_revived_me_03.ogg",
-    "Sức lực hồi lại rồi! Tiểu đội 3 tiếp tục xung phong!": "vo/radio/radio_squad_player_revived_me_04.ogg",
-    "Bắt lấy băng đạn này QUAN-31! Đừng để súng cạn đạn giữa trận!": "vo/radio/radio_squad_resupply_ammo_01.ogg",
-    "NAM-32 tiếp đạn đây! Nạp đầy cơ số rồi đánh tiếp cho chắc tay!": "vo/radio/radio_squad_resupply_ammo_02.ogg",
-    "Đạn dự trữ và lựu đạn bổ sung đây! Chia nhau mà dùng nhé đồng đội!": "vo/radio/radio_squad_resupply_ammo_03.ogg",
-    "Nhận tiếp tế đi QUAN-31! RPD tôi vẫn còn đầy băng dự phòng!": "vo/radio/radio_squad_resupply_ammo_04.ogg",
-    "Bão Lửa gọi trận địa cối 82 ly! Đã khóa tọa độ mục tiêu, bắn gấp 5 phát!": "vo/radio/radio_squad_mortar_calling_01.ogg",
-    "Trận địa pháo cối nghe rõ không? Tọa độ đã chốt, trút đạn xuống điểm chỉ thị!": "vo/radio/radio_squad_mortar_calling_02.ogg",
-    "Cối 82 ly xác nhận! Đạn đang rời nòng, toàn tiểu đội giữ khoảng cách an toàn!": "vo/radio/radio_squad_mortar_calling_03.ogg",
-    "Khóa xong mục tiêu qua ống nhòm! Yêu cầu hỏa lực cối 82 ly hủy diệt ngay!": "vo/radio/radio_squad_mortar_calling_04.ogg",
-    "Đạn cối nổ trùm mục tiêu rồi! Công sự địch tan hoang cả mảng!": "vo/radio/radio_squad_mortar_impact_01.ogg",
-    "Trúng giữa trận địa địch! Tranh thủ khói bụi còn mù mịt, xung phong!": "vo/radio/radio_squad_mortar_impact_02.ogg",
-    "Loạt đạn cối 82 ly quá chính xác! Hỏa lực địch bị dập tắt hoàn toàn!": "vo/radio/radio_squad_mortar_impact_03.ogg",
-    "Pháo cối vừa dọn sạch tuyến trước! Toàn tiểu đội tràn lên chiếm chốt!": "vo/radio/radio_squad_mortar_impact_04.ogg",
-    "Lô cốt địch vỡ toang rồi! Tràn vào thanh toán nốt tàn quân!": "vo/radio/radio_squad_bunker_breached_01.ogg",
-    "Công sự bị đánh sập hoàn toàn! Đường tiến công đã rộng mở!": "vo/radio/radio_squad_bunker_breached_02.ogg",
-    "Phá hủy thành công hỏa điểm kiên cố! Giữ tốc độ đột phá!": "vo/radio/radio_squad_bunker_breached_03.ogg",
-    "Cửa mở đã thông! Tiểu đội 3 áp sát chiếm giữ khu vực ngay!": "vo/radio/radio_squad_bunker_breached_04.ogg",
-    "Xe tăng T-54 của ta đang tiến lên! Bám sát sườn giáp thép mà xung kích!": "vo/radio/radio_squad_tank_support_01.ogg",
-    "Chiến xa chi viện tới rồi! Hỏa lực pháo 100 ly đang dọn đường phía trước!": "vo/radio/radio_squad_tank_support_02.ogg",
-    "Phối hợp chặt với bộ binh cơ giới! Bảo vệ hai bên sườn xe tăng khỏi B40 địch!": "vo/radio/radio_squad_tank_support_03.ogg",
-    "Có T-54 dẫn đầu đội hình! Địch không còn cửa giữ tuyến phòng ngự nữa!": "vo/radio/radio_squad_tank_support_04.ogg"
-  },
-  "radio_vo_by_id": {
-    "obj_ch00_01_start": "vo/radio/radio_ch00_o1_start.ogg",
-    "obj_ch00_01_complete": "vo/radio/radio_ch00_o1_complete.ogg",
-    "obj_ch00_02_start": "vo/radio/radio_ch00_o2_start.ogg",
-    "obj_ch00_02_complete": "vo/radio/radio_ch00_o2_complete.ogg",
-    "obj_ch01_01_start": "vo/radio/radio_ch01_o1_start.ogg",
-    "obj_ch01_01_complete": "vo/radio/radio_ch01_o1_complete.ogg",
-    "obj_ch01_02_start": "vo/radio/radio_ch01_o2_start.ogg",
-    "obj_ch01_02_complete": "vo/radio/radio_ch01_o2_complete.ogg",
-    "obj_ch01_03_start": "vo/radio/radio_ch01_o3_start.ogg",
-    "obj_ch01_03_complete": "vo/radio/radio_ch01_o3_complete.ogg",
-    "obj_ch02_01_start": "vo/radio/radio_ch02_o1_start.ogg",
-    "obj_ch02_01_complete": "vo/radio/radio_ch02_o1_complete.ogg",
-    "obj_ch02_02_start": "vo/radio/radio_ch02_o2_start.ogg",
-    "obj_ch02_02_complete": "vo/radio/radio_ch02_o2_complete.ogg",
-    "obj_ch02_03_start": "vo/radio/radio_ch02_o3_start.ogg",
-    "obj_ch02_03_complete": "vo/radio/radio_ch02_o3_complete.ogg",
-    "obj_ch03_01_start": "vo/radio/radio_ch03_o1_start.ogg",
-    "obj_ch03_01_complete": "vo/radio/radio_ch03_o1_complete.ogg",
-    "obj_ch03_02_start": "vo/radio/radio_ch03_o2_start.ogg",
-    "obj_ch03_02_complete": "vo/radio/radio_ch03_o2_complete.ogg",
-    "obj_ch03_03_start": "vo/radio/radio_ch03_o3_start.ogg",
-    "obj_ch03_03_complete": "vo/radio/radio_ch03_o3_complete.ogg",
-    "obj_ch04_01_start": "vo/radio/radio_ch04_o1_start.ogg",
-    "obj_ch04_01_complete": "vo/radio/radio_ch04_o1_complete.ogg",
-    "obj_ch04_02_start": "vo/radio/radio_ch04_o2_start.ogg",
-    "obj_ch04_02_complete": "vo/radio/radio_ch04_o2_complete.ogg",
-    "obj_ch04_03_start": "vo/radio/radio_ch04_o3_start.ogg",
-    "obj_ch04_03_complete": "vo/radio/radio_ch04_o3_complete.ogg",
-    "obj_ch05_01_start": "vo/radio/radio_ch05_o1_start.ogg",
-    "obj_ch05_01_complete": "vo/radio/radio_ch05_o1_complete.ogg",
-    "obj_ch05_02_start": "vo/radio/radio_ch05_o2_start.ogg",
-    "obj_ch05_02_complete": "vo/radio/radio_ch05_o2_complete.ogg",
-    "obj_ch05_03_start": "vo/radio/radio_ch05_o3_start.ogg",
-    "obj_ch05_03_complete": "vo/radio/radio_ch05_o3_complete.ogg",
-    "squad_order_advance_1": "vo/radio/radio_squad_order_advance_01.ogg",
-    "squad_order_advance_2": "vo/radio/radio_squad_order_advance_02.ogg",
-    "squad_order_advance_3": "vo/radio/radio_squad_order_advance_03.ogg",
-    "squad_order_advance_4": "vo/radio/radio_squad_order_advance_04.ogg",
-    "squad_order_suppress_1": "vo/radio/radio_squad_order_suppress_01.ogg",
-    "squad_order_suppress_2": "vo/radio/radio_squad_order_suppress_02.ogg",
-    "squad_order_suppress_3": "vo/radio/radio_squad_order_suppress_03.ogg",
-    "squad_order_suppress_4": "vo/radio/radio_squad_order_suppress_04.ogg",
-    "squad_order_hold_1": "vo/radio/radio_squad_order_hold_01.ogg",
-    "squad_order_hold_2": "vo/radio/radio_squad_order_hold_02.ogg",
-    "squad_order_hold_3": "vo/radio/radio_squad_order_hold_03.ogg",
-    "squad_order_hold_4": "vo/radio/radio_squad_order_hold_04.ogg",
-    "squad_order_smoke_1": "vo/radio/radio_squad_order_smoke_01.ogg",
-    "squad_order_smoke_2": "vo/radio/radio_squad_order_smoke_02.ogg",
-    "squad_order_smoke_3": "vo/radio/radio_squad_order_smoke_03.ogg",
-    "squad_order_smoke_4": "vo/radio/radio_squad_order_smoke_04.ogg",
-    "squad_order_breach_1": "vo/radio/radio_squad_order_breach_01.ogg",
-    "squad_order_breach_2": "vo/radio/radio_squad_order_breach_02.ogg",
-    "squad_order_breach_3": "vo/radio/radio_squad_order_breach_03.ogg",
-    "squad_order_breach_4": "vo/radio/radio_squad_order_breach_04.ogg",
-    "squad_ping_enemy_1": "vo/radio/radio_squad_ping_enemy_01.ogg",
-    "squad_ping_enemy_2": "vo/radio/radio_squad_ping_enemy_02.ogg",
-    "squad_ping_enemy_3": "vo/radio/radio_squad_ping_enemy_03.ogg",
-    "squad_ping_enemy_4": "vo/radio/radio_squad_ping_enemy_04.ogg",
-    "squad_ping_move_1": "vo/radio/radio_squad_ping_move_01.ogg",
-    "squad_ping_move_2": "vo/radio/radio_squad_ping_move_02.ogg",
-    "squad_ping_move_3": "vo/radio/radio_squad_ping_move_03.ogg",
-    "squad_ping_move_4": "vo/radio/radio_squad_ping_move_04.ogg",
-    "squad_bounding_overwatch_1": "vo/radio/radio_squad_bounding_overwatch_01.ogg",
-    "squad_bounding_overwatch_2": "vo/radio/radio_squad_bounding_overwatch_02.ogg",
-    "squad_bounding_overwatch_3": "vo/radio/radio_squad_bounding_overwatch_03.ogg",
-    "squad_enemy_spotted_1": "vo/radio/radio_squad_enemy_spotted_01.ogg",
-    "squad_enemy_spotted_2": "vo/radio/radio_squad_enemy_spotted_02.ogg",
-    "squad_enemy_spotted_3": "vo/radio/radio_squad_enemy_spotted_03.ogg",
-    "squad_enemy_spotted_4": "vo/radio/radio_squad_enemy_spotted_04.ogg",
-    "squad_enemy_killed_1": "vo/radio/radio_squad_enemy_killed_01.ogg",
-    "squad_enemy_killed_2": "vo/radio/radio_squad_enemy_killed_02.ogg",
-    "squad_enemy_killed_3": "vo/radio/radio_squad_enemy_killed_03.ogg",
-    "squad_enemy_killed_4": "vo/radio/radio_squad_enemy_killed_04.ogg",
-    "squad_squad_downed_1": "vo/radio/radio_squad_squad_downed_01.ogg",
-    "squad_squad_downed_2": "vo/radio/radio_squad_squad_downed_02.ogg",
-    "squad_squad_downed_3": "vo/radio/radio_squad_squad_downed_03.ogg",
-    "squad_squad_downed_4": "vo/radio/radio_squad_squad_downed_04.ogg",
-    "squad_reviving_player_1": "vo/radio/radio_squad_reviving_player_01.ogg",
-    "squad_reviving_player_2": "vo/radio/radio_squad_reviving_player_02.ogg",
-    "squad_reviving_player_3": "vo/radio/radio_squad_reviving_player_03.ogg",
-    "squad_reviving_player_4": "vo/radio/radio_squad_reviving_player_04.ogg",
-    "squad_player_revived_me_1": "vo/radio/radio_squad_player_revived_me_01.ogg",
-    "squad_player_revived_me_2": "vo/radio/radio_squad_player_revived_me_02.ogg",
-    "squad_player_revived_me_3": "vo/radio/radio_squad_player_revived_me_03.ogg",
-    "squad_player_revived_me_4": "vo/radio/radio_squad_player_revived_me_04.ogg",
-    "squad_resupply_ammo_1": "vo/radio/radio_squad_resupply_ammo_01.ogg",
-    "squad_resupply_ammo_2": "vo/radio/radio_squad_resupply_ammo_02.ogg",
-    "squad_resupply_ammo_3": "vo/radio/radio_squad_resupply_ammo_03.ogg",
-    "squad_resupply_ammo_4": "vo/radio/radio_squad_resupply_ammo_04.ogg",
-    "squad_mortar_calling_1": "vo/radio/radio_squad_mortar_calling_01.ogg",
-    "squad_mortar_calling_2": "vo/radio/radio_squad_mortar_calling_02.ogg",
-    "squad_mortar_calling_3": "vo/radio/radio_squad_mortar_calling_03.ogg",
-    "squad_mortar_calling_4": "vo/radio/radio_squad_mortar_calling_04.ogg",
-    "squad_mortar_impact_1": "vo/radio/radio_squad_mortar_impact_01.ogg",
-    "squad_mortar_impact_2": "vo/radio/radio_squad_mortar_impact_02.ogg",
-    "squad_mortar_impact_3": "vo/radio/radio_squad_mortar_impact_03.ogg",
-    "squad_mortar_impact_4": "vo/radio/radio_squad_mortar_impact_04.ogg",
-    "squad_bunker_breached_1": "vo/radio/radio_squad_bunker_breached_01.ogg",
-    "squad_bunker_breached_2": "vo/radio/radio_squad_bunker_breached_02.ogg",
-    "squad_bunker_breached_3": "vo/radio/radio_squad_bunker_breached_03.ogg",
-    "squad_bunker_breached_4": "vo/radio/radio_squad_bunker_breached_04.ogg",
-    "squad_tank_support_1": "vo/radio/radio_squad_tank_support_01.ogg",
-    "squad_tank_support_2": "vo/radio/radio_squad_tank_support_02.ogg",
-    "squad_tank_support_3": "vo/radio/radio_squad_tank_support_03.ogg",
-    "squad_tank_support_4": "vo/radio/radio_squad_tank_support_04.ogg"
-  },
-  "radio_vo_by_callsign": {
-    "HUNG-30": [
-      "vo/radio/radio_ch00_o1_start.ogg",
-      "vo/radio/radio_ch00_o2_complete.ogg",
-      "vo/radio/radio_ch01_o1_start.ogg",
-      "vo/radio/radio_ch01_o1_complete.ogg",
-      "vo/radio/radio_ch01_o3_start.ogg",
-      "vo/radio/radio_ch01_o3_complete.ogg",
-      "vo/radio/radio_ch02_o1_start.ogg",
-      "vo/radio/radio_ch02_o2_complete.ogg",
-      "vo/radio/radio_ch02_o3_complete.ogg",
-      "vo/radio/radio_ch03_o1_start.ogg",
-      "vo/radio/radio_ch03_o3_start.ogg",
-      "vo/radio/radio_ch03_o3_complete.ogg",
-      "vo/radio/radio_ch04_o1_start.ogg",
-      "vo/radio/radio_ch04_o2_complete.ogg",
-      "vo/radio/radio_ch04_o3_start.ogg",
-      "vo/radio/radio_ch04_o3_complete.ogg",
-      "vo/radio/radio_ch05_o1_start.ogg",
-      "vo/radio/radio_ch05_o2_complete.ogg",
-      "vo/radio/radio_ch05_o3_start.ogg",
-      "vo/radio/radio_ch05_o3_complete.ogg",
-      "vo/radio/radio_squad_order_advance_01.ogg",
-      "vo/radio/radio_squad_order_advance_02.ogg",
-      "vo/radio/radio_squad_order_suppress_02.ogg",
-      "vo/radio/radio_squad_order_hold_01.ogg",
-      "vo/radio/radio_squad_order_hold_02.ogg",
-      "vo/radio/radio_squad_order_smoke_01.ogg",
-      "vo/radio/radio_squad_order_smoke_04.ogg",
-      "vo/radio/radio_squad_ping_move_01.ogg",
-      "vo/radio/radio_squad_ping_move_04.ogg",
-      "vo/radio/radio_squad_enemy_spotted_01.ogg",
-      "vo/radio/radio_squad_enemy_spotted_04.ogg",
-      "vo/radio/radio_squad_enemy_killed_01.ogg",
-      "vo/radio/radio_squad_enemy_killed_04.ogg",
-      "vo/radio/radio_squad_squad_downed_01.ogg",
-      "vo/radio/radio_squad_squad_downed_04.ogg",
-      "vo/radio/radio_squad_player_revived_me_01.ogg",
-      "vo/radio/radio_squad_player_revived_me_04.ogg",
-      "vo/radio/radio_squad_mortar_calling_01.ogg",
-      "vo/radio/radio_squad_mortar_calling_02.ogg",
-      "vo/radio/radio_squad_mortar_impact_01.ogg",
-      "vo/radio/radio_squad_mortar_impact_04.ogg",
-      "vo/radio/radio_squad_bunker_breached_01.ogg",
-      "vo/radio/radio_squad_bunker_breached_04.ogg",
-      "vo/radio/radio_squad_tank_support_01.ogg",
-      "vo/radio/radio_squad_tank_support_02.ogg",
-      "vo/chatter/chatter_enemy_spotted_hung.ogg",
-      "vo/chatter/chatter_suppressing_hung.ogg",
-      "vo/chatter/chatter_advancing_hung.ogg",
-      "vo/chatter/chatter_flanking_hung.ogg",
-      "vo/chatter/chatter_reloading_hung.ogg",
-      "vo/chatter/chatter_grenade_out_hung.ogg",
-      "vo/chatter/chatter_b41_fire_hung.ogg",
-      "vo/chatter/chatter_enemy_killed_hung.ogg",
-      "vo/chatter/chatter_taking_fire_hung.ogg",
-      "vo/chatter/chatter_downed_hung.ogg",
-      "vo/chatter/chatter_reviving_hung.ogg",
-      "vo/chatter/chatter_resupply_hung.ogg"
-    ],
-    "NAM-32": [
-      "vo/radio/radio_ch00_o1_complete.ogg",
-      "vo/radio/radio_ch01_o2_complete.ogg",
-      "vo/radio/radio_ch02_o1_complete.ogg",
-      "vo/radio/radio_ch02_o3_start.ogg",
-      "vo/radio/radio_ch03_o1_complete.ogg",
-      "vo/radio/radio_ch04_o1_complete.ogg",
-      "vo/radio/radio_ch05_o1_complete.ogg",
-      "vo/radio/radio_squad_order_advance_03.ogg",
-      "vo/radio/radio_squad_order_suppress_01.ogg",
-      "vo/radio/radio_squad_order_suppress_03.ogg",
-      "vo/radio/radio_squad_order_suppress_04.ogg",
-      "vo/radio/radio_squad_order_hold_03.ogg",
-      "vo/radio/radio_squad_order_smoke_02.ogg",
-      "vo/radio/radio_squad_ping_enemy_01.ogg",
-      "vo/radio/radio_squad_ping_enemy_02.ogg",
-      "vo/radio/radio_squad_ping_move_02.ogg",
-      "vo/radio/radio_squad_bounding_overwatch_01.ogg",
-      "vo/radio/radio_squad_bounding_overwatch_02.ogg",
-      "vo/radio/radio_squad_bounding_overwatch_03.ogg",
-      "vo/radio/radio_squad_enemy_spotted_02.ogg",
-      "vo/radio/radio_squad_enemy_killed_02.ogg",
-      "vo/radio/radio_squad_squad_downed_02.ogg",
-      "vo/radio/radio_squad_reviving_player_04.ogg",
-      "vo/radio/radio_squad_player_revived_me_02.ogg",
-      "vo/radio/radio_squad_resupply_ammo_01.ogg",
-      "vo/radio/radio_squad_resupply_ammo_02.ogg",
-      "vo/radio/radio_squad_resupply_ammo_03.ogg",
-      "vo/radio/radio_squad_resupply_ammo_04.ogg",
-      "vo/radio/radio_squad_mortar_calling_03.ogg",
-      "vo/radio/radio_squad_mortar_impact_02.ogg",
-      "vo/radio/radio_squad_bunker_breached_02.ogg",
-      "vo/radio/radio_squad_tank_support_03.ogg",
-      "vo/chatter/chatter_enemy_spotted_nam.ogg",
-      "vo/chatter/chatter_suppressing_nam.ogg",
-      "vo/chatter/chatter_advancing_nam.ogg",
-      "vo/chatter/chatter_flanking_nam.ogg",
-      "vo/chatter/chatter_reloading_nam.ogg",
-      "vo/chatter/chatter_grenade_out_nam.ogg",
-      "vo/chatter/chatter_b41_fire_nam.ogg",
-      "vo/chatter/chatter_enemy_killed_nam.ogg",
-      "vo/chatter/chatter_taking_fire_nam.ogg",
-      "vo/chatter/chatter_downed_nam.ogg",
-      "vo/chatter/chatter_reviving_nam.ogg",
-      "vo/chatter/chatter_resupply_nam.ogg"
-    ],
-    "DUNG-33": [
-      "vo/radio/radio_ch00_o2_start.ogg",
-      "vo/radio/radio_ch01_o2_start.ogg",
-      "vo/radio/radio_ch02_o2_start.ogg",
-      "vo/radio/radio_ch03_o2_start.ogg",
-      "vo/radio/radio_ch03_o2_complete.ogg",
-      "vo/radio/radio_ch04_o2_start.ogg",
-      "vo/radio/radio_ch05_o2_start.ogg",
-      "vo/radio/radio_squad_order_advance_04.ogg",
-      "vo/radio/radio_squad_order_hold_04.ogg",
-      "vo/radio/radio_squad_order_smoke_03.ogg",
-      "vo/radio/radio_squad_order_breach_01.ogg",
-      "vo/radio/radio_squad_order_breach_02.ogg",
-      "vo/radio/radio_squad_order_breach_03.ogg",
-      "vo/radio/radio_squad_order_breach_04.ogg",
-      "vo/radio/radio_squad_ping_enemy_03.ogg",
-      "vo/radio/radio_squad_ping_enemy_04.ogg",
-      "vo/radio/radio_squad_ping_move_03.ogg",
-      "vo/radio/radio_squad_enemy_spotted_03.ogg",
-      "vo/radio/radio_squad_enemy_killed_03.ogg",
-      "vo/radio/radio_squad_squad_downed_03.ogg",
-      "vo/radio/radio_squad_reviving_player_01.ogg",
-      "vo/radio/radio_squad_reviving_player_02.ogg",
-      "vo/radio/radio_squad_reviving_player_03.ogg",
-      "vo/radio/radio_squad_player_revived_me_03.ogg",
-      "vo/radio/radio_squad_mortar_calling_04.ogg",
-      "vo/radio/radio_squad_mortar_impact_03.ogg",
-      "vo/radio/radio_squad_bunker_breached_03.ogg",
-      "vo/radio/radio_squad_tank_support_04.ogg",
-      "vo/chatter/chatter_enemy_spotted_dung.ogg",
-      "vo/chatter/chatter_suppressing_dung.ogg",
-      "vo/chatter/chatter_advancing_dung.ogg",
-      "vo/chatter/chatter_flanking_dung.ogg",
-      "vo/chatter/chatter_reloading_dung.ogg",
-      "vo/chatter/chatter_grenade_out_dung.ogg",
-      "vo/chatter/chatter_b41_fire_dung.ogg",
-      "vo/chatter/chatter_enemy_killed_dung.ogg",
-      "vo/chatter/chatter_taking_fire_dung.ogg",
-      "vo/chatter/chatter_downed_dung.ogg",
-      "vo/chatter/chatter_reviving_dung.ogg",
-      "vo/chatter/chatter_resupply_dung.ogg"
-    ]
-  },
-  "battle_chatter": {
-    "enemy_spotted": {
-      "HUNG-30": [
-        "vo/chatter/chatter_enemy_spotted_hung.ogg"
-      ],
-      "NAM-32": [
-        "vo/chatter/chatter_enemy_spotted_nam.ogg"
-      ],
-      "DUNG-33": [
-        "vo/chatter/chatter_enemy_spotted_dung.ogg"
-      ],
-      "any": [
-        "vo/chatter/chatter_enemy_spotted_hung.ogg",
-        "vo/chatter/chatter_enemy_spotted_nam.ogg",
-        "vo/chatter/chatter_enemy_spotted_dung.ogg"
-      ]
-    },
-    "suppressing": {
-      "HUNG-30": [
-        "vo/chatter/chatter_suppressing_hung.ogg"
-      ],
-      "NAM-32": [
-        "vo/chatter/chatter_suppressing_nam.ogg"
-      ],
-      "DUNG-33": [
-        "vo/chatter/chatter_suppressing_dung.ogg"
-      ],
-      "any": [
-        "vo/chatter/chatter_suppressing_hung.ogg",
-        "vo/chatter/chatter_suppressing_nam.ogg",
-        "vo/chatter/chatter_suppressing_dung.ogg"
-      ]
-    },
-    "advancing": {
-      "HUNG-30": [
-        "vo/chatter/chatter_advancing_hung.ogg"
-      ],
-      "NAM-32": [
-        "vo/chatter/chatter_advancing_nam.ogg"
-      ],
-      "DUNG-33": [
-        "vo/chatter/chatter_advancing_dung.ogg"
-      ],
-      "any": [
-        "vo/chatter/chatter_advancing_hung.ogg",
-        "vo/chatter/chatter_advancing_nam.ogg",
-        "vo/chatter/chatter_advancing_dung.ogg"
-      ]
-    },
-    "flanking": {
-      "HUNG-30": [
-        "vo/chatter/chatter_flanking_hung.ogg"
-      ],
-      "NAM-32": [
-        "vo/chatter/chatter_flanking_nam.ogg"
-      ],
-      "DUNG-33": [
-        "vo/chatter/chatter_flanking_dung.ogg"
-      ],
-      "any": [
-        "vo/chatter/chatter_flanking_hung.ogg",
-        "vo/chatter/chatter_flanking_nam.ogg",
-        "vo/chatter/chatter_flanking_dung.ogg"
-      ]
-    },
-    "reloading": {
-      "HUNG-30": [
-        "vo/chatter/chatter_reloading_hung.ogg"
-      ],
-      "NAM-32": [
-        "vo/chatter/chatter_reloading_nam.ogg"
-      ],
-      "DUNG-33": [
-        "vo/chatter/chatter_reloading_dung.ogg"
-      ],
-      "any": [
-        "vo/chatter/chatter_reloading_hung.ogg",
-        "vo/chatter/chatter_reloading_nam.ogg",
-        "vo/chatter/chatter_reloading_dung.ogg"
-      ]
-    },
-    "grenade_out": {
-      "HUNG-30": [
-        "vo/chatter/chatter_grenade_out_hung.ogg"
-      ],
-      "NAM-32": [
-        "vo/chatter/chatter_grenade_out_nam.ogg"
-      ],
-      "DUNG-33": [
-        "vo/chatter/chatter_grenade_out_dung.ogg"
-      ],
-      "any": [
-        "vo/chatter/chatter_grenade_out_hung.ogg",
-        "vo/chatter/chatter_grenade_out_nam.ogg",
-        "vo/chatter/chatter_grenade_out_dung.ogg"
-      ]
-    },
-    "b41_fire": {
-      "HUNG-30": [
-        "vo/chatter/chatter_b41_fire_hung.ogg"
-      ],
-      "NAM-32": [
-        "vo/chatter/chatter_b41_fire_nam.ogg"
-      ],
-      "DUNG-33": [
-        "vo/chatter/chatter_b41_fire_dung.ogg"
-      ],
-      "any": [
-        "vo/chatter/chatter_b41_fire_hung.ogg",
-        "vo/chatter/chatter_b41_fire_nam.ogg",
-        "vo/chatter/chatter_b41_fire_dung.ogg"
-      ]
-    },
-    "enemy_killed": {
-      "HUNG-30": [
-        "vo/chatter/chatter_enemy_killed_hung.ogg"
-      ],
-      "NAM-32": [
-        "vo/chatter/chatter_enemy_killed_nam.ogg"
-      ],
-      "DUNG-33": [
-        "vo/chatter/chatter_enemy_killed_dung.ogg"
-      ],
-      "any": [
-        "vo/chatter/chatter_enemy_killed_hung.ogg",
-        "vo/chatter/chatter_enemy_killed_nam.ogg",
-        "vo/chatter/chatter_enemy_killed_dung.ogg"
-      ]
-    },
-    "taking_fire": {
-      "HUNG-30": [
-        "vo/chatter/chatter_taking_fire_hung.ogg"
-      ],
-      "NAM-32": [
-        "vo/chatter/chatter_taking_fire_nam.ogg"
-      ],
-      "DUNG-33": [
-        "vo/chatter/chatter_taking_fire_dung.ogg"
-      ],
-      "any": [
-        "vo/chatter/chatter_taking_fire_hung.ogg",
-        "vo/chatter/chatter_taking_fire_nam.ogg",
-        "vo/chatter/chatter_taking_fire_dung.ogg"
-      ]
-    },
-    "downed": {
-      "HUNG-30": [
-        "vo/chatter/chatter_downed_hung.ogg"
-      ],
-      "NAM-32": [
-        "vo/chatter/chatter_downed_nam.ogg"
-      ],
-      "DUNG-33": [
-        "vo/chatter/chatter_downed_dung.ogg"
-      ],
-      "any": [
-        "vo/chatter/chatter_downed_hung.ogg",
-        "vo/chatter/chatter_downed_nam.ogg",
-        "vo/chatter/chatter_downed_dung.ogg"
-      ]
-    },
-    "reviving": {
-      "HUNG-30": [
-        "vo/chatter/chatter_reviving_hung.ogg"
-      ],
-      "NAM-32": [
-        "vo/chatter/chatter_reviving_nam.ogg"
-      ],
-      "DUNG-33": [
-        "vo/chatter/chatter_reviving_dung.ogg"
-      ],
-      "any": [
-        "vo/chatter/chatter_reviving_hung.ogg",
-        "vo/chatter/chatter_reviving_nam.ogg",
-        "vo/chatter/chatter_reviving_dung.ogg"
-      ]
-    },
-    "resupply": {
-      "HUNG-30": [
-        "vo/chatter/chatter_resupply_hung.ogg"
-      ],
-      "NAM-32": [
-        "vo/chatter/chatter_resupply_nam.ogg"
-      ],
-      "DUNG-33": [
-        "vo/chatter/chatter_resupply_dung.ogg"
-      ],
-      "any": [
-        "vo/chatter/chatter_resupply_hung.ogg",
-        "vo/chatter/chatter_resupply_nam.ogg",
-        "vo/chatter/chatter_resupply_dung.ogg"
-      ]
-    }
-  }
+  "radio_vo_by_id": {},
+  "battle_chatter_by_category": {}
 }

@@ -75,6 +75,10 @@ Frozen masks:
   - `ENTERABLE_STILT_HOUSE_GLB = "res://assets/models/env/indochina_stilt_house_enterable.glb"`
   - `ENTERABLE_COLONNADE_GLB = "res://assets/models/env/indochina_colonnade_enterable.glb"`
   - `ENTERABLE_BUNKER_AFRAME_GLB = "res://assets/models/env/indochina_bunker_aframe_enterable.glb"`
+- **v3.10.0 AAA Real-Recording Audio & Dynamic Acoustic Engine Constants (`GameConstants.gd`):**
+  - `AUDIO_HQ_PACK_FORMAT_VERSION = 2` (`AUDIO_HQ_PACK_MIN_FORMAT_VERSION = 2`)
+  - `AUDIO_HDR_DUCK_MAX_DB = -8.5`, `AUDIO_HDR_ATTACK_SEC = 0.015`, `AUDIO_HDR_RELEASE_SEC = 0.34`
+  - `AUDIO_WEAPON_FAR_START_M = 28.0`, `AUDIO_WEAPON_FAR_FULL_M = 75.0`, `AUDIO_INDOOR_TAIL_GAIN_DB = 1.5`
 
 ---
 
@@ -147,3 +151,21 @@ Frozen masks:
 12. **v3.9.0 `SetpieceDirector` JSON Schema:**
     - Chapter JSON `setpieces[]` array entries use the frozen schema: `id` (`String`), `trigger_type` (`String`), `trigger_value` (`Variant`), `zone_pos` (`[x, y, z]`), `zone_radius` (`float`), `once` (`bool`), `actions[]` (`Array[Dictionary]`).
     - AI 2.0 grenade evasion consumes `EventBus.grenade_threat_active(grenade_id, world_pos, blast_radius, faction, fuse_remaining)` and `EventBus.grenade_threat_cleared(grenade_id)`.
+13. **Section 13: v3.10.0 AAA Real-Recording Audio & Dynamic Acoustic Engine Contracts:**
+    - **Base IPA Real-Recording WAV Set (`assets/audio/`, 109 keys, ~8-12 MB, Base `.ipa < 130 MB`):**
+      - 100% real-world CC0 / Public Domain / Royalty-Free recordings mastered via Python studio pipeline (zero synthetic math waveforms).
+      - Preserves all `101` legacy WAV keys and adds `8` new acoustic keys (`total = 109`):
+        - Indoor reflections (`4`): `sfx_tail_rifle_indoor`, `sfx_tail_heavy_indoor`, `sfx_tail_pistol_indoor`, `sfx_tail_launcher_indoor`.
+        - Distance-layered far weapon cracks (`4`): `sfx_akm_shot_far`, `sfx_rpd_shot_far`, `sfx_k54_shot_far`, `sfx_dshk_shot_far`.
+    - **`pack_audio_hq.pck` `v2.0.0` (`dlc-v3.10.0`, ~40-80 MB, 44.1 kHz, strictly Asset-Only):**
+      - `audio_hq_manifest.json` schema fields: `format_version: 2`, `tts_vo_enabled: false`, `source_type: "real_recordings_mastered"`, `radio_vo_by_id: {}`, `battle_chatter_by_category: {}`.
+      - All robotic Vietnamese TTS voiceovers (`vo/radio/` and `vo/chatter/`) are permanently removed (`0` TTS voice files); empty optional schema maps are preserved so real human voice acting can plug in cleanly in Stage B.
+      - Provides `4-6` round-robin real weapon takes per firearm, `30-45s` stereo field ambience loops, real PRC-25 military radio static/squelch recordings, and CC0 tactical atmospheric music, with `0` Asset-Only Gate violations.
+    - **`AudioManager.gd` Dynamic Acoustic Engine Public API & QA Getters:**
+      - `set_level_builder(lb)` — binds active `LevelBuilder` so indoor vs outdoor acoustics query `LevelBuilder.is_point_inside_enterable(world_pos)`.
+      - `get_hdr_duck_db() -> float` — live HDR dynamic mix bus attenuation (bounded by `AUDIO_HDR_DUCK_MAX_DB = -8.5 dB`, `AUDIO_HDR_ATTACK_SEC = 0.015s`, `AUDIO_HDR_RELEASE_SEC = 0.34s`).
+      - `is_position_indoor(world_pos: Vector3) -> bool` — evaluates interior acoustics for weapon reflections (`AUDIO_INDOOR_TAIL_GAIN_DB = +1.5 dB`).
+      - `get_last_shot_indoor() -> bool` — returns whether the most recent shot triggered indoor tail reflections.
+      - `get_last_shot_distance_band() -> String` — returns `"close"`, `"mid"`, or `"far"` using `AUDIO_WEAPON_FAR_START_M = 28.0m` and `AUDIO_WEAPON_FAR_FULL_M = 75.0m`.
+      - `is_tts_vo_enabled() -> bool` — reflects manifest `tts_vo_enabled` (`false` in `v2.0.0`).
+      - `get_audio_pack_version() -> String` — returns mounted `pack_audio_hq` semantic version (e.g. `"2.0.0"`, or `"base"` when unmounted).

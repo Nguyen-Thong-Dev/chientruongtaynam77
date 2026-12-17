@@ -1,7 +1,7 @@
 # Sprint Board — Tay Nam 77 Game Studio
 
-> **Current Shipped Version:** `v3.9.0` + `dlc-v3.9.0` (Stage A Core Milestone 2: Tactical AI 2.0 grenade evasion/flanking & 2-hand 53-bone AI rigs, real 2K PBR + 2K HDRI `pack_hd_textures.pck` v1.1.0 with VRAM ASTC/mipmaps & live Graphics-tab toggle, 3 modular enterable Indochina GLBs verified on `ch00_thao_truong`, reusable `SetpieceDirector` & Mid-Mission Checkpoint engine; `646/646` Headless Waves 1–11 + `263/263` Live Vulkan Wave 8/10/11 PASS, Combat `174–200 / 350` DC, Pause Tab 2 `186 / 350` DC, `0` leaks, Dual QA `PASS` + `PASS_WITH_P2`).
-> **Active Focus:** **Stage A — Open Core Runway (`v3.10.0+`, `ADR-0007`)**. Both `v3.8.0` and `v3.9.0` + `dlc-v3.9.0` are complete and signed off; ready for Founder iPhone playtests and any additional `v3.10.0+` MilSim polish before closing Stage A. **Stage B (Story & World DEM DLCs)** remains deferred (`Version TBD`) until Founder signs off Stage A.
+> **Current Shipped Version:** `v3.10.0` + `dlc-v3.10.0` (Stage A Core AAA Real-Recording Audio Overhaul: 100% pure CC0 1.0 / PD real live-fire & field recordings across `109` Base WAVs `8.03 MiB` + `pack_audio_hq.pck v2.0.0` `257` Asset-Only 44.1 kHz files with 6 real AK-47 takes, 12 real brass casing takes, 38-44s stereo Borneo rainforest/monsoon/war/CC0 music loops, real PRC-25 radio static with 0 robotic TTS voices; `AudioManager.gd` HDR Dynamic Mixing, Indoor vs Outdoor enterable acoustics & Close/Mid/Far distance layers; `700/700` Headless Waves 1-12 + `256/256` Live Vulkan PASS, Combat `190-197 / 350` DC, `0` leaks, Dual QA `PASS_WITH_P2` + `PASS`).
+> **Active Focus:** **Stage A — Open Core Runway (`v3.11.0+`, `ADR-0007`)**. `v3.8.0`, `v3.9.0`, and `v3.10.0` + `dlc-v3.10.0` are complete and signed off; ready for Founder iPhone playtests before queueing `v3.11.0+` or closing Stage A. **Stage B (Story & World DEM DLCs)** remains deferred (`Version TBD`) until Founder signs off Stage A.
 
 ---
 
@@ -11,7 +11,7 @@
 
 | ID | Milestone | Summary | Lead Dept | Supporting Depts |
 | :--- | :---: | :--- | :--- | :--- |
-| `TN-3XX` | `v3.10.0+` | Open Stage A Core Polish Runway (additional MilSim core iterations based on iPhone playtests until Founder Stage Gate sign-off) | All | `qa-gameplay-tester`, `qa-code-auditor` |
+| `TN-3XX` | `v3.11.0+` | Open Stage A Core Polish Runway (additional MilSim core iterations based on iPhone playtests until Founder Stage Gate sign-off) | All | `qa-gameplay-tester`, `qa-code-auditor` |
 
 ---
 
@@ -30,21 +30,25 @@
 ---
 
 ## Ready
-*(Open Stage A runway — awaiting Founder iPhone playtest feedback on `v3.8.0` / `v3.9.0` before queueing `v3.10.0+` or signing off the Stage A Core Gate.)*
+*(Open Stage A runway — awaiting Founder iPhone playtest feedback on `v3.10.0` before queueing `v3.11.0+` or signing off the Stage A Core Gate.)*
 
 ---
 
 ## In Progress
-*(Empty — `v3.9.0` + `dlc-v3.9.0` complete.)*
+*(Empty — `v3.10.0` + `dlc-v3.10.0` complete.)*
 
 ---
 
 ## In QA
-*(Empty — `0` open `P0`/`P1`; dual independent QA sign-off `PASS` + `PASS_WITH_P2`.)*
+*(Empty — `0` open `P0`/`P1`; dual independent QA sign-off `PASS_WITH_P2` + `PASS`.)*
 
 ---
 
 ## Done (Recent Releases)
+- **`v3.10.0` / `dlc-v3.10.0` (2026-12-18) — Stage A Core AAA Real-Recording Audio Overhaul & Dynamic Acoustic Engine (`TN-3A0`..`TN-3A3`):**
+  - **`TN-3A0` / `TN-3A1` (100% Pure CC0 Real-World Recordings & Studio Mastering):** Authored `tools/audio/fetch_real_cc0_audio.py` & `master_aaa_audio.py` (using Blender 5.3 `libsndfile`, Hybrid MilSim + iPhone `85-160 Hz` punch mastering, `0` clips across all `364/364` audio files, `112`-row pure CC0 1.0/PD ledger in `docs/studio/AUDIO_LICENSES.md`) producing **`109` Base IPA real-recording WAVs** (`assets/audio/`, `8.03 MiB`, keeping Base `.ipa < 130 MB`) AND **`pack_audio_hq v2.0.0`** (`257` Asset-Only 44.1 kHz files, `39.55 MiB` raw: `99` SFX WAVs + `146` real multi-take variants incl. 6 AK-47 shots `crest 16.8 dB / bw99 14.1 kHz` & 12 brass casing takes `crest 25.3 dB` + `10` long `38-44s` seamless stereo OGG loops incl. Borneo rainforest, monsoon rain, distant war & CC0 tactical music, plus real PRC-25 radio static/squelch with **`vo/` TTS directory permanently deleted**), plus Before/After HTML5 Audition Board (`scratch/v310_audio_audition.html`).
+  - **`TN-3A2` / `TN-3A3` (`AudioManager.gd` Dynamic Acoustics & `DLCManager` Subfolder Routing):** Added **HDR Dynamic Mixing** (`-8.5 dB` attack `15ms`/release `340ms`, strictly frozen when paused), **Indoor vs Outdoor Acoustics** wired to `BattleLevel` -> `LevelBuilder.is_point_inside_enterable()` (4 dedicated indoor tails), **Close/Mid/Far Distance-Layered Weapon Acoustics** (`28m / 75m`, 4 dedicated far crack streams stripping unreal distant bolt clicks), and zero-TTS PRC-25 radio carrier cues; upgraded `DLCManager.resolve_audio_path()` for `ambience/` & `sfx/` v2.0.0 subfolders.
+  - **Verification:** Dual independent read-only QA sign-off (`qa-code-auditor`: **`PASS_WITH_P2`** `0 P0/P1`, `364/364` waveform & `112/112` CC0 verified; `qa-gameplay-tester`: **`PASS`** `0 P0/P1/P2`), **Wave 1-12 Headless `700/700` PASS**, **Live Vulkan Wave 12 `54/54` + Wave 11 `76/76` + Wave 9 `114/114` + Probe `12/12` PASS**, Combat `190-197 / 350` DC, Pause Tab 3 `208 / 350` DC, `ResourceManagerUI` `309 / 350` DC, `0` orphan leaks, CI upgraded to `[12/12]`.
 - **`v3.9.0` / `dlc-v3.9.0` (2026-12-17) — Stage A Core AI 2.0, Real 2K PBR/HDRI DLC, Enterable Indochina Kit & Setpiece/Checkpoint Engine (`TN-390`..`TN-393`):**
   - **`TN-390` (Tactical AI 2.0 & 2-Hand Character Rigs):** Added `EventBus.grenade_threat_active`/`grenade_threat_cleared` live broadcast (`ProjectileBallistics.gd`), `EVADE_GRENADE` physical sprint escape with `run18 == 0` and dual-side coordinated flanking (`>= 6m` separation) on both `EnemyAIController.gd` & `SquadAIController.gd`, rebuilt `soldier_vn_body.glb` & `enemy_kr_body.glb` (`53` bones, `14` clips, analytical 2-bone left-arm IK reducing handguard error `0.3555m -> 0.0519m`), and added directional 2nd-order spring hit-flinch + smooth `0.14s` crossfades on `CharacterRigAnimator.gd`.
   - **`TN-391` (Real 2K PBR & Sharp 2K HDRI `pack_hd_textures.pck` v1.1.0):** Authored `tools/pipeline/generate_hd_textures_pack.py` producing `29` strictly Asset-Only files (`7` 2K PBR terrain/architecture sets with VRAM ASTC/BPTC `.import` compression + mipmaps saving `-135 MiB` GPU VRAM, `5` 2K HDRIs, preserved `pbr/hd_probe_albedo.png` for Wave 7), added `BtnHDTexturesToggle` in `PauseAndSettingsUI` Tab 2, `.png -> .jpg` DLC fallback in `DLCManager.gd`, and single-pass live zero-restart hot-reload in `EnvironmentLighting.gd` & `LevelBuilder.gd`.

@@ -6,7 +6,7 @@
 ---
 
 ## Open Defects
-*(0 open `P0`, 0 open `P1` as of `v3.9.0` Dual QA sign-off; 4 minor non-blocking cosmetic `P2` polish items documented below.)*
+*(0 open `P0`, 0 open `P1` as of `v3.10.0` Dual QA sign-off; 7 minor non-blocking `P2` polish items documented below.)*
 
 | ID | Sev | Found In | Owner | Summary | Status |
 | :--- | :---: | :---: | :--- | :--- | :---: |
@@ -14,6 +14,9 @@
 | `QA-V38-RPD-INSP` | P2 | `v3.8.0` QA | `art-blender-lead` | Left wrist lightly brushes RPD drum carrying wire loop around `prog 0.45` in `inspect_rpd`. | OPEN |
 | `QA-V38-PRONE-GRAZE` | P2 | `v3.8.0` QA | `eng-ux-av` | Minor ~4px border graze between circular Prone button and ammo pill corner at `1280x720` (`19.5:9` mobile aspect is cleanly separated). | OPEN |
 | `QA-V39-G02` | P2 | `v3.9.0` QA | `art-blender-lead` | Close-up (`1.4m`) `soldier_vn_body.glb` cosmetic polish: floating neck collar torus, low iris eye contrast, and slightly jagged sleeve-to-wrist edge (2-hand AKM grip verified clean). | OPEN |
+| `QA-V310-01` | P2 | `v3.10.0` QA | `eng-ux-av` | Rapidly firing two zero-TTS `play_radio_vo()` cues within `0.42s` lacks a generation token on `radio_close_base` delayed cue (early close click on 2nd carrier; zero leak/loop). | OPEN |
+| `QA-V310-03` | P2 | `v3.10.0` QA | `eng-ux-av` | Base IPA looping `.wav.import` files (`10` tracks) use `finished` callback restart (`edit/loop_mode=0`) rather than native `AudioStreamWAV.LOOP_FORWARD` (HQ OGG mode loops sample-accurately). | OPEN |
+| `QA-V310-04` | P2 | `v3.10.0` QA | `eng-ux-av` | Offline mastering script `tools/audio/master_aaa_audio.py` default CLI paths point to session scratch folder (overridable via CLI args; make portable temp default). | OPEN |
 
 ---
 
@@ -56,3 +59,4 @@
 | `QA-V39-05` | P2 | `v3.9.0` QA | `eng-ai-world` | Colonnade east/west open ends (`X=+-5.0`) lacked step-bevel colliders matching visual `0.16m` ramps. | Added `WestEndBevel` & `EastEndBevel` angled colliders in `LevelBuilder._build_colonnade_enterable_colliders()`. Guard: `test_wave11_v39_core_systems.gd`. | CLOSED |
 | `QA-V39-G01` | P2 | `v3.9.0` QA | `eng-ux-av` | Wide-vista Pause Tab 2 spiked to `359` DC because HUD/RangeBar remained drawn behind translucent pause backdrop. | Added `_hide_gameplay_overlays_for_pause()` / `_restore_gameplay_overlays_after_pause()` in `BattleLevel.gd` (Pause Tab 2 dropped `359 -> 292` wide-vista, `186` standard). Guard: `test_wave11_v39_core_systems.gd`. | CLOSED |
 | `QA-V39-G03` | P2 | `v3.9.0` QA | `eng-ai-world` | Minor fern/grass tuft poked through far edge of `ch00_colonnade_enter_01` brick floor slab. | Widened enterable flat-pockets & added oriented-AABB `_is_near_enterable_footprint()` undergrowth exclusion in `LevelBuilder.gd` (`0` floor poke-through verified in Live Vulkan). | CLOSED |
+| `QA-V310-02` | P2 | `v3.10.0` QA | `eng-ux-av` | `docs/studio/TECH_CONTRACTS.md` documented `""` for unmounted `get_audio_pack_version()` whereas `AudioManager.gd` returns `"base"`. | Aligned `docs/studio/TECH_CONTRACTS.md` Section 13 to specify `"base"` when unmounted. | CLOSED |
