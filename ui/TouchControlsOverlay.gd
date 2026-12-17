@@ -53,6 +53,9 @@ const DEFAULT_HUD_CONTROL_IDS: Array = [
 	"weapon_strip",
 	"bandage",
 	"revive",
+	"lean_left",
+	"lean_right",
+	"inspect",
 ]
 
 # Layout metrics (recomputed on viewport resize or CampaignState HUD layout updates)
@@ -66,7 +69,7 @@ var _safe_rect: Rect2 = Rect2(28.0, 18.0, 1224.0, 680.0)
 
 # Control geometry registries
 var _buttons: Dictionary = {} # ctrl_id -> Dictionary {shape, center, radius, rect, icon, scale, alpha, visible, ...}
-var _control_rects: Dictionary = {} # ctrl_id (all 15 HUD_CONTROL_IDS + weapon_0..2) -> Rect2
+var _control_rects: Dictionary = {} # ctrl_id (all 18 HUD_CONTROL_IDS + weapon_0..2) -> Rect2
 var _hit_order: PackedStringArray = PackedStringArray([
 	"revive",
 	"bandage",
@@ -81,6 +84,9 @@ var _hit_order: PackedStringArray = PackedStringArray([
 	"fire_mode",
 	"ping",
 	"mortar",
+	"lean_left",
+	"lean_right",
+	"inspect",
 	"weapon_0",
 	"weapon_1",
 	"weapon_2",
@@ -121,11 +127,20 @@ var _emitting_fire_state: bool = false
 var _ads_hold_finger: int = -1
 var _ads_hold_mouse: bool = false
 var _emitting_ads_hold: bool = false
+var _lean_left_hold_finger: int = -1
+var _lean_right_hold_finger: int = -1
+var _lean_left_hold_mouse: bool = false
+var _lean_right_hold_mouse: bool = false
+var _sim_lean_left_held: bool = false
+var _sim_lean_right_held: bool = false
+var _emitting_lean_left_hold: bool = false
+var _emitting_lean_right_hold: bool = false
 var _revive_held: bool = false
 var _pressed_buttons: Dictionary = {} # ctrl_id -> int refcount
 
 # Live HUD telemetry states synced strictly from EventBus (Single Source of Truth)
 var _is_ads: bool = false
+var _lean_ratio: float = 0.0
 var _current_stance: int = GameConstants.Stance.STANDING
 var _mortar_active: bool = false
 var _ping_active: bool = false
@@ -158,6 +173,7 @@ var _revive_is_dragging: bool = false
 # Animation timer & signal tracking
 var _anim_time: float = 0.0
 var _last_campaign_touch_pref: bool = true
+var _last_manual_lean_pref: bool = true
 var _was_paused: bool = false
 var _signals_connected: bool = false
 var _cached_eb: Node = null
@@ -202,6 +218,13 @@ func _process(delta: float) -> void:
 			visible = pref
 			if not visible:
 				reset_all_touches()
+	if cs != null and "show_manual_lean_buttons" in cs:
+		var lean_pref: bool = bool(cs.get("show_manual_lean_buttons"))
+		if lean_pref != _last_manual_lean_pref:
+			_last_manual_lean_pref = lean_pref
+			if not lean_pref:
+				_release_all_held_lean_inputs()
+			apply_hud_layout()
 
 	if not is_visible_in_tree() or is_paused:
 		return
@@ -324,6 +347,8 @@ func reset_all_touches() -> void:
 	var had_move: bool = _joystick_active or _joystick_vector.length_squared() > 0.0001 or _joystick_sprinting
 	var had_revive: bool = _revive_held
 	var had_ads_hold: bool = _emitting_ads_hold
+	var had_lean_left: bool = _emitting_lean_left_hold
+	var had_lean_right: bool = _emitting_lean_right_hold
 
 	_touch_roles.clear()
 	_pressed_buttons.clear()
@@ -337,6 +362,12 @@ func reset_all_touches() -> void:
 	_primary_fire_finger = -1
 	_ads_hold_finger = -1
 	_ads_hold_mouse = false
+	_lean_left_hold_finger = -1
+	_lean_right_hold_finger = -1
+	_lean_left_hold_mouse = false
+	_lean_right_hold_mouse = false
+	_sim_lean_left_held = false
+	_sim_lean_right_held = false
 	_mouse_active = false
 	_mouse_role = ""
 	_mouse_ctrl_id = ""
@@ -346,12 +377,18 @@ func reset_all_touches() -> void:
 	_sim_fire_held = false
 	_revive_held = false
 	_emitting_ads_hold = false
+	_emitting_lean_left_hold = false
+	_emitting_lean_right_hold = false
 
 	if had_move:
 		_emit_bus(&"touch_move_vector", [Vector2.ZERO, false])
 	_sync_fire_state()
 	if had_ads_hold:
 		_emit_bus(&"touch_ads_state", [false])
+	if had_lean_left:
+		_emit_bus(&"touch_lean_left_state", [false])
+	if had_lean_right:
+		_emit_bus(&"touch_lean_right_state", [false])
 	if had_revive:
 		_emit_bus(&"touch_interact_state", [false])
 	queue_redraw()
@@ -426,6 +463,32 @@ func simulate_touch_action(action_name: String, pressed: bool) -> void:
 			_set_button_pressed_visual("mortar", pressed)
 			if pressed:
 				_emit_bus(&"touch_mortar_pressed")
+		"lean_left":
+			_set_button_pressed_visual("lean_left", pressed)
+			if _is_lean_hold_mode():
+				_sim_lean_left_held = pressed
+				_sync_lean_hold_states()
+			else:
+				if _sim_lean_left_held:
+					_sim_lean_left_held = false
+					_sync_lean_hold_states()
+				if pressed:
+					_emit_bus(&"touch_lean_toggled", [-1])
+		"lean_right":
+			_set_button_pressed_visual("lean_right", pressed)
+			if _is_lean_hold_mode():
+				_sim_lean_right_held = pressed
+				_sync_lean_hold_states()
+			else:
+				if _sim_lean_right_held:
+					_sim_lean_right_held = false
+					_sync_lean_hold_states()
+				if pressed:
+					_emit_bus(&"touch_lean_toggled", [1])
+		"inspect", "inspect_weapon":
+			_set_button_pressed_visual("inspect", pressed)
+			if pressed:
+				_emit_bus(&"touch_inspect_pressed")
 		"revive", "interact", "drag_revive":
 			_revive_held = pressed
 			_set_button_pressed_visual("revive", pressed)
@@ -465,7 +528,7 @@ func simulate_touch_action(action_name: String, pressed: bool) -> void:
 
 
 # ==============================================================================
-# SAFE-AREA & LIVE CUSTOM LAYOUT BUILDER (15 CONTROLS FROM CAMPAIGNSTATE)
+# SAFE-AREA & LIVE CUSTOM LAYOUT BUILDER (18 CONTROLS FROM CAMPAIGNSTATE)
 # ==============================================================================
 
 func _get_effective_size() -> Vector2:
@@ -559,7 +622,7 @@ func _rebuild_layout() -> void:
 	_control_rects["joystick"] = joy_rect
 	_control_rects["joystick_home"] = joy_rect
 
-	# 2. Circular Action Controls
+	# 2. Circular Action Controls (Combat -> Posture/Peek -> Tactical Utility)
 	_reg_cfg_circle("fire", 42.0 * s, "fire")
 	_reg_cfg_circle("fire_left", 28.0 * s, "fire")
 	_reg_cfg_circle("ads", 32.0 * s, "ads")
@@ -567,6 +630,9 @@ func _rebuild_layout() -> void:
 	_reg_cfg_circle("crouch", 26.0 * s, "crouch")
 	_reg_cfg_circle("prone", 25.0 * s, "prone")
 	_reg_cfg_circle("jump_vault", 27.0 * s, "vault")
+	_reg_cfg_circle("lean_left", 24.0 * s, "lean_left")
+	_reg_cfg_circle("lean_right", 24.0 * s, "lean_right")
+	_reg_cfg_circle("inspect", 22.0 * s, "inspect")
 	_reg_cfg_circle("ping", 26.0 * s, "ping")
 	_reg_cfg_circle("mortar", 27.0 * s, "mortar")
 	_reg_cfg_circle("bandage", 28.0 * s, "bandage")
@@ -687,6 +753,10 @@ func _is_control_config_visible(ctrl_id: String) -> bool:
 func _is_control_currently_active(ctrl_id: String) -> bool:
 	if not _is_control_config_visible(ctrl_id):
 		return false
+	if ctrl_id == "lean_left" or ctrl_id == "lean_right":
+		var cs: Node = _get_campaign_state()
+		if cs != null and "show_manual_lean_buttons" in cs and not bool(cs.get("show_manual_lean_buttons")):
+			return false
 	if ctrl_id == "revive":
 		return _revive_visible
 	if ctrl_id == "bandage":
@@ -866,7 +936,8 @@ func _handle_screen_drag(ev: InputEventScreenDrag) -> void:
 		var delta: Vector2 = pos - prev_pos
 		info["last_pos"] = pos
 		_touch_roles[idx] = info
-		var clamped_delta: Vector2 = delta.limit_length(MAX_LOOK_DELTA_PX)
+		var norm_scale: float = 1280.0 / maxf(_layout_size.x, 320.0)
+		var clamped_delta: Vector2 = (delta * norm_scale).limit_length(MAX_LOOK_DELTA_PX)
 		if clamped_delta.length_squared() > 0.0001:
 			_emit_bus(&"touch_look_delta", [clamped_delta])
 		_mark_viewport_handled()
@@ -928,6 +999,26 @@ func _begin_touch_button(idx: int, ctrl_id: String, pos: Vector2) -> void:
 				_touch_roles[idx] = {"role": "button", "ctrl_id": ctrl_id, "last_pos": pos, "sub_action": ""}
 				_play_ui_click()
 				_emit_bus(&"touch_ads_toggled")
+		"lean_left":
+			if _is_lean_hold_mode():
+				_lean_left_hold_finger = idx
+				_touch_roles[idx] = {"role": "lean_left_hold", "ctrl_id": ctrl_id, "last_pos": pos, "sub_action": ""}
+				_play_ui_click()
+				_sync_lean_hold_states()
+			else:
+				_touch_roles[idx] = {"role": "button", "ctrl_id": ctrl_id, "last_pos": pos, "sub_action": ""}
+				_play_ui_click()
+				_emit_bus(&"touch_lean_toggled", [-1])
+		"lean_right":
+			if _is_lean_hold_mode():
+				_lean_right_hold_finger = idx
+				_touch_roles[idx] = {"role": "lean_right_hold", "ctrl_id": ctrl_id, "last_pos": pos, "sub_action": ""}
+				_play_ui_click()
+				_sync_lean_hold_states()
+			else:
+				_touch_roles[idx] = {"role": "button", "ctrl_id": ctrl_id, "last_pos": pos, "sub_action": ""}
+				_play_ui_click()
+				_emit_bus(&"touch_lean_toggled", [1])
 		"revive":
 			_revive_held = true
 			_touch_roles[idx] = {"role": "revive", "ctrl_id": ctrl_id, "last_pos": pos, "sub_action": ""}
@@ -982,6 +1073,14 @@ func _release_touch_index(idx: int) -> void:
 			if _ads_hold_finger == idx:
 				_ads_hold_finger = -1
 			_sync_ads_hold_state()
+		"lean_left_hold":
+			if _lean_left_hold_finger == idx:
+				_lean_left_hold_finger = -1
+			_sync_lean_hold_states()
+		"lean_right_hold":
+			if _lean_right_hold_finger == idx:
+				_lean_right_hold_finger = -1
+			_sync_lean_hold_states()
 		"revive":
 			_revive_held = _has_active_touch_of_role("revive") or (_mouse_active and _mouse_role == "revive")
 			if not _revive_held:
@@ -1017,6 +1116,26 @@ func _start_mouse_button(ctrl_id: String, pos: Vector2) -> void:
 				_mouse_role = "button"
 				_play_ui_click()
 				_emit_bus(&"touch_ads_toggled")
+		"lean_left":
+			if _is_lean_hold_mode():
+				_mouse_role = "lean_left_hold"
+				_lean_left_hold_mouse = true
+				_play_ui_click()
+				_sync_lean_hold_states()
+			else:
+				_mouse_role = "button"
+				_play_ui_click()
+				_emit_bus(&"touch_lean_toggled", [-1])
+		"lean_right":
+			if _is_lean_hold_mode():
+				_mouse_role = "lean_right_hold"
+				_lean_right_hold_mouse = true
+				_play_ui_click()
+				_sync_lean_hold_states()
+			else:
+				_mouse_role = "button"
+				_play_ui_click()
+				_emit_bus(&"touch_lean_toggled", [1])
 		"revive":
 			_mouse_role = "revive"
 			_revive_held = true
@@ -1051,7 +1170,8 @@ func _drag_mouse_interaction(pos: Vector2) -> void:
 	if _mouse_role == "joystick":
 		_update_joystick_drag(pos)
 	elif _mouse_role == "fire":
-		var delta: Vector2 = (pos - _mouse_last_pos).limit_length(MAX_LOOK_DELTA_PX)
+		var norm_scale: float = 1280.0 / maxf(_layout_size.x, 320.0)
+		var delta: Vector2 = ((pos - _mouse_last_pos) * norm_scale).limit_length(MAX_LOOK_DELTA_PX)
 		_mouse_last_pos = pos
 		if delta.length_squared() > 0.0001:
 			_emit_bus(&"touch_look_delta", [delta])
@@ -1086,6 +1206,12 @@ func _release_mouse_interaction() -> void:
 		"ads_hold":
 			_ads_hold_mouse = false
 			_sync_ads_hold_state()
+		"lean_left_hold":
+			_lean_left_hold_mouse = false
+			_sync_lean_hold_states()
+		"lean_right_hold":
+			_lean_right_hold_mouse = false
+			_sync_lean_hold_states()
 		"revive":
 			_revive_held = _has_active_touch_of_role("revive")
 			if not _revive_held:
@@ -1114,6 +1240,8 @@ func _trigger_instant_button(ctrl_id: String) -> void:
 			_emit_bus(&"touch_bandage_pressed")
 		"mortar":
 			_emit_bus(&"touch_mortar_pressed")
+		"inspect":
+			_emit_bus(&"touch_inspect_pressed")
 		"weapon_0":
 			_active_weapon_slot = 0
 			_emit_bus(&"touch_weapon_slot_pressed", [0])
@@ -1164,6 +1292,13 @@ func _is_ads_hold_mode() -> bool:
 	return false
 
 
+func _is_lean_hold_mode() -> bool:
+	var cs: Node = _get_campaign_state()
+	if cs != null and "lean_hold_mode" in cs:
+		return bool(cs.get("lean_hold_mode"))
+	return false
+
+
 func _sync_fire_state() -> void:
 	var want_fire: bool = _primary_fire_held or _left_fire_held or _sim_fire_held
 	if want_fire != _emitting_fire_state:
@@ -1176,6 +1311,36 @@ func _sync_ads_hold_state() -> void:
 	if want_ads != _emitting_ads_hold:
 		_emitting_ads_hold = want_ads
 		_emit_bus(&"touch_ads_state", [want_ads])
+
+
+func _sync_lean_hold_states() -> void:
+	var want_left: bool = _has_active_touch_of_role("lean_left_hold") or _lean_left_hold_mouse or _sim_lean_left_held
+	if want_left != _emitting_lean_left_hold:
+		_emitting_lean_left_hold = want_left
+		_emit_bus(&"touch_lean_left_state", [want_left])
+	var want_right: bool = _has_active_touch_of_role("lean_right_hold") or _lean_right_hold_mouse or _sim_lean_right_held
+	if want_right != _emitting_lean_right_hold:
+		_emitting_lean_right_hold = want_right
+		_emit_bus(&"touch_lean_right_state", [want_right])
+
+
+func _release_all_held_lean_inputs() -> void:
+	var to_release: Array[int] = []
+	for k_v in _touch_roles.keys():
+		var k_i: int = int(k_v)
+		var info_r: Dictionary = _touch_roles[k_i] as Dictionary
+		var r_str: String = str(info_r.get("role", ""))
+		if r_str == "lean_left_hold" or r_str == "lean_right_hold":
+			to_release.append(k_i)
+	for k_rel in to_release:
+		_release_touch_index(k_rel)
+	if _mouse_active and (_mouse_role == "lean_left_hold" or _mouse_role == "lean_right_hold"):
+		_release_mouse_interaction()
+	if _sim_lean_left_held or _sim_lean_right_held:
+		_sim_lean_left_held = false
+		_sim_lean_right_held = false
+		_sync_lean_hold_states()
+	_emit_bus(&"touch_lean_toggled", [0])
 
 
 func _has_active_touch_of_role(target_role: String) -> bool:
@@ -1263,6 +1428,12 @@ func _draw() -> void:
 		_draw_circle_action("ping", s, _ping_active, COL_CYAN)
 	if _is_control_currently_active("mortar"):
 		_draw_mortar_button(s)
+	if _is_control_currently_active("lean_left"):
+		_draw_circle_action("lean_left", s, _lean_ratio < -0.25, COL_BORDER_BRIGHT)
+	if _is_control_currently_active("lean_right"):
+		_draw_circle_action("lean_right", s, _lean_ratio > 0.25, COL_BORDER_BRIGHT)
+	if _is_control_currently_active("inspect"):
+		_draw_circle_action("inspect", s, false, COL_BORDER_BRIGHT)
 	if _is_control_currently_active("grenade"):
 		_draw_combined_grenade_pill(s, font, text_queue)
 	if _is_control_currently_active("fire_mode"):
@@ -1687,6 +1858,8 @@ func _sync_initial_campaign_state() -> void:
 	if "show_touch_controls" in cs:
 		_last_campaign_touch_pref = bool(cs.get("show_touch_controls"))
 		visible = _last_campaign_touch_pref
+	if "show_manual_lean_buttons" in cs:
+		_last_manual_lean_pref = bool(cs.get("show_manual_lean_buttons"))
 	if "selected_primary_weapon" in cs:
 		var p_id: String = str(cs.get("selected_primary_weapon"))
 		if VectorIconDrawer.has_icon(p_id):
@@ -1710,6 +1883,7 @@ func _get_signal_pairs() -> Array:
 		["weapon_grenade_selected", _on_weapon_grenade_selected],
 		["mortar_designator_toggled", _on_mortar_designator_toggled],
 		["player_stance_changed", _on_player_stance_changed],
+		["player_lean_changed", _on_player_lean_changed],
 		["player_bandage_changed", _on_player_bandage_changed],
 		["tactical_ping_issued", _on_tactical_ping_issued],
 		["tactical_ping_cleared", _on_tactical_ping_cleared],
@@ -1832,6 +2006,11 @@ func _on_mortar_designator_toggled(active: bool) -> void:
 
 func _on_player_stance_changed(new_stance: int, _is_mounted: bool) -> void:
 	_current_stance = new_stance
+	queue_redraw()
+
+
+func _on_player_lean_changed(lean_ratio: float) -> void:
+	_lean_ratio = clampf(lean_ratio, -1.0, 1.0)
 	queue_redraw()
 
 

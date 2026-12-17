@@ -251,7 +251,9 @@ func _run() -> void:
 	print("[1/5] Suite 1: Version, Contracts, Base 101 WAVs & Voice Pools...")
 
 	var app_ver: String = str(ProjectSettings.get_setting("application/config/version", ""))
-	_assert(app_ver == "3.7.0", "application/config/version == '3.7.0' (got '%s')" % app_ver)
+	var ver_parts: PackedStringArray = app_ver.split(".")
+	var ver_ok: bool = ver_parts.size() >= 3 and (int(ver_parts[0]) > 3 or (int(ver_parts[0]) == 3 and int(ver_parts[1]) >= 7))
+	_assert(ver_ok, "application/config/version >= 3.7.0 (got '%s')" % app_ver)
 	_assert(
 		GameConstants.DLC_AUDIO_HQ_MANIFEST_PATH == "res://assets/packs/pack_audio_hq/audio_hq_manifest.json",
 		"GameConstants.DLC_AUDIO_HQ_MANIFEST_PATH contract frozen"

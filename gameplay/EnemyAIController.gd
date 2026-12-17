@@ -72,6 +72,11 @@ var sight_range: float = 66.0
 var vision_cone_deg: float = 110.0
 var aim_acquire_sec: float = 0.35
 var detection_rate: float = 1.95
+var _base_weapon_damage: float = 12.0
+var _base_accuracy: float = 0.72
+var _base_detection_rate: float = 1.95
+var _base_aim_acquire_sec: float = 0.35
+var _applied_difficulty: int = GameConstants.Difficulty.CUU_BINH
 var preferred_range: float = 24.0
 var flank_bias: float = 0.45
 var suppression_power: float = 0.11
@@ -235,6 +240,8 @@ func _ready() -> void:
 	_init_fallback_archetypes()
 	if not _configured:
 		_apply_archetype_stats(archetype_id)
+	else:
+		apply_difficulty_modifiers(_resolve_current_difficulty())
 	if not _has_explicit_guard_pos and _guard_pos == Vector3.ZERO:
 		_guard_pos = global_position
 	_patrol_target = _guard_pos
@@ -380,6 +387,47 @@ func get_ai_state() -> int:
 
 func get_archetype_id() -> String:
 	return archetype_id
+
+
+func apply_difficulty_modifiers(difficulty: int) -> void:
+	var clamped_diff: int = clampi(difficulty, GameConstants.Difficulty.CHIEN_SI, GameConstants.Difficulty.THUC_TE)
+	_applied_difficulty = clamped_diff
+	var mod: Dictionary = GameConstants.get_difficulty_modifiers(clamped_diff)
+	weapon_damage = _base_weapon_damage * float(mod.get("damage_mult", 1.0))
+	accuracy = clampf(_base_accuracy * float(mod.get("accuracy_mult", 1.0)), 0.15, 0.96)
+	detection_rate = _base_detection_rate * float(mod.get("detect_mult", 1.0))
+	aim_acquire_sec = maxf(_base_aim_acquire_sec * float(mod.get("acquire_mult", 1.0)), 0.14)
+	if _aim_acquire_timer > aim_acquire_sec:
+		_aim_acquire_timer = aim_acquire_sec
+
+
+func get_effective_difficulty_stats() -> Dictionary:
+	var mod: Dictionary = GameConstants.get_difficulty_modifiers(_applied_difficulty)
+	return {
+		"difficulty": _applied_difficulty,
+		"label_vi": str(mod.get("label_vi", "CỰU BINH")),
+		"weapon_damage": weapon_damage,
+		"accuracy": accuracy,
+		"detection_rate": detection_rate,
+		"aim_acquire_sec": aim_acquire_sec,
+		"base_weapon_damage": _base_weapon_damage,
+		"base_accuracy": _base_accuracy,
+		"base_detection_rate": _base_detection_rate,
+		"base_aim_acquire_sec": _base_aim_acquire_sec,
+		"damage_mult": float(mod.get("damage_mult", 1.0)),
+		"accuracy_mult": float(mod.get("accuracy_mult", 1.0)),
+		"detect_mult": float(mod.get("detect_mult", 1.0)),
+		"acquire_mult": float(mod.get("acquire_mult", 1.0)),
+	}
+
+
+func _resolve_current_difficulty() -> int:
+	var cs: Node = _state()
+	if cs != null:
+		var diff_v: Variant = cs.get("difficulty")
+		if diff_v != null:
+			return clampi(int(diff_v), GameConstants.Difficulty.CHIEN_SI, GameConstants.Difficulty.THUC_TE)
+	return GameConstants.Difficulty.CUU_BINH
 
 
 func get_damageable() -> DamageableComponent:
@@ -1839,6 +1887,8 @@ func _connect_event_bus() -> void:
 		eb.connect("weapon_fired", _on_global_weapon_fired)
 	if eb.has_signal("explosion_occurred") and not eb.is_connected("explosion_occurred", _on_global_explosion):
 		eb.connect("explosion_occurred", _on_global_explosion)
+	if eb.has_signal("difficulty_changed") and not eb.is_connected("difficulty_changed", _on_difficulty_changed):
+		eb.connect("difficulty_changed", _on_difficulty_changed)
 	_signals_connected = true
 
 
@@ -1851,7 +1901,13 @@ func _disconnect_event_bus() -> void:
 			eb.disconnect("weapon_fired", _on_global_weapon_fired)
 		if eb.has_signal("explosion_occurred") and eb.is_connected("explosion_occurred", _on_global_explosion):
 			eb.disconnect("explosion_occurred", _on_global_explosion)
+		if eb.has_signal("difficulty_changed") and eb.is_connected("difficulty_changed", _on_difficulty_changed):
+			eb.disconnect("difficulty_changed", _on_difficulty_changed)
 	_signals_connected = false
+
+
+func _on_difficulty_changed(difficulty: int) -> void:
+	apply_difficulty_modifiers(difficulty)
 
 
 func _on_global_weapon_fired(fired_weapon_id: String, muzzle_pos: Vector3, direction: Vector3, is_player: bool) -> void:
@@ -1997,12 +2053,12 @@ func _apply_archetype_stats(arch_id: String) -> void:
 	burst_len = maxi(int(data.get("burst_len", 3)), 1)
 	burst_pause = maxf(float(data.get("burst_pause", 1.25)), 0.25)
 	mag_size = maxi(int(data.get("mag_size", 100 if weapon_id == GameConstants.WEAPON_RPD else 30)), 1)
-	weapon_damage = maxf(float(data.get("damage", 12.0)), 1.0)
-	accuracy = clampf(float(data.get("accuracy", 0.72)), 0.1, 0.99)
+	_base_weapon_damage = maxf(float(data.get("damage", 12.0)), 1.0)
+	_base_accuracy = clampf(float(data.get("accuracy", 0.72)), 0.1, 0.99)
 	sight_range = maxf(float(data.get("sight_range", 66.0)), 10.0)
 	vision_cone_deg = clampf(float(data.get("vision_cone_deg", 110.0)), 40.0, 160.0)
-	aim_acquire_sec = clampf(float(data.get("aim_acquire_sec", 0.35)), 0.10, 1.20)
-	detection_rate = clampf(float(data.get("detection_rate", 1.95)), 0.5, 5.0)
+	_base_aim_acquire_sec = clampf(float(data.get("aim_acquire_sec", 0.35)), 0.10, 1.20)
+	_base_detection_rate = clampf(float(data.get("detection_rate", 1.95)), 0.5, 5.0)
 	preferred_range = maxf(float(data.get("preferred_range", 24.0)), 8.0)
 	flank_bias = clampf(float(data.get("flank_bias", 0.45)), 0.0, 1.0)
 	suppression_power = clampf(float(data.get("suppression_power", 0.11)), 0.02, 0.50)
@@ -2011,6 +2067,7 @@ func _apply_archetype_stats(arch_id: String) -> void:
 	calls_mortar = bool(data.get("calls_mortar", false))
 	mortar_interval = maxf(float(data.get("mortar_interval", 13.5)), 5.0)
 	model_path = str(data.get("model_path", DEFAULT_MODEL_PATH))
+	apply_difficulty_modifiers(_resolve_current_difficulty())
 
 
 func _resolve_weapon_model_path(w_id: String) -> String:

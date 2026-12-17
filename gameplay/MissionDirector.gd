@@ -207,14 +207,23 @@ func get_active_objective() -> Dictionary:
 func get_alive_enemy_count() -> int:
 	var count: int = 0
 	for en in _all_enemies:
-		if is_instance_valid(en) and en.is_alive():
+		if is_instance_valid(en) and en.is_alive() and not en.is_in_group("range_target"):
 			count += 1
 	return count
 
 
 func get_stats() -> Dictionary:
+	var diff: int = GameConstants.Difficulty.CUU_BINH
+	var cs: Node = _state()
+	if cs != null:
+		var diff_v: Variant = cs.get("difficulty")
+		if diff_v != null:
+			diff = clampi(int(diff_v), GameConstants.Difficulty.CHIEN_SI, GameConstants.Difficulty.THUC_TE)
+	var diff_mod: Dictionary = GameConstants.get_difficulty_modifiers(diff)
 	return {
 		"chapter_id": _chapter_id,
+		"difficulty": diff,
+		"difficulty_label_vi": str(diff_mod.get("label_vi", "CỰU BINH")),
 		"kills": kills,
 		"headshots": headshots,
 		"squad_revives": squad_revives,
@@ -896,7 +905,7 @@ func _on_explosion_occurred(_world_pos: Vector3, _radius: float, intensity: floa
 func _count_alive_objective_enemies() -> int:
 	var alive: int = 0
 	for en in _objective_enemies:
-		if is_instance_valid(en) and en.is_alive():
+		if is_instance_valid(en) and en.is_alive() and not en.is_in_group("range_target"):
 			alive += 1
 	return alive
 
@@ -905,7 +914,7 @@ func _count_nearby_objective_enemies(center: Vector3, radius: float) -> int:
 	var r_sq: float = radius * radius
 	var nearby: int = 0
 	for en in _objective_enemies:
-		if not is_instance_valid(en) or not en.is_alive():
+		if not is_instance_valid(en) or not en.is_alive() or en.is_in_group("range_target"):
 			continue
 		var dx: float = en.global_position.x - center.x
 		var dz: float = en.global_position.z - center.z

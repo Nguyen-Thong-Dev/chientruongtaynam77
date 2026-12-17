@@ -1,9 +1,9 @@
 class_name HUDLayoutEditorUI
 extends Control
 
-# Interactive Full-Screen Custom HUD Layout Editor for Chien Truong Tay Nam 77-79 (V3.0).
+# Interactive Full-Screen Custom HUD Layout Editor for Chien Truong Tay Nam 77-79 (V3.8).
 # Drag, resize (60%-160%), adjust opacity (25%-100%), toggle visibility & apply 2/3/4-finger presets
-# for ALL 15 HUD controls inside the live safe area.
+# for ALL 18 HUD controls inside the live safe area.
 # 100% iOS Double-Touch immune (strictly ignores DEVICE_ID_EMULATION mouse events).
 # Zero Unicode emojis -- crisp VectorIconDrawer single-batch preview rendering.
 
@@ -41,6 +41,9 @@ const CTRL_LABELS: Dictionary = {
 	"weapon_strip": "CHỌN SÚNG",
 	"bandage": "BĂNG BÓ",
 	"revive": "CỨU THƯƠNG",
+	"lean_left": "NGHIÊNG TRÁI",
+	"lean_right": "NGHIÊNG PHẢI",
+	"inspect": "SOI SÚNG",
 }
 
 const CTRL_ICONS: Dictionary = {
@@ -59,6 +62,9 @@ const CTRL_ICONS: Dictionary = {
 	"weapon_strip": "akm",
 	"bandage": "bandage",
 	"revive": "revive",
+	"lean_left": "lean_left",
+	"lean_right": "lean_right",
+	"inspect": "inspect",
 }
 
 const CORE_LOCKED_CONTROLS: Array = ["joystick", "fire"]
@@ -78,6 +84,9 @@ const DEFAULT_HUD_CONTROL_IDS: Array = [
 	"weapon_strip",
 	"bandage",
 	"revive",
+	"lean_left",
+	"lean_right",
+	"inspect",
 ]
 
 
@@ -471,6 +480,12 @@ func _rebuild_preview_items() -> void:
 			"jump_vault", "mortar":
 				rad = 27.0 * s * sc
 				half_ext = Vector2(rad, rad)
+			"lean_left", "lean_right":
+				rad = 24.0 * s * sc
+				half_ext = Vector2(rad, rad)
+			"inspect":
+				rad = 22.0 * s * sc
+				half_ext = Vector2(rad, rad)
 			"grenade":
 				shape = "pill"
 				half_ext = Vector2(47.0 * s * sc, 20.0 * s * sc)
@@ -787,7 +802,7 @@ func _on_save_and_close_pressed() -> void:
 
 
 # ==============================================================================
-# GHOST PREVIEW CANVAS RENDERING (GRID + ALL 15 CONTROLS + GOLD SELECTION RING)
+# GHOST PREVIEW CANVAS RENDERING (GRID + ALL 18 CONTROLS + GOLD SELECTION RING)
 # ==============================================================================
 
 func _draw_preview_canvas(canvas: CanvasItem) -> void:
@@ -816,7 +831,7 @@ func _draw_preview_canvas(canvas: CanvasItem) -> void:
 		var col_h: Color = mid_col if gy == 5 else grid_col
 		VectorIconDrawer.batch_line(Vector2(_safe_rect.position.x, y_pos), Vector2(_safe_rect.end.x, y_pos), col_h, 1.5)
 
-	# Ghost previews of ALL 15 controls
+	# Ghost previews of ALL 18 controls
 	for ctrl_id_v in _get_hud_control_ids():
 		var cid: String = str(ctrl_id_v)
 		if not _preview_items.has(cid):

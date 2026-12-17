@@ -6,7 +6,14 @@
 ---
 
 ## Open Defects
-*(None — `0` open `P0`, `0` open `P1`, `0` open `P2` as of `v3.7.0` release gate.)*
+*(0 open `P0`, 0 open `P1` as of `v3.8.0` Dual QA sign-off; 4 minor non-blocking `P2` polish items documented below.)*
+
+| ID | Sev | Found In | Owner | Summary | Status |
+| :--- | :---: | :---: | :--- | :--- | :---: |
+| `QA-V38-07` | P2 | `v3.8.0` QA | `eng-ux-av` / `eng-gameplay` | Same-frame mortar-cancel edge case when tapping `RangeWeaponBar` while 82mm mortar binoculars are open requires second tap to complete swap (mortar cancels cleanly with zero stuck state). | OPEN |
+| `QA-V38-B41-ADS` | P2 | `v3.8.0` QA | `eng-gameplay` | Pre-existing B41 `ads_pos.x == 0.0` centers tube rather than left-mounted iron sight tower (~`+0.038m` X offset polish). | OPEN |
+| `QA-V38-RPD-INSP` | P2 | `v3.8.0` QA | `art-blender-lead` | Left wrist lightly brushes RPD drum carrying wire loop around `prog 0.45` in `inspect_rpd`. | OPEN |
+| `QA-V38-PRONE-GRAZE` | P2 | `v3.8.0` QA | `eng-ux-av` | Minor ~4px border graze between circular Prone button and ammo pill corner at `1280x720` (`19.5:9` mobile aspect is cleanly separated). | OPEN |
 
 ---
 
@@ -35,3 +42,9 @@
 | `V37-P1-03` | P1 | `v3.7.0` QA | `eng-ai-world` / `eng-ux-av` / `eng-gameplay` | `SquadAIController` fired `_emit_battle_chatter()` and `_send_radio_line()` simultaneously for the same soldier across 8 events (dual overlapping Vietnamese VO in HQ mode), plus stacked `play_radio_beep()` in `SquadAIController` and `MortarDesignator`. | Made `_send_radio_line()` return `bool` with chatter fallback only, added `_radio_vo_callsign`/`_chatter_3d_callsign` arbitration in `AudioManager.gd`, and removed redundant `play_radio_beep()`. Guard: `test_wave9_v37_hq_audio_dlc.gd`. | CLOSED |
 | `QA-V37-02` | P2 | `v3.7.0` QA | `eng-ux-av` | `ResourceManagerUI._get_category_icon("audio")` returned `"check"`, showing a misleading checkmark on uninstalled audio packs. | Switched audio category glyph to `"play"` in `ResourceManagerUI.gd`. | CLOSED |
 | `QA-V37-03` | P2 | `v3.7.0` QA | `eng-ux-av` | Vorbis MDCT transient overshoot caused 2 minor inter-sample peaks (`+0.29 dBFS`) on `amb_weather_rain_heavy.ogg`. | Calibrated pre-encode target peak to `0.64` (`quality=0.82`) and regenerated `amb_weather_rain_heavy.ogg` (decoded peak `-2.38 dBFS`, `0` clipped frames). | CLOSED |
+| `QA-V38-01` | P1 | `v3.8.0` QA | `eng-gameplay` | `WeaponSystem.swap_active_weapon_direct()` overwrote `weapon_slots[current_slot]` regardless of weapon class, corrupting 3-slot HUD strip (`1/2/3`) on `ch00`. | Enforced canonical slot mapping (`akm`/`rpd -> 0`, `b41`/`m79 -> 1`, `k54 -> 2`) and 3-slot normalization in `WeaponSystem.gd`. Guard: `test_wave10_v38_core_milsim.gd`. | CLOSED |
+| `QA-V38-02` | P1 | `v3.8.0` QA | `eng-gameplay` / `eng-ux-av` | Firing Range quick-swap bypassed Toggle ADS teardown (1-frame snap-back) and downed/bandaging/mortar state locks. | Added action-lock guards and `PlayerController.force_drop_ads()` teardown in `WeaponSystem.swap_active_weapon_direct()` and `BattleLevel._request_range_weapon_swap()`. Guard: `test_wave10_v38_core_milsim.gd`. | CLOSED |
+| `QA-V38-03` | P2 | `v3.8.0` QA | `eng-ux-av` | `BattleLevel.gd` queried nonexistent `get_active_weapon_id` instead of `get_current_weapon_id`; `PauseAndSettingsUI._apply_safe_margins()` lacked upper inset clamp on wide desktop overhangs. | Switched to `get_current_weapon_id()` in `BattleLevel.gd` and clamped safe-area margins (`0.14x` width / `0.12x` height) in `PauseAndSettingsUI.gd`. | CLOSED |
+| `QA-V38-04` | P2 | `v3.8.0` QA | `eng-ux-av` | Hiding Manual Lean buttons in Settings cleared held lean only, leaving Tap-mode lean tilted. | Emitted `touch_lean_toggled(0)` in `TouchControlsOverlay._release_all_held_lean_inputs()`. | CLOSED |
+| `QA-V38-05` | P2 | `v3.8.0` QA | `eng-gameplay` | Manual lean lacked lateral wall-clearance raycast (`0.28m` offset + `0.05m` near plane vs `0.30m` capsule). | Added lateral `MASK_COVER_CHECK` raycast (`PEEK_CAMERA_OFFSET_X + 0.08`) scaling `target_lean` cleanly in `PlayerController._update_auto_peek()`. | CLOSED |
+| `QA-V38-06` | P2 | `v3.8.0` QA | `eng-ux-av` | Dead unreachable legacy `Stance.SLIDING` (`"TRƯỢT"`) branch remained in `TacticalHUD.gd`. | Removed legacy `SLIDING` branches in `TacticalHUD.gd` (0 arcade slide copy across codebase). | CLOSED |

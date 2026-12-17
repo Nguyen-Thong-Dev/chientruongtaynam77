@@ -21,6 +21,7 @@ signal weapon_reload_started(weapon_id: String, duration: float)
 signal weapon_reload_finished(weapon_id: String)
 signal weapon_ads_changed(is_ads: bool, weapon_id: String)
 signal weapon_fire_mode_changed(weapon_id: String, fire_mode: int)
+signal weapon_inspect_started(weapon_id: String, duration: float)
 signal weapon_grenade_selected(grenade_type: int)
 signal gadget_counts_changed(frags: int, smokes: int, mortar_ready_ratio: float)
 
@@ -88,10 +89,21 @@ signal touch_grenade_cycle_pressed()
 signal touch_ping_pressed()
 signal touch_bandage_pressed()
 signal touch_ads_state(is_holding: bool)
+signal touch_lean_left_state(is_active: bool)
+signal touch_lean_right_state(is_active: bool)
+signal touch_lean_toggled(direction: int)
+signal touch_inspect_pressed()
 
-# --- HUD Customization ---
+# --- HUD Customization & Runtime Settings (v3.8.0) ---
 signal hud_layout_changed()
 signal request_open_hud_editor()
+signal graphics_settings_changed(preset: String)
+signal display_settings_changed()
+signal difficulty_changed(difficulty: int)
+
+# --- Firing Range Sandbox (ch00_thao_truong, v3.8.0) ---
+signal range_weapon_swap_requested(weapon_id: String)
+signal range_target_hit(target_id: String, distance_m: float, damage: float, is_headshot: bool, is_moving: bool)
 
 # --- Modular In-Game DLC (.pck) ---
 signal dlc_manifest_updated(online_ok: bool)

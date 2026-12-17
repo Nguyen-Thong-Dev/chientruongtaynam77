@@ -231,16 +231,53 @@ var _wisp_cursor: int = 0
 
 var _friendly_shot_counter: int = 0
 var _enemy_shot_counter: int = 0
+var _vfx_density_scale: float = 1.0
 
 
 func _ready() -> void:
 	_ensure_pools()
+	_sync_vfx_density_from_state()
 	_connect_event_bus()
 
 
 func _exit_tree() -> void:
 	_disconnect_event_bus()
 	_release_pools()
+
+
+func set_vfx_density_scale(scale_v: float) -> void:
+	_vfx_density_scale = clampf(scale_v, 0.25, 1.50)
+
+
+func get_vfx_density_scale() -> float:
+	return _vfx_density_scale
+
+
+func _scaled_vfx_count(base_count: int, min_count: int = 1) -> int:
+	if base_count <= 0:
+		return 0
+	return maxi(min_count, int(round(float(base_count) * _vfx_density_scale)))
+
+
+func _sync_vfx_density_from_state(preset_override: String = "") -> void:
+	if not preset_override.is_empty():
+		var prof_ov: Dictionary = GameConstants.get_graphics_preset_profile(preset_override)
+		set_vfx_density_scale(float(prof_ov.get("vfx_scale", 1.0)))
+		return
+	var cs: Node = get_node_or_null("/root/CampaignState") if is_inside_tree() else null
+	if cs != null:
+		if cs.has_method("get_graphics_profile"):
+			var raw_p: Variant = cs.call("get_graphics_profile")
+			if raw_p is Dictionary:
+				set_vfx_density_scale(float((raw_p as Dictionary).get("vfx_scale", 1.0)))
+				return
+		if "graphics_quality" in cs:
+			var prof_cs: Dictionary = GameConstants.get_graphics_preset_profile(str(cs.get("graphics_quality")))
+			set_vfx_density_scale(float(prof_cs.get("vfx_scale", 1.0)))
+
+
+func _on_graphics_settings_changed(preset: String) -> void:
+	_sync_vfx_density_from_state(preset)
 
 
 func _release_pools() -> void:
@@ -349,6 +386,8 @@ func _connect_event_bus() -> void:
 		eb.smoke_cloud_spawned.connect(_on_smoke_cloud_spawned)
 	if not eb.destructible_breached.is_connected(_on_destructible_breached):
 		eb.destructible_breached.connect(_on_destructible_breached)
+	if eb.has_signal("graphics_settings_changed") and not eb.is_connected("graphics_settings_changed", _on_graphics_settings_changed):
+		eb.connect("graphics_settings_changed", _on_graphics_settings_changed)
 	_signals_connected = true
 
 
@@ -367,6 +406,8 @@ func _disconnect_event_bus() -> void:
 			eb.smoke_cloud_spawned.disconnect(_on_smoke_cloud_spawned)
 		if eb.destructible_breached.is_connected(_on_destructible_breached):
 			eb.destructible_breached.disconnect(_on_destructible_breached)
+		if eb.has_signal("graphics_settings_changed") and eb.is_connected("graphics_settings_changed", _on_graphics_settings_changed):
+			eb.disconnect("graphics_settings_changed", _on_graphics_settings_changed)
 	_signals_connected = false
 
 
@@ -1001,9 +1042,10 @@ func _on_destructible_breached(_prop_id: String, prop_type: String, world_pos: V
 	var burst_origin: Vector3 = world_pos + Vector3(0.0, 0.85, 0.0)
 	spawn_debris_burst(burst_origin, mat, 12, 8.8, Vector3.UP)
 
-	# Lingering volumetric masonry/timber rubble dust cloud (4 staggered Fresnel billows)
+	# Lingering volumetric masonry/timber rubble dust cloud (density-scaled Fresnel billows)
 	var dust_color: Color = _surface_dust_color(mat)
-	for i in range(4):
+	var dust_puffs: int = _scaled_vfx_count(4, 1)
+	for i in range(dust_puffs):
 		var offset: Vector3 = Vector3(randf_range(-1.1, 1.1), randf_range(0.2, 1.2), randf_range(-1.1, 1.1))
 		_spawn_custom_puff(
 			burst_origin + offset,
@@ -1136,23 +1178,24 @@ func spawn_muzzle_flash(origin: Vector3, dir: Vector3, scale_mult: float = 1.0) 
 	slot.mesh.visible = true
 
 	# Warm translucent cordite gunsmoke wisp drifting gently upward from muzzle (0.35s - 0.60s)
-	var wisp_pos: Vector3 = origin + fwd * 0.14
-	var wisp_vel: Vector3 = fwd * randf_range(0.55, 1.15) + Vector3(
-		randf_range(-0.18, 0.18),
-		randf_range(0.50, 0.90),
-		randf_range(-0.18, 0.18)
-	)
-	var wisp_scale: float = clampf(scale_mult, 0.55, 1.6)
-	_spawn_wisp(
-		wisp_pos,
-		wisp_vel,
-		Color(0.68, 0.66, 0.62, 0.34),
-		0.09 * wisp_scale,
-		0.38 * wisp_scale,
-		randf_range(0.35, 0.60),
-		0.85,
-		2.6
-	)
+	if _vfx_density_scale >= 0.60 or (_muzzle_cursor % 2) == 0:
+		var wisp_pos: Vector3 = origin + fwd * 0.14
+		var wisp_vel: Vector3 = fwd * randf_range(0.55, 1.15) + Vector3(
+			randf_range(-0.18, 0.18),
+			randf_range(0.50, 0.90),
+			randf_range(-0.18, 0.18)
+		)
+		var wisp_scale: float = clampf(scale_mult, 0.55, 1.6)
+		_spawn_wisp(
+			wisp_pos,
+			wisp_vel,
+			Color(0.68, 0.66, 0.62, 0.34),
+			0.09 * wisp_scale,
+			0.38 * wisp_scale,
+			randf_range(0.35, 0.60),
+			0.85,
+			2.6
+		)
 
 
 func spawn_backblast(rear_pos: Vector3, rear_dir: Vector3) -> void:
@@ -1201,23 +1244,25 @@ func spawn_backblast(rear_pos: Vector3, rear_dir: Vector3) -> void:
 		1.25,
 		1.0
 	)
-	_spawn_custom_puff(
-		rear_pos + bdir * 1.25,
-		bdir * 3.4 + Vector3(0.0, 0.85, 0.0),
-		Color(0.44, 0.36, 0.28, 1.0),
-		0.0,
-		Color(1.0, 0.4, 0.1),
-		0.46,
-		2.35,
-		0.72,
-		1.65,
-		1.0
-	)
+	if _vfx_density_scale >= 0.60:
+		_spawn_custom_puff(
+			rear_pos + bdir * 1.25,
+			bdir * 3.4 + Vector3(0.0, 0.85, 0.0),
+			Color(0.44, 0.36, 0.28, 1.0),
+			0.0,
+			Color(1.0, 0.4, 0.1),
+			0.46,
+			2.35,
+			0.72,
+			1.65,
+			1.0
+		)
 
 	# Fanning cone of high-velocity grey-brown dust wisps in pooled CorditeWispPool
 	var basis_cone: Basis = _safe_basis_for_surface_normal(bdir, 0.0)
-	for i in range(6):
-		var ang: float = (float(i) / 6.0) * TAU + randf_range(-0.35, 0.35)
+	var backblast_wisps: int = _scaled_vfx_count(6, 2)
+	for i in range(backblast_wisps):
+		var ang: float = (float(i) / float(maxi(backblast_wisps, 1))) * TAU + randf_range(-0.35, 0.35)
 		var cone_r: float = randf_range(0.18, 0.48)
 		var cone_dir: Vector3 = (bdir + basis_cone.x * (cos(ang) * cone_r) + basis_cone.y * (sin(ang) * cone_r)).normalized()
 		var speed: float = randf_range(4.6, 9.2)
@@ -1314,7 +1359,7 @@ func spawn_impact(
 				0.88,
 				1.18
 			)
-			for _w in range(2):
+			for _w in range(_scaled_vfx_count(2, 1)):
 				_spawn_wisp(
 					puff_pos + Vector3(randf_range(-0.08, 0.08), 0.06, randf_range(-0.08, 0.08)),
 					n * randf_range(0.9, 1.8) + Vector3(randf_range(-0.45, 0.45), randf_range(0.55, 1.15), randf_range(-0.45, 0.45)),
@@ -1342,7 +1387,7 @@ func spawn_impact(
 				0.66,
 				1.0
 			)
-			for _w in range(2):
+			for _w in range(_scaled_vfx_count(2, 1)):
 				_spawn_wisp(
 					puff_pos,
 					n * randf_range(1.1, 2.2) + Vector3(randf_range(-0.5, 0.5), randf_range(0.2, 0.6), randf_range(-0.5, 0.5)),
@@ -1370,7 +1415,7 @@ func spawn_impact(
 				0.90,
 				1.0
 			)
-			for _w in range(2):
+			for _w in range(_scaled_vfx_count(2, 1)):
 				_spawn_wisp(
 					puff_pos,
 					n * randf_range(1.0, 2.0) + Vector3(randf_range(-0.5, 0.5), randf_range(0.35, 0.85), randf_range(-0.5, 0.5)),
@@ -1399,7 +1444,7 @@ func spawn_impact(
 				1.0
 			)
 			# Fine pouring sand stream wisps drifting outward and settling downward
-			for _w in range(3):
+			for _w in range(_scaled_vfx_count(3, 1)):
 				_spawn_wisp(
 					puff_pos,
 					n * randf_range(0.8, 1.8) + Vector3(randf_range(-0.35, 0.35), randf_range(-0.25, 0.35), randf_range(-0.35, 0.35)),
@@ -1427,16 +1472,17 @@ func spawn_impact(
 				0.09,
 				1.0
 			)
-			_spawn_wisp(
-				puff_pos,
-				n * randf_range(0.8, 1.5) + Vector3(0.0, 0.45, 0.0),
-				Color(0.28, 0.28, 0.30, 0.42),
-				0.09 * boost,
-				0.38 * boost,
-				0.42,
-				0.60,
-				2.5
-			)
+			if _vfx_density_scale >= 0.60 or is_explosive:
+				_spawn_wisp(
+					puff_pos,
+					n * randf_range(0.8, 1.5) + Vector3(0.0, 0.45, 0.0),
+					Color(0.28, 0.28, 0.30, 0.42),
+					0.09 * boost,
+					0.38 * boost,
+					0.42,
+					0.60,
+					2.5
+				)
 			_spawn_spark_burst(
 				puff_pos,
 				n,
@@ -1461,16 +1507,17 @@ func spawn_impact(
 				0.40,
 				1.0
 			)
-			_spawn_wisp(
-				puff_pos,
-				n * randf_range(0.6, 1.2) + Vector3(0.0, 0.15, 0.0),
-				Color(0.34, 0.04, 0.04, 0.42),
-				0.10 * boost,
-				0.38 * boost,
-				0.36,
-				-0.8,
-				3.0
-			)
+			if _vfx_density_scale >= 0.60 or is_explosive:
+				_spawn_wisp(
+					puff_pos,
+					n * randf_range(0.6, 1.2) + Vector3(0.0, 0.15, 0.0),
+					Color(0.34, 0.04, 0.04, 0.42),
+					0.10 * boost,
+					0.38 * boost,
+					0.36,
+					-0.8,
+					3.0
+				)
 
 		GameConstants.SurfaceMaterial.WATER:
 			# Tall white-cyan vertical water splash column + expanding spray mist (no decal)
@@ -1486,7 +1533,7 @@ func spawn_impact(
 				0.72,
 				2.45
 			)
-			for _w in range(3):
+			for _w in range(_scaled_vfx_count(3, 1)):
 				_spawn_wisp(
 					puff_pos + Vector3(randf_range(-0.12, 0.12), 0.10, randf_range(-0.12, 0.12)),
 					Vector3(randf_range(-1.2, 1.2), randf_range(1.6, 3.2), randf_range(-1.2, 1.2)) * boost,
@@ -1513,7 +1560,7 @@ func spawn_impact(
 				0.84,
 				1.0
 			)
-			for _w in range(2):
+			for _w in range(_scaled_vfx_count(2, 1)):
 				_spawn_wisp(
 					puff_pos,
 					n * randf_range(1.0, 2.0) + Vector3(randf_range(-0.45, 0.45), randf_range(0.35, 0.80), randf_range(-0.45, 0.45)),
@@ -1541,16 +1588,17 @@ func spawn_impact(
 			if is_explosive:
 				leaf_count = 12
 			spawn_debris_burst(puff_pos, GameConstants.SurfaceMaterial.FOLIAGE, leaf_count, 3.6 * boost, n)
-			_spawn_wisp(
-				puff_pos,
-				n * randf_range(0.7, 1.3) + Vector3(0.0, 0.35, 0.0),
-				Color(0.34, 0.46, 0.24, 0.36),
-				0.12 * boost,
-				0.48 * boost,
-				0.55,
-				0.15,
-				2.8
-			)
+			if _vfx_density_scale >= 0.60 or is_explosive:
+				_spawn_wisp(
+					puff_pos,
+					n * randf_range(0.7, 1.3) + Vector3(0.0, 0.35, 0.0),
+					Color(0.34, 0.46, 0.24, 0.36),
+					0.12 * boost,
+					0.48 * boost,
+					0.55,
+					0.15,
+					2.8
+				)
 
 		_:
 			_spawn_custom_puff(
@@ -1612,12 +1660,13 @@ func spawn_explosion(
 		Color(0.062, 0.056, 0.052, 1.0),
 		Color(0.088, 0.080, 0.075, 1.0),
 	]
+	var active_col_count: int = _scaled_vfx_count(slot.column_meshes.size(), 2)
 	for j in range(slot.column_meshes.size()):
 		var ang: float = float(j) * 2.094 + randf_range(-0.4, 0.4)
 		var lateral: float = clamped_radius * randf_range(0.08, 0.22)
 		slot.column_offsets[j] = Vector3(cos(ang) * lateral, 0.35 + float(j) * 0.42, sin(ang) * lateral)
 		slot.column_rise_speeds[j] = randf_range(2.5, 3.9) * (0.85 + 0.35 * float(j))
-		slot.column_delays[j] = 0.08 + 0.08 * float(j)
+		slot.column_delays[j] = (0.08 + 0.08 * float(j)) if j < active_col_count else 999.0
 
 		var c_mat: ShaderMaterial = slot.column_mats[j]
 		c_mat.set_shader_parameter("smoke_color", soot_shades[mini(j, soot_shades.size() - 1)])
@@ -1633,7 +1682,7 @@ func spawn_explosion(
 		var c_mi: MeshInstance3D = slot.column_meshes[j]
 		_set_world_pos(c_mi, world_pos + slot.column_offsets[j])
 		c_mi.scale = Vector3(0.3, 0.3, 0.3)
-		c_mi.visible = true
+		c_mi.visible = j < active_col_count
 
 	# Stage 3: OmniLight3D Blast Flash (non-shadowing, respects MAX_ACTIVE_BLAST_LIGHTS mobile cap)
 	var active_lights: int = 0
@@ -1725,7 +1774,7 @@ func spawn_debris_burst(
 	if n.length_squared() < 0.0001:
 		n = Vector3.UP
 
-	var spawn_count: int = clampi(count, 1, MAX_DEBRIS)
+	var spawn_count: int = clampi(_scaled_vfx_count(count, 1), 1, MAX_DEBRIS)
 	var base_col: Color = _surface_debris_color(surface_material)
 	var is_splinter: bool = surface_material == GameConstants.SurfaceMaterial.WOOD
 	var is_fiber: bool = surface_material == GameConstants.SurfaceMaterial.SANDBAG
@@ -2401,7 +2450,7 @@ func _spawn_spark_burst(
 	if n.length_squared() < 0.0001:
 		n = Vector3.UP
 	var local_origin: Vector3 = _world_to_local_pos(world_pos)
-	var spawn_count: int = clampi(count, 1, MAX_SPARKS)
+	var spawn_count: int = clampi(_scaled_vfx_count(count, 1), 1, MAX_SPARKS)
 
 	for _i in range(spawn_count):
 		var idx: int = _spark_cursor

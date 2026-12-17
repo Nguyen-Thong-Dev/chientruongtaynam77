@@ -4,11 +4,11 @@
 	"date_label": "THAO TRƯỜNG 1977",
 	"location_label": "THAO TRƯỜNG HUẤN LUYỆN TỔNG HỢP - TÂY NINH",
 	"title": "THAO TRƯỜNG THỰC ĐỊA",
-	"subtitle": "Kiểm thử súng, đạn đạo, va chạm địa vật, ngụy trang và AI Tiểu đội 3",
+	"subtitle": "Giá đổi nhanh 5 vũ khí & bãi bia 15m–80m, bia di động, đạn đạo và AI Tiểu đội 3",
 	"briefing_paragraphs": [
-		"Trước giờ xuất kích ra tuyến biên giới Tây Nam năm 1977, Tiểu đội 3 'Bão Lửa' tổ chức buổi diễn tập thực địa tổng hợp tại thao trường rừng khộp Tây Ninh nhằm hiệu chỉnh vũ khí, kiểm tra đường đạn xuyên phá vật cản và phối hợp tác chiến tổ 4 người.",
-		"Khu vực thao trường bố trí đầy đủ địa vật thực tế gồm tuyến bao cát, tường gạch, thùng nhiên liệu dễ nổ, ổ đại liên DShK 12.7mm, lô cốt gỗ đất cùng các vạt rừng dầu khộp, tre gai hai bên sườn phục vụ huấn luyện ẩn nấp ngụy trang.",
-		"Đồng chí QUAN-31 có thể thử nghiệm chế độ bắn, nghiêng người bắn qua góc khuất, bò trườn, tự băng bó, đánh dấu mục tiêu cho Tiểu đội 3 và tiêu diệt cụm lô cốt phía bắc trước khu vực sông diễn tập."
+		"Trước giờ xuất kích ra tuyến biên giới Tây Nam năm 1977, Tiểu đội 3 'Bão Lửa' tổ chức buổi diễn tập thực địa tổng hợp tại thao trường rừng khộp Tây Ninh nhằm hiệu chỉnh thước ngắm, kiểm tra độ giật và đường đạn xuyên phá vật cản cũng như phối hợp tác chiến tổ 4 người.",
+		"Sườn đông thao trường bố trí Giá đổi nhanh 5 vũ khí (AKM, RPD, B41, M79, K54) cùng tuyến bãi bia cự ly 15m–80m gồm bia cố định và bia di động ở cự ly 25m, 45m; tuyến giữa giữ nguyên các địa vật thực chiến như bao cát, tường gạch, thùng nhiên liệu, ổ đại liên DShK 12.7mm và lô cốt gỗ đất.",
+		"Đồng chí QUAN-31 có thể đổi nhanh 5 loại vũ khí tại giá súng, luyện ngắm bắn cự ly xa và đón đầu mục tiêu di động, nghiêng người bắn qua góc khuất, bò trườn ngụy trang trong bụi rậm, tự băng bó, đánh dấu mục tiêu cho Tiểu đội 3 và tiêu diệt cụm lô cốt phía bắc trước sông diễn tập."
 	],
 	"default_loadout": {
 		"primary": "akm",
@@ -118,7 +118,7 @@
 		},
 		{
 			"model": "res://assets/models/env/stilt_house.glb",
-			"pos": [15.5, 0.0, 12.0],
+			"pos": [22.5, 0.0, 12.0],
 			"rot_y": -82.0,
 			"collider": [5.8, 4.6, 4.4]
 		},
@@ -140,7 +140,54 @@
 		"dipterocarp_count": 58,
 		"palm_count": 20,
 		"bamboo_count": 52,
-		"clearing_radius_x": 12.0
+		"clearing_radius_x": 20.0
+	},
+	"firing_range": {
+		"weapon_rack_pos": [3.8, 0.0, 45.2],
+		"weapon_rack_rot_y": -25.0,
+		"available_weapons": ["akm", "rpd", "b41", "m79", "k54"],
+		"targets": [
+			{
+				"id": "tgt_15m",
+				"distance_m": 15.0,
+				"pos": [12.5, 0.0, 33.0],
+				"moving": false
+			},
+			{
+				"id": "tgt_30m",
+				"distance_m": 30.0,
+				"pos": [14.5, 0.0, 18.0],
+				"moving": false
+			},
+			{
+				"id": "tgt_50m",
+				"distance_m": 50.0,
+				"pos": [16.5, 0.0, -2.0],
+				"moving": false
+			},
+			{
+				"id": "tgt_80m",
+				"distance_m": 80.0,
+				"pos": [18.5, 0.0, -32.0],
+				"moving": false
+			},
+			{
+				"id": "tgt_move_25m",
+				"distance_m": 25.0,
+				"pos": [13.5, 0.0, 23.0],
+				"moving": true,
+				"patrol_span_x": 3.5,
+				"speed": 1.6
+			},
+			{
+				"id": "tgt_move_45m",
+				"distance_m": 45.0,
+				"pos": [15.5, 0.0, 3.0],
+				"moving": true,
+				"patrol_span_x": 4.2,
+				"speed": 2.1
+			}
+		]
 	},
 	"ammo_crates": [
 		[-2.8, 0.0, 45.0],

@@ -33,14 +33,15 @@ const REGEN_RATE: float = 5.5
 const PASSIVE_REGEN_CAP_RATIO: float = 0.45
 const BANDAGE_THRESHOLD_RATIO: float = 0.75
 
-# Auto-peek / cover lean constants
+# Auto-peek / cover lean & gyroscope constants
 const PEEK_FORWARD_DIST: float = 1.05
 const PEEK_SHOULDER_OFFSET: float = 0.48
 const PEEK_CORNER_DIST: float = 1.35
 const PEEK_MAX_SPEED: float = 1.2
-const PEEK_CAMERA_OFFSET_X: float = 0.24
-const PEEK_CAMERA_ROLL_DEG: float = 7.5
+const PEEK_CAMERA_OFFSET_X: float = 0.28
+const PEEK_CAMERA_ROLL_DEG: float = 8.5
 const MASK_COVER_CHECK: int = GameConstants.LAYER_WORLD_STATIC | GameConstants.LAYER_DESTRUCTIBLE
+const GYRO_DEADZONE_RAD_S: float = 0.012
 
 # Foliage stealth & rustling constants
 const FOLIAGE_CHECK_INTERVAL: float = 0.15
@@ -96,9 +97,14 @@ var _exertion_audio_timer: float = 0.0
 var _last_health_audio_ratio: float = 1.0
 var _last_health_audio_downed: bool = false
 
-# Auto-Peek / Cover Lean state
+# Auto-Peek / Manual Lean state
 var _lean_ratio: float = 0.0
 var _last_emitted_lean: float = 0.0
+var _manual_lean_dir: int = 0
+var _touch_lean_left_held: bool = false
+var _touch_lean_right_held: bool = false
+var _touch_lean_from_state: bool = false
+var _kb_lean_active: bool = false
 
 # Foliage Stealth & Rustle state
 var _in_foliage: bool = false
@@ -169,6 +175,8 @@ var _sim_prev_crouch: bool = false
 var _sim_fire: bool = false
 var _sim_ads: bool = false
 var _sim_interact: bool = false
+var _sim_gyro_active: bool = false
+var _sim_gyro_vec: Vector3 = Vector3.ZERO
 var _prev_want_fire: bool = false
 var _prev_want_ads: bool = false
 
@@ -194,6 +202,15 @@ func _get_prop_float(obj: Object, prop: String, fallback: float = 0.0) -> float:
 	if v == null:
 		return fallback
 	return float(v)
+
+
+func _get_prop_int(obj: Object, prop: String, fallback: int = 0) -> int:
+	if obj == null:
+		return fallback
+	var v: Variant = obj.get(prop)
+	if v == null:
+		return fallback
+	return int(v)
 
 
 func _eb() -> Node:
@@ -270,6 +287,13 @@ func _exit_tree() -> void:
 		if damageable.died.is_connected(_on_damageable_died):
 			damageable.died.disconnect(_on_damageable_died)
 	reset_recoil_offset()
+	_manual_lean_dir = 0
+	_touch_lean_left_held = false
+	_touch_lean_right_held = false
+	_touch_lean_from_state = false
+	_kb_lean_active = false
+	_sim_gyro_active = false
+	_sim_gyro_vec = Vector3.ZERO
 	_was_on_floor = true
 	_last_air_vy = 0.0
 	_prone_crawl_dist = 0.0
@@ -312,7 +336,12 @@ func _build_player_rig() -> void:
 	if camera == null:
 		camera = Camera3D.new()
 		camera.name = "Camera3D"
-		camera.fov = GameConstants.BASE_FOV
+		var init_fov: float = clampf(
+			_get_prop_float(_state(), "camera_fov", GameConstants.BASE_FOV),
+			GameConstants.MIN_CAMERA_FOV,
+			GameConstants.MAX_CAMERA_FOV
+		)
+		camera.fov = init_fov
 		camera.near = 0.05
 		camera.far = 450.0
 		camera.current = true
@@ -359,6 +388,9 @@ func _get_event_bus_signal_pairs() -> Array:
 		["touch_interact_state", _on_touch_interact_state],
 		["touch_ping_pressed", _on_touch_ping_pressed],
 		["touch_bandage_pressed", _on_touch_bandage_pressed],
+		["touch_lean_left_state", _on_touch_lean_left_state],
+		["touch_lean_right_state", _on_touch_lean_right_state],
+		["touch_lean_toggled", _on_touch_lean_toggled],
 		["mortar_designator_toggled", _on_mortar_designator_toggled],
 		["weapon_reload_started", _on_weapon_reload_started],
 	]
@@ -434,6 +466,7 @@ func _physics_process(delta: float) -> void:
 		_pending_ping_press = false
 		_execute_tactical_ping()
 
+	_process_gyroscope(delta)
 	_update_drag_and_revive(delta)
 	_update_bandaging(delta)
 	_poll_foliage_cover(delta)
@@ -470,6 +503,7 @@ func set_simulated_input(move_vec: Vector2, sprint: bool, crouch: bool, fire: bo
 	if is_instance_valid(weapon_system) and not is_downed and not _mortar_active and stance != GameConstants.Stance.BANDAGING:
 		_prev_want_fire = fire
 		_prev_want_ads = ads
+		is_ads = ads and not weapon_system.is_reloading and not _is_sprinting
 		weapon_system.set_firing(fire)
 		weapon_system.set_ads(ads)
 
@@ -503,6 +537,24 @@ func trigger_simulated_ping() -> void:
 
 func set_simulated_interact(holding: bool) -> void:
 	_sim_interact = holding
+
+
+func set_simulated_gyro(vec: Vector3) -> void:
+	_sim_gyro_active = true
+	_sim_gyro_vec = vec
+
+
+func clear_simulated_gyro() -> void:
+	_sim_gyro_active = false
+	_sim_gyro_vec = Vector3.ZERO
+
+
+func set_simulated_lean(dir: int) -> void:
+	_manual_lean_dir = clampi(dir, -1, 1)
+
+
+func get_manual_lean_dir() -> int:
+	return _manual_lean_dir
 
 
 func set_level_builder(lb: Node) -> void:
@@ -593,6 +645,11 @@ func revive_player(by_callsign: String = "MINH-33") -> void:
 	_crouch_toggled = false
 	_is_sprinting = false
 	_touch_ads_held = false
+	_manual_lean_dir = 0
+	_touch_lean_left_held = false
+	_touch_lean_right_held = false
+	_touch_lean_from_state = false
+	_kb_lean_active = false
 	reset_recoil_offset()
 	_bandage_progress = 0.0
 	_pre_bandage_stance = GameConstants.Stance.STANDING
@@ -656,6 +713,34 @@ func _poll_discrete_actions() -> void:
 			_handle_weapon_slot_request(1)
 		if InputMap.has_action("weapon_3") and Input.is_action_just_pressed("weapon_3"):
 			_handle_weapon_slot_request(2)
+
+		var lean_hold: bool = _get_prop_bool(_state(), "lean_hold_mode", false)
+		var has_lean_l: bool = InputMap.has_action("lean_left")
+		var has_lean_r: bool = InputMap.has_action("lean_right")
+		if lean_hold:
+			var kb_l: bool = has_lean_l and Input.is_action_pressed("lean_left")
+			var kb_r: bool = has_lean_r and Input.is_action_pressed("lean_right")
+			if kb_l and not kb_r:
+				_manual_lean_dir = -1
+				_kb_lean_active = true
+			elif kb_r and not kb_l:
+				_manual_lean_dir = 1
+				_kb_lean_active = true
+			else:
+				if _kb_lean_active:
+					if _touch_lean_left_held:
+						_manual_lean_dir = -1
+					elif _touch_lean_right_held:
+						_manual_lean_dir = 1
+					else:
+						_manual_lean_dir = 0
+				_kb_lean_active = false
+		else:
+			_kb_lean_active = false
+			if has_lean_l and Input.is_action_just_pressed("lean_left"):
+				_manual_lean_dir = 0 if _manual_lean_dir == -1 else -1
+			if has_lean_r and Input.is_action_just_pressed("lean_right"):
+				_manual_lean_dir = 0 if _manual_lean_dir == 1 else 1
 
 
 func _handle_reload_request() -> void:
@@ -859,14 +944,17 @@ func _process_locomotion(delta: float) -> void:
 	move_and_slide()
 
 	var now_on_floor: bool = is_on_floor()
-	if not _was_on_floor and now_on_floor and _last_air_vy < -3.0:
-		var land_surf: int = _detect_footstep_surface()
-		var au_land: Node = _audio()
-		if au_land != null:
-			if au_land.has_method("play_gear_rattle"):
-				au_land.call("play_gear_rattle", global_position, "land", true)
-			if au_land.has_method("play_footstep"):
-				au_land.call("play_footstep", global_position, land_surf, false)
+	if not _was_on_floor and now_on_floor and _last_air_vy < -2.2:
+		if is_instance_valid(weapon_system):
+			weapon_system.notify_landing_impact(clampf(absf(_last_air_vy) / 9.0, 0.2, 1.0))
+		if _last_air_vy < -3.0:
+			var land_surf: int = _detect_footstep_surface()
+			var au_land: Node = _audio()
+			if au_land != null:
+				if au_land.has_method("play_gear_rattle"):
+					au_land.call("play_gear_rattle", global_position, "land", true)
+				if au_land.has_method("play_footstep"):
+					au_land.call("play_footstep", global_position, land_surf, false)
 	_was_on_floor = now_on_floor
 	if now_on_floor:
 		_last_air_vy = 0.0
@@ -1110,19 +1198,53 @@ func _update_cover_mount() -> void:
 
 func _update_auto_peek(delta: float) -> void:
 	var target_lean: float = 0.0
+	var lean_blocked: bool = (
+		is_downed
+		or _is_sprinting
+		or stance == GameConstants.Stance.PRONE
+		or stance == GameConstants.Stance.VAULTING
+		or stance == GameConstants.Stance.DRAGGING_ALLY
+		or stance == GameConstants.Stance.BANDAGING
+	)
+	if lean_blocked:
+		_manual_lean_dir = 0
+		_touch_lean_left_held = false
+		_touch_lean_right_held = false
+		_touch_lean_from_state = false
+		_kb_lean_active = false
+
 	var horiz_spd: float = Vector2(velocity.x, velocity.z).length()
 	var can_peek: bool = (
 		is_ads
-		and not is_downed
+		and not lean_blocked
 		and not _mortar_active
-		and stance != GameConstants.Stance.PRONE
-		and stance != GameConstants.Stance.VAULTING
-		and stance != GameConstants.Stance.DRAGGING_ALLY
-		and stance != GameConstants.Stance.BANDAGING
 		and horiz_spd < PEEK_MAX_SPEED
 	)
 
-	if can_peek:
+	if not lean_blocked and not _mortar_active and _manual_lean_dir != 0:
+		target_lean = float(_manual_lean_dir)
+		var world_lean: World3D = get_world_3d()
+		if world_lean != null and world_lean.direct_space_state != null:
+			var right_lean: Vector3 = global_transform.basis.x
+			right_lean.y = 0.0
+			if right_lean.length_squared() > 0.0001:
+				right_lean = right_lean.normalized()
+				var eye_y: float = head_pivot.position.y if is_instance_valid(head_pivot) else (HEAD_Y_CROUCH if stance == GameConstants.Stance.CROUCHING else HEAD_Y_STAND)
+				var eye_origin: Vector3 = global_position + Vector3(0.0, eye_y, 0.0)
+				var lean_dir_vec: Vector3 = right_lean * float(_manual_lean_dir)
+				var ray_len: float = PEEK_CAMERA_OFFSET_X + 0.08
+				var lean_q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
+					eye_origin,
+					eye_origin + lean_dir_vec * ray_len,
+					MASK_COVER_CHECK
+				)
+				lean_q.exclude = [get_rid()]
+				var lean_hit: Dictionary = world_lean.direct_space_state.intersect_ray(lean_q)
+				if not lean_hit.is_empty():
+					var hit_pos: Vector3 = lean_hit.get("position", eye_origin) as Vector3
+					var hit_dist: float = eye_origin.distance_to(hit_pos)
+					target_lean = clampf((hit_dist - 0.08) / PEEK_CAMERA_OFFSET_X, 0.0, 1.0) * float(_manual_lean_dir)
+	elif can_peek:
 		var world: World3D = get_world_3d()
 		if world != null and world.direct_space_state != null:
 			var space: PhysicsDirectSpaceState3D = world.direct_space_state
@@ -1782,6 +1904,14 @@ func _apply_look_delta(raw_delta: Vector2, is_touch: bool) -> void:
 	if is_ads or _mortar_active:
 		var ads_scale: float = _get_prop_float(cs, "ads_sensitivity_scale", 0.62)
 		sens *= ads_scale
+	var firing_now: bool = (
+		_prev_want_fire
+		or _touch_firing
+		or (is_instance_valid(weapon_system) and weapon_system.is_firing_held())
+	)
+	if firing_now and not _mortar_active:
+		var fire_scale: float = _get_prop_float(cs, "firing_sensitivity_scale", 0.85)
+		sens *= fire_scale
 
 	var scaled_delta: Vector2 = raw_delta * sens
 	var assist_pull: Vector2 = Vector2.ZERO
@@ -1816,6 +1946,48 @@ func _apply_look_delta(raw_delta: Vector2, is_touch: bool) -> void:
 	_frame_look_delta += scaled_delta
 
 
+func _process_gyroscope(delta: float) -> void:
+	if is_downed or delta <= 0.0:
+		return
+	var tree: SceneTree = get_tree()
+	if tree != null and tree.paused:
+		return
+
+	var cs: Node = _state()
+	var g_mode: int = _get_prop_int(cs, "gyro_mode", GameConstants.GyroMode.OFF)
+	if g_mode == GameConstants.GyroMode.OFF:
+		return
+	if g_mode == GameConstants.GyroMode.ADS_ONLY and not (is_ads or _mortar_active):
+		return
+
+	var raw_gyro: Vector3 = _sim_gyro_vec if _sim_gyro_active else Input.get_gyroscope()
+	var gx: float = 0.0 if absf(raw_gyro.x) <= GYRO_DEADZONE_RAD_S else signf(raw_gyro.x) * (absf(raw_gyro.x) - GYRO_DEADZONE_RAD_S)
+	var gy: float = 0.0 if absf(raw_gyro.y) <= GYRO_DEADZONE_RAD_S else signf(raw_gyro.y) * (absf(raw_gyro.y) - GYRO_DEADZONE_RAD_S)
+	if gx == 0.0 and gy == 0.0:
+		return
+
+	var gyro_sens: float = clampf(_get_prop_float(cs, "gyro_sensitivity", 1.0), 0.25, 2.50)
+	var inv_y: bool = _get_prop_bool(cs, "invert_y", false)
+	var yaw_rad: float = gy * gyro_sens * delta
+	var pitch_rad: float = gx * gyro_sens * delta * (-1.0 if inv_y else 1.0)
+
+	rotate_y(yaw_rad)
+	if _recoil_yaw_offset > 0.0 and yaw_rad < 0.0:
+		_recoil_yaw_offset = maxf(0.0, _recoil_yaw_offset + yaw_rad)
+	elif _recoil_yaw_offset < 0.0 and yaw_rad > 0.0:
+		_recoil_yaw_offset = minf(0.0, _recoil_yaw_offset + yaw_rad)
+
+	if is_instance_valid(head_pivot):
+		var prev_pitch: float = head_pivot.rotation.x
+		var new_pitch: float = clampf(prev_pitch + pitch_rad, deg_to_rad(-82.0), deg_to_rad(82.0))
+		var look_pitch_delta: float = new_pitch - prev_pitch
+		head_pivot.rotation.x = new_pitch
+		if look_pitch_delta < 0.0 and _recoil_pitch_offset > 0.0:
+			_recoil_pitch_offset = maxf(0.0, _recoil_pitch_offset + look_pitch_delta)
+
+	_frame_look_delta += Vector2(-rad_to_deg(yaw_rad), -rad_to_deg(pitch_rad))
+
+
 func _compute_mobile_aim_assist(input_delta: Vector2, raw_strength: float) -> Dictionary:
 	var default_res: Dictionary = {"friction": 1.0, "pull": Vector2.ZERO}
 	if not is_instance_valid(camera):
@@ -1823,6 +1995,9 @@ func _compute_mobile_aim_assist(input_delta: Vector2, raw_strength: float) -> Di
 	var tree: SceneTree = get_tree()
 	if tree == null:
 		return default_res
+
+	var world: World3D = get_world_3d()
+	var space: PhysicsDirectSpaceState3D = world.direct_space_state if world != null else null
 
 	var cam_pos: Vector3 = camera.global_position
 	var cam_fwd: Vector3 = -camera.global_transform.basis.z.normalized()
@@ -1850,6 +2025,25 @@ func _compute_mobile_aim_assist(input_delta: Vector2, raw_strength: float) -> Di
 		var dir_t: Vector3 = to_t / dist
 		var ang: float = acos(clampf(cam_fwd.dot(dir_t), -1.0, 1.0))
 		if ang < best_angle:
+			if space != null:
+				var los_q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
+					cam_pos,
+					target_pt,
+					GameConstants.MASK_AI_LOS
+				)
+				los_q.hit_from_inside = true
+				los_q.collide_with_bodies = true
+				los_q.collide_with_areas = true
+				los_q.exclude = [get_rid()]
+				var los_hit: Dictionary = space.intersect_ray(los_q)
+				if not los_hit.is_empty():
+					var blocker_obj: Object = los_hit.get("collider", null)
+					var is_self_hit: bool = false
+					if blocker_obj is Node:
+						var bnode: Node = blocker_obj as Node
+						is_self_hit = (bnode == e3d) or e3d.is_ancestor_of(bnode)
+					if not is_self_hit:
+						continue
 			best_angle = ang
 			best_enemy = e3d
 			best_to_target = dir_t
@@ -1893,6 +2087,10 @@ func _resolve_mortar_designator() -> MortarDesignator:
 				_mortar_designator = md as MortarDesignator
 				return _mortar_designator
 	return null
+
+
+func force_drop_ads() -> void:
+	_force_drop_ads()
 
 
 func _force_drop_ads() -> void:
@@ -2004,17 +2202,24 @@ func _sync_camera_and_viewmodel(delta: float) -> void:
 	if not is_instance_valid(camera):
 		return
 
-	# Dynamic FOV blending (Binocular Mortar vs ADS vs Sprint vs Base)
-	var base_fov: float = GameConstants.BASE_FOV
+	# Dynamic FOV blending (Binocular Mortar vs ADS vs Sprint vs User Base FOV 65..90 deg)
+	var cs: Node = _state()
+	var user_fov: float = clampf(
+		_get_prop_float(cs, "camera_fov", GameConstants.BASE_FOV),
+		GameConstants.MIN_CAMERA_FOV,
+		GameConstants.MAX_CAMERA_FOV
+	)
+	var base_fov: float = user_fov
 	if _mortar_active:
 		base_fov = MORTAR_BINOCULAR_FOV
 	elif _is_sprinting:
-		base_fov = GameConstants.SPRINT_FOV
+		base_fov = minf(user_fov + 7.0, 96.0)
 
 	var target_fov: float = base_fov
 	if not _mortar_active and is_instance_valid(weapon_system):
 		var w_ads: float = weapon_system.get_ads_weight()
-		target_fov = lerpf(base_fov, weapon_system.get_ads_fov(), w_ads)
+		var ads_fov_target: float = minf(weapon_system.get_ads_fov(), user_fov - 8.0)
+		target_fov = lerpf(base_fov, ads_fov_target, w_ads)
 	camera.fov = lerpf(camera.fov, target_fov, minf(delta * 11.0, 1.0))
 
 	# Auto-peek lean roll, downed roll, vault dip & camera shake trauma
@@ -2129,6 +2334,11 @@ func _on_damageable_died(
 	_bandage_progress = 0.0
 	is_cover_mounted = false
 	_touch_ads_held = false
+	_manual_lean_dir = 0
+	_touch_lean_left_held = false
+	_touch_lean_right_held = false
+	_touch_lean_from_state = false
+	_kb_lean_active = false
 	reset_recoil_offset()
 	_force_drop_ads()
 
@@ -2250,6 +2460,54 @@ func _on_touch_ping_pressed() -> void:
 func _on_touch_bandage_pressed() -> void:
 	if not is_downed:
 		_pending_bandage_press = true
+
+
+func _on_touch_lean_left_state(is_active: bool) -> void:
+	_touch_lean_left_held = is_active
+	if is_downed:
+		_manual_lean_dir = 0
+		_touch_lean_from_state = false
+		return
+	if is_active:
+		_touch_lean_from_state = true
+		_manual_lean_dir = -1
+	else:
+		if _touch_lean_right_held:
+			_manual_lean_dir = 1
+		elif _manual_lean_dir == -1 and (_touch_lean_from_state or _get_prop_bool(_state(), "lean_hold_mode", false)):
+			_manual_lean_dir = 0
+			_touch_lean_from_state = false
+
+
+func _on_touch_lean_right_state(is_active: bool) -> void:
+	_touch_lean_right_held = is_active
+	if is_downed:
+		_manual_lean_dir = 0
+		_touch_lean_from_state = false
+		return
+	if is_active:
+		_touch_lean_from_state = true
+		_manual_lean_dir = 1
+	else:
+		if _touch_lean_left_held:
+			_manual_lean_dir = -1
+		elif _manual_lean_dir == 1 and (_touch_lean_from_state or _get_prop_bool(_state(), "lean_hold_mode", false)):
+			_manual_lean_dir = 0
+			_touch_lean_from_state = false
+
+
+func _on_touch_lean_toggled(direction: int) -> void:
+	_touch_lean_from_state = false
+	if is_downed:
+		_manual_lean_dir = 0
+		return
+	var d: int = clampi(direction, -1, 1)
+	if d == 0:
+		_manual_lean_dir = 0
+	elif _manual_lean_dir == d:
+		_manual_lean_dir = 0
+	else:
+		_manual_lean_dir = d
 
 
 func _on_mortar_designator_toggled(active: bool) -> void:

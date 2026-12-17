@@ -52,20 +52,38 @@ Frozen masks:
 - **`SurfaceMaterial`:** `DIRT=0, WOOD=1, BRICK=2, SANDBAG=3, METAL=4, FLESH=5, WATER=6, ROCK=7, FOLIAGE=8`.
 - **`Stance`:** `STANDING=0, CROUCHING=1, SLIDING=2 (legacy slot only), VAULTING=3, DRAGGING_ALLY=4, DOWNED=5, PRONE=6, BANDAGING=7`.
 - **`DLCPackStatus`:** `NOT_INSTALLED=0, QUEUED=1, CHECKING_SPACE=2, DOWNLOADING=3, PAUSED=4, VERIFYING_HASH=5, INSTALLED=6, UPDATE_AVAILABLE=7, INCOMPATIBLE_ENGINE=8, FAILED=9`.
+- **v3.8.0 Display, Graphics, Gyro, Difficulty & Manual Lean Contracts (`GameConstants.gd`):**
+  - **Target FPS:** `TARGET_FPS_BALANCED=30`, `TARGET_FPS_HIGH=60`, `TARGET_FPS_PROMOTION=120`, `ALLOWED_TARGET_FPS=[30, 60, 120]`.
+  - **Display Clamps:** `MIN_CAMERA_FOV=65.0`, `MAX_CAMERA_FOV=90.0` (default `BASE_FOV=75.0`), `MIN_BRIGHTNESS=0.85`, `MAX_BRIGHTNESS=1.25`.
+  - **4-Tier Graphics Presets:** `GRAPHICS_PRESET_LOW="low"`, `GRAPHICS_PRESET_MEDIUM="medium"`, `GRAPHICS_PRESET_HIGH="high"`, `GRAPHICS_PRESET_ULTRA="ultra"`, `GRAPHICS_PRESETS=["low", "medium", "high", "ultra"]`.
+    - `normalize_graphics_preset(raw)`: maps legacy `"balanced"` -> `"medium"`, unknown -> `"high"`.
+    - `get_graphics_preset_profile(preset)` -> `Dictionary` (`render_scale`, `msaa`, `fxaa`, `shadows_enabled`, `shadow_dist`, `glow_enabled`, `vfx_scale`, `label_vi`):
+      - `"low"`: `render_scale=0.72, msaa=0, fxaa=false, shadows_enabled=false, shadow_dist=0.0, glow_enabled=false, vfx_scale=0.45, label_vi="THẤP"`
+      - `"medium"`: `render_scale=0.85, msaa=0, fxaa=true, shadows_enabled=true, shadow_dist=52.0, glow_enabled=true, vfx_scale=0.72, label_vi="TRUNG BÌNH"`
+      - `"high"`: `render_scale=1.00, msaa=1, fxaa=false, shadows_enabled=true, shadow_dist=82.0, glow_enabled=true, vfx_scale=1.00, label_vi="CAO"`
+      - `"ultra"`: `render_scale=1.00, msaa=2, fxaa=false, shadows_enabled=true, shadow_dist=110.0, glow_enabled=true, vfx_scale=1.00, label_vi="CỰC CAO"`
+  - **`GyroMode`:** `OFF=0, ADS_ONLY=1, ALWAYS=2`.
+  - **`Difficulty`:** `CHIEN_SI=0, CUU_BINH=1, THUC_TE=2`.
+    - `get_difficulty_modifiers(diff)` -> `Dictionary` (`damage_mult`, `accuracy_mult`, `detect_mult`, `acquire_mult`, `label_vi`):
+      - `CHIEN_SI (0)`: `damage_mult=0.85, accuracy_mult=0.88, detect_mult=0.90, acquire_mult=1.15, label_vi="CHIẾN SĨ"`
+      - `CUU_BINH (1)` (default baseline): `damage_mult=1.00, accuracy_mult=1.00, detect_mult=1.00, acquire_mult=1.00, label_vi="CỰU BINH"`
+      - `THUC_TE (2)`: `damage_mult=1.35, accuracy_mult=1.18, detect_mult=1.22, acquire_mult=0.78, label_vi="THỰC TẾ"`
+  - **`LeanMode`:** `TAP=0, HOLD=1`.
 
 ---
 
 ## 4. `EventBus` Signal Contract (`core/EventBus.gd`)
 
 - **Player:** `player_health_changed(current_hp, max_hp, damage_origin)`, `player_stamina_changed(cur, max)`, `player_stance_changed(new_stance, is_mounted)`, `player_suppression_changed(level)`, `player_downed(can_be_revived)`, `player_revived(by_callsign)`, `player_lean_changed(lean_ratio)`, `player_bandage_changed(active, progress, can_bandage)`, `player_stealth_changed(in_foliage, stealth_factor)`.
-- **Weapon & Gadgets:** `weapon_changed(id, name, mag, mag_size, reserve)`, `weapon_ammo_changed(id, mag, mag_size, reserve)`, `weapon_fired(weapon_id, muzzle_pos, direction, is_player)`, `weapon_reload_started(id, duration)`, `weapon_reload_finished(id)`, `weapon_ads_changed(is_ads, id)`, `weapon_fire_mode_changed(id, fire_mode)`, `weapon_grenade_selected(type)`, `gadget_counts_changed(frags, smokes, mortar_ready_ratio)`.
+- **Weapon & Gadgets:** `weapon_changed(id, name, mag, mag_size, reserve)`, `weapon_ammo_changed(id, mag, mag_size, reserve)`, `weapon_fired(weapon_id, muzzle_pos, direction, is_player)`, `weapon_reload_started(id, duration)`, `weapon_reload_finished(id)`, `weapon_ads_changed(is_ads, id)`, `weapon_fire_mode_changed(id, fire_mode)`, `weapon_inspect_started(weapon_id, duration)`, `weapon_grenade_selected(type)`, `gadget_counts_changed(frags, smokes, mortar_ready_ratio)`.
   - **Prefix rule on `weapon_fired`:** Squadmate fire MUST pass `weapon_id` prefixed with `"squad_"` (and `TacticalHUD` ignores `"vn_"`, `"ally_"`, `"squad_"` prefixes so friendlies never create enemy red compass pings).
 - **Combat & Destruction:** `hit_confirmed(is_kill, is_headshot, is_armor, damage, world_pos)`, `kill_feed_entry(killer, victim, weapon, is_headshot)`, `enemy_killed(id, role, world_pos, by_player)`, `bullet_impact(world_pos, normal, surface_material, is_explosive)`, `explosion_occurred(world_pos, radius, intensity, damage_type)`, `smoke_cloud_spawned(world_pos, radius, duration)`, `destructible_damaged(prop_id, stage, hp_ratio, world_pos)`, `destructible_breached(prop_id, prop_type, world_pos)`.
 - **Squad & Ping:** `squad_order_issued(order, target_pos, target_node)`, `squad_member_status_changed(id, callsign, hp, max_hp, state_name, world_pos)`, `squad_member_downed(id, callsign, world_pos, bleed_ratio)`, `squad_member_revived(id, callsign)`, `squad_battle_chatter(category, callsign, world_pos)`, `drag_revive_prompt_changed(visible, target_callsign, progress, is_dragging)`, `tactical_ping_issued(world_pos, target_node, ping_kind)`, `tactical_ping_cleared()`.
 - **Mortar & Vehicles:** `mortar_designator_toggled(active)`, `mortar_lock_progress(progress, target_pos, is_valid)`, `mortar_strike_called(target_pos, shell_count)`, `vehicle_status_changed(id, faction, hp_ratio, world_pos)`, `vehicle_destroyed(id, faction, world_pos)`.
 - **Mission & Flow:** `objective_updated(id, title, subtitle, world_pos, progress, is_completed)`, `radio_message(speaker, callsign, text, duration, priority)`, `combat_intensity_changed(intensity)`, `setpiece_triggered(id, desc)`, `mission_completed(chapter_id, stats)`, `mission_failed(chapter_id, reason)`, `request_pause_toggle()`, `request_return_to_menu()`, `request_restart_chapter()`, `request_next_chapter(next_chapter_id)`.
-- **Touch Bridge:** `touch_move_vector(vec, is_sprinting)`, `touch_look_delta(delta)`, `touch_fire_state(is_firing)`, `touch_ads_toggled()`, `touch_ads_state(is_holding)`, `touch_reload_pressed()`, `touch_crouch_pressed()`, `touch_jump_vault_pressed()`, `touch_weapon_slot_pressed(slot_index)`, `touch_frag_pressed()`, `touch_smoke_pressed()`, `touch_interact_state(is_holding)`, `touch_mortar_pressed()`, `touch_squad_wheel_toggled(open)`, `touch_prone_pressed()`, `touch_fire_mode_pressed()`, `touch_grenade_throw_pressed()`, `touch_grenade_cycle_pressed()`, `touch_ping_pressed()`, `touch_bandage_pressed()`.
-- **HUD & DLC:** `hud_layout_changed()`, `request_open_hud_editor()`, `dlc_manifest_updated(online_ok)`, `dlc_pack_status_changed(pack_id, status)`, `dlc_download_progress(pack_id, bytes_done, bytes_total, speed_bps)`, `dlc_verify_progress(pack_id, ratio)`, `dlc_pack_installed(pack_id)`, `dlc_pack_deleted(pack_id, freed_bytes)`, `dlc_pack_error(pack_id, error_code, message_vi)`, `dlc_audio_hq_toggled(enabled)`, `request_open_resource_manager(focus_pack_id, auto_start_download)`.
+- **Touch Bridge:** `touch_move_vector(vec, is_sprinting)`, `touch_look_delta(delta)`, `touch_fire_state(is_firing)`, `touch_ads_toggled()`, `touch_ads_state(is_holding)`, `touch_reload_pressed()`, `touch_crouch_pressed()`, `touch_jump_vault_pressed()`, `touch_weapon_slot_pressed(slot_index)`, `touch_frag_pressed()`, `touch_smoke_pressed()`, `touch_interact_state(is_holding)`, `touch_mortar_pressed()`, `touch_squad_wheel_toggled(open)`, `touch_prone_pressed()`, `touch_fire_mode_pressed()`, `touch_grenade_throw_pressed()`, `touch_grenade_cycle_pressed()`, `touch_ping_pressed()`, `touch_bandage_pressed()`, `touch_lean_left_state(is_active)`, `touch_lean_right_state(is_active)`, `touch_lean_toggled(direction)`, `touch_inspect_pressed()`.
+- **HUD, Settings & Firing Range (v3.8.0):** `hud_layout_changed()`, `request_open_hud_editor()`, `graphics_settings_changed(preset)`, `display_settings_changed()`, `difficulty_changed(difficulty)`, `range_weapon_swap_requested(weapon_id)`, `range_target_hit(target_id, distance_m, damage, is_headshot, is_moving)`.
+- **Modular DLC:** `dlc_manifest_updated(online_ok)`, `dlc_pack_status_changed(pack_id, status)`, `dlc_download_progress(pack_id, bytes_done, bytes_total, speed_bps)`, `dlc_verify_progress(pack_id, ratio)`, `dlc_pack_installed(pack_id)`, `dlc_pack_deleted(pack_id, freed_bytes)`, `dlc_pack_error(pack_id, error_code, message_vi)`, `dlc_audio_hq_toggled(enabled)`, `request_open_resource_manager(focus_pack_id, auto_start_download)`.
 
 ---
 
@@ -84,3 +102,26 @@ Frozen masks:
    - `DLCManager.resolve_audio_path(base_res_path)` overrides `res://assets/audio/<name>.wav` with `res://assets/packs/pack_audio_hq/<name>.wav` or `<name>.ogg` when `is_hq_audio_active()` is true.
    - `DLCManager.resolve_hq_audio_path(rel_path)` resolves pack-exclusive stems (`weapons/`, `vo/`, `amb/`, etc.) only when `is_hq_audio_active()` is true.
    - `AudioManager` supports live hot-reload (`reload_audio_streams()`) on `dlc_pack_installed`, `dlc_pack_deleted`, and `dlc_audio_hq_toggled`, and freezes gameplay audio schedulers while `get_tree().paused == true`.
+7. **v3.8.0 `CampaignState` Settings, Pure MilSim Realism & HUD Layout Contract (`core/CampaignState.gd`):**
+   - `SAVE_VERSION = 4`. Legacy `auto_fire_on_target` flag is permanently removed (`ADR-0007` Pure MilSim Realism) and safely ignored when migrating older save files.
+   - `HUD_CONTROL_IDS` (`18` controls): `joystick`, `fire`, `fire_left`, `ads`, `reload`, `crouch`, `prone`, `jump_vault`, `grenade`, `fire_mode`, `ping`, `mortar`, `weapon_strip`, `bandage`, `revive`, `lean_left`, `lean_right`, `inspect`. All 3 presets (`2_finger`, `3_finger`, `4_finger_claw`) define non-overlapping safe-area defaults.
+   - `get_hud_control_config(ctrl_id)` forces `visible = false` for `lean_left`/`lean_right` when `show_manual_lean_buttons == false` (mirroring `fire_left` + `show_left_fire_button`). `set_hud_control_override()` keeps `show_manual_lean_buttons` synchronized when either lean control is shown or both are hidden.
+   - Persisted v3.8.0 settings & clamps:
+     - `look_sensitivity` (`0.30..2.50`, default `1.0`), `ads_sensitivity_scale` (`0.25..2.00`, default `0.62`), `firing_sensitivity_scale` (`0.25..2.00`, default `0.85`), `aim_assist_strength` (`0.0..1.0`, default `0.75`).
+     - `gyro_mode` (`0..2`, default `GyroMode.OFF`), `gyro_sensitivity` (`0.25..2.50`, default `1.0`).
+     - `show_manual_lean_buttons` (default `true`), `lean_hold_mode` (default `false`).
+     - `graphics_quality` (normalized via `GameConstants.normalize_graphics_preset()`, default `"high"`), `target_fps` (snapped to `[30, 60, 120]`, default `60`).
+     - `camera_fov` (`65.0..90.0`, default `75.0`), `brightness` (`0.85..1.25`, default `1.0`), `show_fps_counter` (default `false`).
+     - `difficulty` (`0..2`, default `Difficulty.CUU_BINH = 1`, `1.0x` baseline).
+   - Keyboard InputMap additions in `ensure_input_map()`: `lean_left = KEY_X`, `lean_right = KEY_E`, `inspect_weapon = KEY_I`, `range_swap_weapon = KEY_U`.
+   - `apply_runtime_settings()` & `apply_graphics_preset(preset)` apply `Engine.max_fps` (`30..120`) and live Viewport 3D settings (`SCALING_3D_MODE_BILINEAR`, `scaling_3d_scale`, `msaa_3d`, `screen_space_aa`), then emit `graphics_settings_changed`, `display_settings_changed`, and `difficulty_changed` when `EventBus` is mounted. Convenience accessors: `get_difficulty_modifiers()` and `get_graphics_profile()`.
+8. **v3.8.0 First-Person Arms 28-Clip Animation Contract (`assets/models/weapons/fp_arms.glb`):**
+   - Skeleton: `53` anatomical bones (compatible with existing `Skeleton3D` bind pose).
+   - **16 Legacy Clips (preserved):**
+     - Holds (`6`): `hold_akm`, `hold_rpd`, `hold_b41`, `hold_m79`, `hold_k54`, `idle_hold`.
+     - Empty/Full Reloads (`6`): `reload_akm`, `reload_rpd`, `reload_b41`, `reload_m79`, `reload_k54`, `reload_rifle`.
+     - Combat Actions (`4`): `fire_recoil`, `grenade_throw`, `bandage_wrap`, `sprint_low`.
+   - **12 New v3.8.0 Clips (`total = 28`):**
+     - Tactical Reloads (`2`, `+1` chambered): `reload_akm_tac`, `reload_k54_tac`.
+     - Per-Weapon Draws (`5`): `draw_akm`, `draw_rpd`, `draw_b41`, `draw_m79`, `draw_k54`.
+     - Per-Weapon Inspects (`5`): `inspect_akm`, `inspect_rpd`, `inspect_b41`, `inspect_m79`, `inspect_k54`.

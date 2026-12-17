@@ -16,6 +16,227 @@ const BRIEFING_UI_PATH: String = "res://ui/BriefingCinematicUI.gd"
 const HUD_LAYOUT_EDITOR_PATH: String = "res://ui/HUDLayoutEditorUI.gd"
 
 const AMMO_CRATE_PICKUP_RANGE: float = 2.4
+const RANGE_WEAPON_IDS: Array[String] = [
+	GameConstants.WEAPON_AKM,
+	GameConstants.WEAPON_RPD,
+	GameConstants.WEAPON_B41,
+	GameConstants.WEAPON_M79,
+	GameConstants.WEAPON_K54,
+]
+const RANGE_WEAPON_LABELS: Dictionary = {
+	GameConstants.WEAPON_AKM: "AKM",
+	GameConstants.WEAPON_RPD: "RPD",
+	GameConstants.WEAPON_B41: "B41",
+	GameConstants.WEAPON_M79: "M79",
+	GameConstants.WEAPON_K54: "K54",
+}
+
+
+class RangeWeaponBar extends PanelContainer:
+	signal weapon_selected(weapon_id: String)
+
+	const BAR_HEIGHT: float = 34.0
+	const BAR_WIDTH: float = 288.0
+	const COL_BAR_BG: Color = Color(0.05, 0.07, 0.06, 0.80)
+	const COL_BAR_BORDER: Color = Color(0.70, 0.75, 0.70, 0.36)
+	const COL_BTN_BG: Color = Color(0.08, 0.11, 0.09, 0.90)
+	const COL_BTN_BORDER: Color = Color(0.56, 0.62, 0.56, 0.38)
+	const COL_AMBER: Color = Color(0.92, 0.48, 0.14, 0.96)
+	const COL_GOLD: Color = Color(0.98, 0.78, 0.24, 1.0)
+	const COL_TEXT: Color = Color(0.92, 0.91, 0.86, 0.94)
+	const COL_TEXT_DARK: Color = Color(0.05, 0.06, 0.05, 1.0)
+
+	var _buttons: Dictionary = {}
+	var _active_weapon_id: String = GameConstants.WEAPON_AKM
+	var _touch_finger_id: int = -1
+	var _touch_target_wid: String = ""
+	var _mouse_target_wid: String = ""
+	var _last_input_mouse_id: int = 0
+	var _last_input_mouse_pressed: bool = false
+
+	func _ready() -> void:
+		name = "RangeWeaponBar"
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		custom_minimum_size = Vector2(BAR_WIDTH, BAR_HEIGHT)
+		size = Vector2(BAR_WIDTH, BAR_HEIGHT)
+		visible = false
+		add_theme_stylebox_override("panel", _make_style(COL_BAR_BG, COL_BAR_BORDER, 1, 3))
+
+		var pad: MarginContainer = MarginContainer.new()
+		pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pad.add_theme_constant_override("margin_left", 4)
+		pad.add_theme_constant_override("margin_right", 4)
+		pad.add_theme_constant_override("margin_top", 3)
+		pad.add_theme_constant_override("margin_bottom", 3)
+		add_child(pad)
+
+		var row: HBoxContainer = HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_theme_constant_override("separation", 4)
+		pad.add_child(row)
+
+		_buttons.clear()
+		for wid in RANGE_WEAPON_IDS:
+			var btn: Button = Button.new()
+			btn.name = "BtnRangeWeapon_%s" % wid
+			btn.text = str(RANGE_WEAPON_LABELS.get(wid, wid.to_upper()))
+			btn.custom_minimum_size = Vector2(52.0, 26.0)
+			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			btn.focus_mode = Control.FOCUS_NONE
+			btn.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			btn.add_theme_font_size_override("font_size", 11)
+			var captured_wid: String = wid
+			btn.pressed.connect(func() -> void: weapon_selected.emit(captured_wid))
+			row.add_child(btn)
+			_buttons[wid] = btn
+
+		set_active_weapon(_active_weapon_id)
+
+	func get_weapon_buttons() -> Dictionary:
+		return _buttons.duplicate()
+
+	func get_active_weapon_id() -> String:
+		return _active_weapon_id
+
+	func set_active_weapon(weapon_id: String) -> void:
+		var wid_norm: String = weapon_id.strip_edges().to_lower()
+		if RANGE_WEAPON_IDS.has(wid_norm):
+			_active_weapon_id = wid_norm
+		for key_wid in _buttons.keys():
+			var btn: Button = _buttons[key_wid] as Button
+			if not is_instance_valid(btn):
+				continue
+			var active: bool = (str(key_wid) == _active_weapon_id)
+			if active:
+				btn.add_theme_stylebox_override("normal", _make_style(COL_AMBER, COL_GOLD, 1, 2))
+				btn.add_theme_stylebox_override("hover", _make_style(COL_AMBER, COL_GOLD, 2, 2))
+				btn.add_theme_stylebox_override("pressed", _make_style(COL_AMBER, COL_GOLD, 1, 2))
+				btn.add_theme_color_override("font_color", COL_TEXT_DARK)
+				btn.add_theme_color_override("font_hover_color", COL_TEXT_DARK)
+			else:
+				btn.add_theme_stylebox_override("normal", _make_style(COL_BTN_BG, COL_BTN_BORDER, 1, 2))
+				btn.add_theme_stylebox_override("hover", _make_style(Color(0.14, 0.17, 0.15, 0.94), COL_AMBER, 1, 2))
+				btn.add_theme_stylebox_override("pressed", _make_style(Color(0.22, 0.15, 0.08, 0.94), COL_GOLD, 1, 2))
+				btn.add_theme_color_override("font_color", COL_TEXT)
+				btn.add_theme_color_override("font_hover_color", COL_GOLD)
+
+	func reset_input_state() -> void:
+		_touch_finger_id = -1
+		_touch_target_wid = ""
+		_mouse_target_wid = ""
+		_last_input_mouse_id = 0
+		_last_input_mouse_pressed = false
+
+	func _input(event: InputEvent) -> void:
+		if (event is InputEventMouseButton or event is InputEventMouseMotion) and event.device == InputEvent.DEVICE_ID_EMULATION:
+			return
+		var tree: SceneTree = get_tree()
+		var blocked: bool = (not is_visible_in_tree()) or (tree != null and tree.paused)
+
+		if event is InputEventScreenTouch:
+			var st: InputEventScreenTouch = event as InputEventScreenTouch
+			if blocked:
+				if not st.pressed and st.index == _touch_finger_id:
+					_touch_finger_id = -1
+					_touch_target_wid = ""
+				return
+			if not is_finite(st.position.x) or not is_finite(st.position.y):
+				return
+			var local_pt: Vector2 = get_global_transform_with_canvas().affine_inverse() * st.position
+			var hit_wid: String = _hit_test_bar_local(local_pt)
+			if st.pressed:
+				if not hit_wid.is_empty() and _touch_finger_id == -1:
+					_touch_finger_id = st.index
+					_touch_target_wid = hit_wid
+					_mark_handled()
+			elif st.index == _touch_finger_id:
+				var prev_wid: String = _touch_target_wid
+				_touch_finger_id = -1
+				_touch_target_wid = ""
+				if not prev_wid.is_empty() and hit_wid == prev_wid:
+					_trigger_weapon_button(prev_wid)
+				_mark_handled()
+		elif event is InputEventMouseButton:
+			_handle_mouse_button(event as InputEventMouseButton, false, blocked)
+
+	func _gui_input(event: InputEvent) -> void:
+		if (event is InputEventMouseButton or event is InputEventMouseMotion) and event.device == InputEvent.DEVICE_ID_EMULATION:
+			return
+		var tree: SceneTree = get_tree()
+		var blocked: bool = (not is_visible_in_tree()) or (tree != null and tree.paused)
+		if event is InputEventMouseButton:
+			_handle_mouse_button(event as InputEventMouseButton, true, blocked)
+
+	func _handle_mouse_button(mb: InputEventMouseButton, from_gui: bool, blocked: bool) -> void:
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return
+		var ev_id: int = mb.get_instance_id()
+		if from_gui:
+			if ev_id != 0 and ev_id == _last_input_mouse_id and mb.pressed == _last_input_mouse_pressed:
+				_last_input_mouse_id = 0
+				return
+		else:
+			_last_input_mouse_id = ev_id
+			_last_input_mouse_pressed = mb.pressed
+
+		if blocked or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			if not mb.pressed:
+				_mouse_target_wid = ""
+			return
+		if not is_finite(mb.position.x) or not is_finite(mb.position.y):
+			return
+		var local_pt: Vector2 = mb.position if from_gui else (get_global_transform_with_canvas().affine_inverse() * mb.position)
+		var hit_wid: String = _hit_test_bar_local(local_pt)
+		if mb.pressed and not hit_wid.is_empty():
+			_mouse_target_wid = hit_wid
+			if from_gui:
+				accept_event()
+			else:
+				_mark_handled()
+		elif not mb.pressed and not _mouse_target_wid.is_empty():
+			var prev_wid: String = _mouse_target_wid
+			_mouse_target_wid = ""
+			if hit_wid == prev_wid:
+				_trigger_weapon_button(prev_wid)
+			if from_gui:
+				accept_event()
+			else:
+				_mark_handled()
+
+	func _hit_test_bar_local(local_pt: Vector2) -> String:
+		if not Rect2(Vector2.ZERO, size).grow(4.0).has_point(local_pt):
+			return ""
+		for wid in RANGE_WEAPON_IDS:
+			var btn: Button = _buttons.get(wid) as Button
+			if not is_instance_valid(btn) or not btn.is_visible_in_tree():
+				continue
+			var r: Rect2 = Rect2(btn.global_position - global_position, btn.size).grow(2.0)
+			if r.has_point(local_pt):
+				return wid
+		return ""
+
+	func _trigger_weapon_button(wid: String) -> void:
+		var btn: Button = _buttons.get(wid) as Button
+		if is_instance_valid(btn):
+			btn.pressed.emit()
+		else:
+			weapon_selected.emit(wid)
+
+	func _mark_handled() -> void:
+		var vp: Viewport = get_viewport()
+		if vp != null:
+			vp.set_input_as_handled()
+
+	func _make_style(bg: Color, border: Color, bw: int, rad: int) -> StyleBoxFlat:
+		var sb: StyleBoxFlat = StyleBoxFlat.new()
+		sb.bg_color = bg
+		sb.border_color = border
+		sb.set_border_width_all(bw)
+		sb.corner_radius_top_left = rad
+		sb.corner_radius_top_right = rad
+		sb.corner_radius_bottom_left = rad
+		sb.corner_radius_bottom_right = rad
+		return sb
 
 # Core 3D Systems
 var _world_root: Node3D = null
@@ -60,6 +281,8 @@ var _layer_hud_editor: CanvasLayer = null
 var _feedback_rect: ColorRect = null
 var _feedback_mat: ShaderMaterial = null
 var _hud: Control = null
+var _range_weapon_bar: RangeWeaponBar = null
+var _range_active_weapon_id: String = GameConstants.WEAPON_AKM
 var _touch_overlay: Control = null
 var _squad_wheel: Control = null # Disabled inert stub (replaced by 1-Tap Tactical Ping)
 var _pause_ui: Control = null
@@ -251,9 +474,14 @@ func load_chapter(chapter_id: String) -> bool:
 			_destructibles_map
 		)
 
-	# 7. Bind TacticalHUD, sync TouchControls layout & reset overlays
+	# 7. Bind TacticalHUD, sync TouchControls layout, runtime settings & Firing Range weapon bar
 	if is_instance_valid(_hud) and _hud.has_method("bind_battle_context"):
 		_hud.call("bind_battle_context", _player, _mission_director)
+
+	if cs != null and cs.has_method("apply_runtime_settings"):
+		cs.call("apply_runtime_settings")
+
+	_update_range_weapon_bar_state()
 
 	if is_instance_valid(_pause_ui) and _pause_ui.has_method("close_panel"):
 		_pause_ui.call("close_panel")
@@ -348,6 +576,9 @@ func cleanup_level() -> void:
 
 	if is_instance_valid(_hud) and _hud.has_method("reset_hud_state"):
 		_hud.call("reset_hud_state")
+	if is_instance_valid(_range_weapon_bar):
+		_range_weapon_bar.reset_input_state()
+		_range_weapon_bar.visible = false
 	if is_instance_valid(_pause_ui):
 		_pause_ui.visible = false
 	if is_instance_valid(_after_action_ui) and _after_action_ui.has_method("hide_overlay"):
@@ -376,6 +607,10 @@ func get_level_builder() -> Node:
 
 func get_hud() -> Control:
 	return _hud
+
+
+func get_range_weapon_bar() -> Control:
+	return _range_weapon_bar
 
 
 func get_squad_wheel() -> Control:
@@ -434,6 +669,8 @@ func toggle_pause() -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		if is_instance_valid(_touch_overlay) and _touch_overlay.has_method("reset_all_touches"):
 			_touch_overlay.call("reset_all_touches")
+		if is_instance_valid(_range_weapon_bar):
+			_range_weapon_bar.reset_input_state()
 		if is_instance_valid(_hud) and _hud.has_method("reset_pause_input"):
 			_hud.call("reset_pause_input")
 		if is_instance_valid(_pause_ui) and _pause_ui.has_method("open_pause"):
@@ -533,6 +770,14 @@ func _build_ui_stack() -> void:
 	_hud = _instantiate_control_script(TACTICAL_HUD_PATH, "TacticalHUD")
 	if is_instance_valid(_hud):
 		_layer_hud.add_child(_hud)
+		if not _hud.resized.is_connected(_update_range_weapon_bar_layout):
+			_hud.resized.connect(_update_range_weapon_bar_layout)
+
+	# Firing Range 5-Weapon Quick-Swap Bar (visible ONLY on ch00_thao_truong)
+	_range_weapon_bar = RangeWeaponBar.new()
+	_layer_hud.add_child(_range_weapon_bar)
+	_range_weapon_bar.weapon_selected.connect(_on_range_weapon_bar_selected)
+	_update_range_weapon_bar_layout()
 
 	# Layer 3: Mobile TouchControlsOverlay
 	_layer_touch = CanvasLayer.new()
@@ -543,8 +788,8 @@ func _build_ui_stack() -> void:
 	_touch_overlay = _instantiate_control_script(TOUCH_CONTROLS_PATH, "TouchControlsOverlay")
 	if is_instance_valid(_touch_overlay):
 		_layer_touch.add_child(_touch_overlay)
-		if is_instance_valid(_hud) and _touch_overlay.has_method("set_excluded_rect_provider") and _hud.has_method("get_pause_button_rect"):
-			_touch_overlay.call("set_excluded_rect_provider", Callable(_hud, "get_pause_button_rect"))
+		if _touch_overlay.has_method("set_excluded_rect_provider"):
+			_touch_overlay.call("set_excluded_rect_provider", Callable(self, "_get_touch_excluded_rects"))
 
 	# Layer 4: Harmless Disabled SquadWheel Stub (SquadCommandWheel replaced by 1-Tap Tactical Ping)
 	_layer_wheel = CanvasLayer.new()
@@ -877,6 +1122,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			vp.set_input_as_handled()
 		return
 
+	if not _is_paused and _chapter_id == GameConstants.SANDBOX_CHAPTER_ID:
+		var is_range_swap: bool = (not event.is_echo()) and InputMap.has_action(&"range_swap_weapon") and event.is_action_pressed(&"range_swap_weapon")
+		if not is_range_swap and event is InputEventKey:
+			var rke: InputEventKey = event as InputEventKey
+			is_range_swap = rke.pressed and not rke.echo and (rke.keycode == KEY_U or rke.physical_keycode == KEY_U)
+		if is_range_swap:
+			_cycle_range_weapon()
+			if vp != null:
+				vp.set_input_as_handled()
+			return
+
 
 func _process(delta: float) -> void:
 	if not _is_loaded:
@@ -1103,6 +1359,7 @@ func _get_event_bus_signal_pairs() -> Array:
 		["player_suppression_changed", _on_player_suppression_changed],
 		["player_revived", _on_player_revived],
 		["squad_member_revived", _on_squad_member_revived],
+		["weapon_changed", _on_weapon_changed],
 		["weapon_ads_changed", _on_weapon_ads_changed],
 		["explosion_occurred", _on_explosion_occurred],
 		["request_pause_toggle", _on_request_pause_toggle],
@@ -1144,6 +1401,10 @@ func _disconnect_event_bus() -> void:
 
 
 func _disconnect_local_ui_signals() -> void:
+	if is_instance_valid(_hud) and _hud.resized.is_connected(_update_range_weapon_bar_layout):
+		_hud.resized.disconnect(_update_range_weapon_bar_layout)
+	if is_instance_valid(_range_weapon_bar) and _range_weapon_bar.weapon_selected.is_connected(_on_range_weapon_bar_selected):
+		_range_weapon_bar.weapon_selected.disconnect(_on_range_weapon_bar_selected)
 	if is_instance_valid(_pause_ui) and _pause_ui.has_signal("closed"):
 		if _pause_ui.is_connected("closed", _on_pause_ui_closed):
 			_pause_ui.disconnect("closed", _on_pause_ui_closed)
@@ -1187,8 +1448,138 @@ func _on_squad_member_revived(_member_id: String, _callsign: String) -> void:
 	_heal_alpha = maxf(_heal_alpha, 0.58)
 
 
+func _on_weapon_changed(weapon_id: String, _weapon_name: String, _mag_ammo: int, _mag_size: int, _reserve_ammo: int) -> void:
+	var wid: String = weapon_id.strip_edges().to_lower()
+	if RANGE_WEAPON_IDS.has(wid):
+		_range_active_weapon_id = wid
+		if is_instance_valid(_range_weapon_bar):
+			_range_weapon_bar.set_active_weapon(wid)
+
+
 func _on_weapon_ads_changed(is_ads: bool, _weapon_id: String) -> void:
 	_target_ads_vignette = 1.0 if is_ads else 0.0
+
+
+# ==============================================================================
+# FIRING RANGE 5-WEAPON QUICK-SWAP BAR (CH00_THAO_TRUONG ONLY)
+# ==============================================================================
+
+func _get_touch_excluded_rects() -> Array:
+	var rects: Array = []
+	if is_instance_valid(_hud) and _hud.has_method("get_pause_button_rect"):
+		var pr: Variant = _hud.call("get_pause_button_rect")
+		if pr is Rect2 and (pr as Rect2).size.x > 0.0 and (pr as Rect2).size.y > 0.0:
+			rects.append(pr as Rect2)
+	if is_instance_valid(_range_weapon_bar) and _range_weapon_bar.is_visible_in_tree():
+		var rr: Rect2 = _range_weapon_bar.get_rect()
+		if rr.size.x > 0.0 and rr.size.y > 0.0:
+			rects.append(rr)
+	return rects
+
+
+func _update_range_weapon_bar_state() -> void:
+	if not is_instance_valid(_range_weapon_bar):
+		return
+	var is_sandbox: bool = (_chapter_id == GameConstants.SANDBOX_CHAPTER_ID)
+	_range_weapon_bar.reset_input_state()
+	_range_weapon_bar.visible = is_sandbox
+	if not is_sandbox:
+		return
+	var active_wid: String = GameConstants.WEAPON_AKM
+	if is_instance_valid(_player):
+		var ws: WeaponSystem = _player.get_weapon_system()
+		if is_instance_valid(ws):
+			if ws.has_method("get_current_weapon_id"):
+				var live_wid: String = str(ws.call("get_current_weapon_id")).strip_edges().to_lower()
+				if RANGE_WEAPON_IDS.has(live_wid):
+					active_wid = live_wid
+			elif "weapon_slots" in ws and ws.weapon_slots is Array and not (ws.weapon_slots as Array).is_empty():
+				var slot0: String = str((ws.weapon_slots as Array)[0]).strip_edges().to_lower()
+				if RANGE_WEAPON_IDS.has(slot0):
+					active_wid = slot0
+	_range_active_weapon_id = active_wid
+	_range_weapon_bar.set_active_weapon(active_wid)
+	_update_range_weapon_bar_layout()
+
+
+func _update_range_weapon_bar_layout() -> void:
+	if not is_instance_valid(_range_weapon_bar):
+		return
+	var vp: Vector2 = Vector2(1280.0, 720.0)
+	if is_instance_valid(_hud) and _hud.size.x >= 64.0 and _hud.size.y >= 64.0:
+		vp = _hud.size
+	elif is_inside_tree() and get_viewport() != null:
+		var vr: Vector2 = get_viewport().get_visible_rect().size
+		if vr.x >= 64.0 and vr.y >= 64.0:
+			vp = vr
+
+	var safe_left: float = 28.0
+	var safe_top: float = 14.0
+	var win_sz: Vector2i = DisplayServer.window_get_size()
+	var safe_r: Rect2i = DisplayServer.get_display_safe_area()
+	if win_sz.x > 0 and win_sz.y > 0 and safe_r.size.x > 0 and safe_r.size.y > 0:
+		var win_p: Vector2i = DisplayServer.window_get_position()
+		var sx: float = vp.x / float(win_sz.x)
+		var sy: float = vp.y / float(win_sz.y)
+		var l_px: float = float(maxi(0, safe_r.position.x - win_p.x)) * sx
+		var t_px: float = float(maxi(0, safe_r.position.y - win_p.y)) * sy
+		safe_left = clampf(maxf(28.0, l_px + 10.0), 28.0, vp.x * 0.14)
+		safe_top = clampf(maxf(14.0, t_px + 4.0), 14.0, vp.y * 0.12)
+
+	var bar_y: float = maxf(78.0, safe_top + 48.0)
+	_range_weapon_bar.position = Vector2(safe_left, bar_y)
+	_range_weapon_bar.size = Vector2(RangeWeaponBar.BAR_WIDTH, RangeWeaponBar.BAR_HEIGHT)
+
+
+func _on_range_weapon_bar_selected(weapon_id: String) -> void:
+	_request_range_weapon_swap(weapon_id)
+
+
+func _cycle_range_weapon() -> void:
+	if _chapter_id != GameConstants.SANDBOX_CHAPTER_ID:
+		return
+	var cur_id: String = _range_active_weapon_id
+	if is_instance_valid(_player):
+		var ws: WeaponSystem = _player.get_weapon_system()
+		if is_instance_valid(ws) and ws.has_method("get_current_weapon_id"):
+			var live_id: String = str(ws.call("get_current_weapon_id")).strip_edges().to_lower()
+			if RANGE_WEAPON_IDS.has(live_id):
+				cur_id = live_id
+	var idx: int = RANGE_WEAPON_IDS.find(cur_id)
+	var next_idx: int = (idx + 1) % RANGE_WEAPON_IDS.size()
+	_request_range_weapon_swap(RANGE_WEAPON_IDS[next_idx])
+
+
+func _request_range_weapon_swap(weapon_id: String) -> void:
+	if not _is_loaded or _is_paused or _after_action_showing or _chapter_id != GameConstants.SANDBOX_CHAPTER_ID:
+		return
+	var wid: String = weapon_id.strip_edges().to_lower()
+	if not RANGE_WEAPON_IDS.has(wid):
+		return
+	if is_instance_valid(_player):
+		if (
+			_player.is_downed
+			or _player.stance == GameConstants.Stance.BANDAGING
+			or _player.stance == GameConstants.Stance.DRAGGING_ALLY
+			or _player.stance == GameConstants.Stance.VAULTING
+		):
+			return
+	if is_instance_valid(_mortar_designator) and _mortar_designator.is_active:
+		_mortar_designator.cancel_designator()
+	if is_instance_valid(_player):
+		if _player.has_method("force_drop_ads"):
+			_player.call("force_drop_ads")
+		elif _player.has_method("_force_drop_ads"):
+			_player.call("_force_drop_ads")
+	_range_active_weapon_id = wid
+	if is_instance_valid(_range_weapon_bar):
+		_range_weapon_bar.set_active_weapon(wid)
+	var au: Node = _audio()
+	if au != null and au.has_method("play_ui_click"):
+		au.call("play_ui_click")
+	var eb: Node = _eb()
+	if eb != null and eb.has_signal("range_weapon_swap_requested"):
+		eb.emit_signal("range_weapon_swap_requested", wid)
 
 
 func _on_explosion_occurred(world_pos: Vector3, radius: float, intensity: float, _damage_type: int) -> void:
@@ -1236,6 +1627,10 @@ func _show_after_action_modal(victory: bool, stats: Dictionary, reason: String) 
 
 	if is_instance_valid(_pause_ui) and _pause_ui.has_method("close_panel"):
 		_pause_ui.call("close_panel")
+
+	if is_instance_valid(_range_weapon_bar):
+		_range_weapon_bar.reset_input_state()
+		_range_weapon_bar.visible = false
 
 	if is_instance_valid(_touch_overlay):
 		if _touch_overlay.has_method("set_controls_visible"):

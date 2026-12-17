@@ -37,6 +37,15 @@ const COVER_ORTHO_MIN_SPACING: float = 1.32
 const COVER_MAX_NODES: int = 360
 const TRENCH_COVER_STEP: float = 7.0
 
+const RANGE_HINGE_Y: float = 0.42
+const RANGE_TORSO_LOCAL_OFFSET: Vector3 = Vector3(0.0, 0.56, 0.0)
+const RANGE_HEAD_LOCAL_OFFSET: Vector3 = Vector3(0.0, 1.18, 0.0)
+const RANGE_HIT_TILT_DEG: float = -58.0
+const RANGE_DEFAULT_LANE_MIN_X: float = 9.5
+const RANGE_DEFAULT_LANE_MAX_X: float = 20.5
+const RANGE_DEFAULT_LANE_MIN_Z: float = -36.0
+const RANGE_DEFAULT_LANE_MAX_Z: float = 48.0
+
 const TERRAIN_SHADER_PATH: String = "res://assets/shaders/terrain_splat.gdshader"
 const RIVER_SHADER_PATH: String = "res://assets/shaders/river_water.gdshader"
 const PBR_TEX_DIR: String = "res://assets/textures/pbr/"
@@ -91,7 +100,28 @@ var _shared_bridge_plank_mat: StandardMaterial3D = null
 var _shared_bridge_log_mat: StandardMaterial3D = null
 var _soft_particle_tex: GradientTexture2D = null
 var _cached_eb: Node = null
+var _cached_audio: Node = null
 var _signals_connected: bool = false
+
+# Live MilSim Firing Range & 5-Weapon Swap Rack (ch00_thao_truong)
+var _has_firing_range_lane: bool = false
+var _range_lane_min_x: float = 0.0
+var _range_lane_max_x: float = 0.0
+var _range_lane_min_z: float = 0.0
+var _range_lane_max_z: float = 0.0
+var _has_weapon_rack: bool = false
+var _weapon_rack_pos: Vector3 = Vector3.ZERO
+var _weapon_rack_node: Node3D = null
+var _range_available_weapons: Array[String] = []
+var _range_target_nodes: Array[Node3D] = []
+var _range_target_states: Array[Dictionary] = []
+var _range_elapsed: float = 0.0
+var _range_post_mm: MultiMesh = null
+var _range_torso_mm: MultiMesh = null
+var _range_head_mm: MultiMesh = null
+var _range_steel_mat: StandardMaterial3D = null
+var _range_head_mat: StandardMaterial3D = null
+var _range_wood_mat: StandardMaterial3D = null
 
 
 func _eb() -> Node:
@@ -102,6 +132,16 @@ func _eb() -> Node:
 		if tree != null and tree.root != null:
 			_cached_eb = tree.root.get_node_or_null("EventBus")
 	return _cached_eb
+
+
+func _audio() -> Node:
+	if not is_instance_valid(_cached_audio):
+		if not is_inside_tree():
+			return null
+		var tree: SceneTree = get_tree()
+		if tree != null and tree.root != null:
+			_cached_audio = tree.root.get_node_or_null("AudioManager")
+	return _cached_audio
 
 
 func _connect_event_bus() -> void:
@@ -134,12 +174,57 @@ func _ready() -> void:
 	if not is_in_group("level_builder"):
 		add_to_group("level_builder")
 	_connect_event_bus()
+	set_process(not _range_target_states.is_empty())
 
 
 func _exit_tree() -> void:
 	_disconnect_event_bus()
 	clear_level()
 	_cached_eb = null
+	_cached_audio = null
+
+
+func _process(delta: float) -> void:
+	if _range_target_states.is_empty():
+		return
+	_range_elapsed += delta
+	var dt: float = minf(delta, 0.05)
+
+	for st_v in _range_target_states:
+		var st: Dictionary = st_v as Dictionary
+		var needs_mm_sync: bool = false
+
+		if bool(st.get("is_moving", false)):
+			var base_x: float = float(st.get("base_x", 0.0))
+			var base_z: float = float(st.get("base_z", 0.0))
+			var y_off: float = float(st.get("y_offset", 0.0))
+			var span_x: float = float(st.get("patrol_span_x", 0.0))
+			var spd: float = float(st.get("speed", 0.0))
+			var cur_x: float = base_x + sin(_range_elapsed * spd) * span_x
+			var cur_y: float = get_terrain_height(cur_x, base_z) + y_off
+			var root_n: Node3D = st.get("node", null) as Node3D
+			if is_instance_valid(root_n):
+				root_n.position = Vector3(cur_x, cur_y, base_z)
+			needs_mm_sync = true
+
+		var angle: float = float(st.get("tilt_angle", 0.0))
+		var vel: float = float(st.get("tilt_vel", 0.0))
+		if absf(angle) > 0.05 or absf(vel) > 0.05:
+			var spring_k: float = 28.0
+			var damping: float = 7.8
+			var accel: float = -spring_k * angle - damping * vel
+			vel += accel * dt
+			angle = clampf(angle + vel * dt, -72.0, 12.0)
+			if absf(angle) < 0.08 and absf(vel) < 0.4:
+				angle = 0.0
+				vel = 0.0
+			st["tilt_angle"] = angle
+			st["tilt_vel"] = vel
+			_apply_range_target_tilt(st, angle)
+			needs_mm_sync = true
+
+		if needs_mm_sync:
+			_sync_range_target_multimesh_entry(st)
 
 
 func build_level(chapter_data: Dictionary, ballistics_ref: ProjectileBallistics = null) -> Dictionary:
@@ -177,6 +262,7 @@ func build_chapter(chapter_data: Dictionary, ballistics_ref: ProjectileBallistic
 		foliage_cfg = chapter_data["foliage"]
 	_chapter_seed = int(foliage_cfg.get("seed", int(chapter_data.get("chapter_number", 1)) * 1977))
 
+	_init_firing_range_lane(chapter_data)
 	_collect_flat_pockets(chapter_data)
 	_init_combat_trenches(terrain_cfg)
 
@@ -206,6 +292,9 @@ func build_chapter(chapter_data: Dictionary, ballistics_ref: ProjectileBallistic
 
 	# 8. Build shadow-free resupply Ammo Crates with warm-gold beacon strips
 	_build_ammo_crates(chapter_data)
+
+	# 8b. Build live MilSim Firing Range & 5-Weapon Swap Rack if configured (ch00_thao_truong)
+	_build_firing_range(chapter_data)
 
 	# 9. Build MultiMesh alpha-cutout tropical foliage + dense fern/grass undergrowth
 	var exclusions: Array[Vector3] = _collect_foliage_exclusions(chapter_data)
@@ -243,6 +332,8 @@ func build_chapter(chapter_data: Dictionary, ballistics_ref: ProjectileBallistic
 	return {
 		"destructibles": _destructibles_by_id,
 		"ammo_crates": _ammo_crates,
+		"weapon_rack_pos": _weapon_rack_pos,
+		"range_targets": get_range_targets(),
 		"player_spawn": player_spawn_vec,
 		"squad_spawns": squad_spawn_vecs,
 		"vehicles_spec": vehicles_spec,
@@ -253,6 +344,34 @@ func build_chapter(chapter_data: Dictionary, ballistics_ref: ProjectileBallistic
 
 
 func clear_level() -> void:
+	for st_v in _range_target_states:
+		var st: Dictionary = st_v as Dictionary
+		var dmg_v: Variant = st.get("damageable", null)
+		var cb_v: Variant = st.get("damaged_cb", Callable())
+		if dmg_v is DamageableComponent and is_instance_valid(dmg_v):
+			var dmg_c: DamageableComponent = dmg_v as DamageableComponent
+			if cb_v is Callable and dmg_c.damaged.is_connected(cb_v as Callable):
+				dmg_c.damaged.disconnect(cb_v as Callable)
+	_range_target_states.clear()
+	_range_target_nodes.clear()
+	_range_available_weapons.clear()
+	_has_firing_range_lane = false
+	_range_lane_min_x = 0.0
+	_range_lane_max_x = 0.0
+	_range_lane_min_z = 0.0
+	_range_lane_max_z = 0.0
+	_has_weapon_rack = false
+	_weapon_rack_pos = Vector3.ZERO
+	_weapon_rack_node = null
+	_range_elapsed = 0.0
+	_range_post_mm = null
+	_range_torso_mm = null
+	_range_head_mm = null
+	_range_steel_mat = null
+	_range_head_mat = null
+	_range_wood_mat = null
+	set_process(false)
+
 	if is_instance_valid(_level_root):
 		if _level_root.get_parent() == self:
 			remove_child(_level_root)
@@ -313,6 +432,26 @@ func get_destructible_by_id(prop_id: String) -> DestructibleProp:
 
 func get_estimated_draw_calls() -> int:
 	return _estimated_draw_calls
+
+
+func get_range_targets() -> Array:
+	var out: Array = []
+	for t in _range_target_nodes:
+		if is_instance_valid(t):
+			out.append(t)
+	return out
+
+
+func get_weapon_rack_pos() -> Vector3:
+	return _weapon_rack_pos
+
+
+func has_weapon_rack() -> bool:
+	return _has_weapon_rack and is_instance_valid(_weapon_rack_node)
+
+
+func get_range_available_weapons() -> Array[String]:
+	return _range_available_weapons.duplicate()
 
 
 func get_solid_collider_count() -> int:
@@ -739,6 +878,8 @@ func _evaluate_trench_effect(x: float, z: float, pocket_mask: float) -> Vector3:
 	var road_min_x: float = _road_width * 0.65
 	if absf(x) <= road_min_x or pocket_mask <= 0.001:
 		return Vector3.ZERO
+	if _is_in_firing_range_lane(x, z, 1.5):
+		return Vector3.ZERO
 
 	var road_clear: float = _smoothstep(road_min_x, road_min_x + 4.2, absf(x))
 	var river_clear: float = 1.0
@@ -840,6 +981,21 @@ func _collect_flat_pockets(chapter_data: Dictionary) -> void:
 				var tpos: Vector3 = _parse_vec3(obj_d.get("target_pos", [0.0, 0.0, 0.0]), Vector3.ZERO)
 				var rad: float = maxf(float(obj_d.get("capture_radius", 9.0)), 9.5)
 				_flat_pockets.append(Vector3(tpos.x, tpos.z, rad))
+
+	var fr_raw: Variant = chapter_data.get("firing_range", null)
+	if fr_raw is Dictionary and not (fr_raw as Dictionary).is_empty():
+		var fr_d: Dictionary = fr_raw as Dictionary
+		if fr_d.has("weapon_rack_pos"):
+			var rpos: Vector3 = _parse_vec3(fr_d.get("weapon_rack_pos"), Vector3.ZERO)
+			_flat_pockets.append(Vector3(rpos.x, rpos.z, 4.5))
+		var t_raw: Variant = fr_d.get("targets", [])
+		if t_raw is Array:
+			for t_item in (t_raw as Array):
+				if t_item is Dictionary:
+					var td: Dictionary = t_item as Dictionary
+					var tp: Vector3 = _parse_vec3(td.get("pos", [0.0, 0.0, 0.0]), Vector3.ZERO)
+					var span: float = maxf(float(td.get("patrol_span_x", 0.0)), 0.0)
+					_flat_pockets.append(Vector3(tp.x, tp.z, maxf(4.8, span + 2.6)))
 
 
 func _build_terrain() -> void:
@@ -1940,6 +2096,463 @@ func _disable_shadows_recursive(node: Node) -> void:
 		_disable_shadows_recursive(child)
 
 
+# --- Live MilSim Firing Range & 5-Weapon Swap Rack (ch00_thao_truong) ---
+
+func _init_firing_range_lane(chapter_data: Dictionary) -> void:
+	_has_firing_range_lane = false
+	var fr_raw: Variant = chapter_data.get("firing_range", null)
+	if not (fr_raw is Dictionary) or (fr_raw as Dictionary).is_empty():
+		return
+	var fr: Dictionary = fr_raw as Dictionary
+	_has_firing_range_lane = true
+	_range_lane_min_x = RANGE_DEFAULT_LANE_MIN_X
+	_range_lane_max_x = RANGE_DEFAULT_LANE_MAX_X
+	_range_lane_min_z = RANGE_DEFAULT_LANE_MIN_Z
+	_range_lane_max_z = RANGE_DEFAULT_LANE_MAX_Z
+
+	var targets_raw: Variant = fr.get("targets", [])
+	if targets_raw is Array:
+		for t_item in (targets_raw as Array):
+			if not (t_item is Dictionary):
+				continue
+			var td: Dictionary = t_item as Dictionary
+			var tp: Vector3 = _parse_vec3(td.get("pos", [12.5, 0.0, 33.0]), Vector3(12.5, 0.0, 33.0))
+			var span: float = maxf(float(td.get("patrol_span_x", 0.0)), 0.0)
+			_range_lane_min_x = minf(_range_lane_min_x, tp.x - span - 2.0)
+			_range_lane_max_x = maxf(_range_lane_max_x, tp.x + span + 2.0)
+			_range_lane_min_z = minf(_range_lane_min_z, tp.z - 4.0)
+			_range_lane_max_z = maxf(_range_lane_max_z, tp.z + 4.0)
+
+
+func _is_in_firing_range_lane(x: float, z: float, pad: float = 0.0) -> bool:
+	if not _has_firing_range_lane:
+		return false
+	return (
+		x >= (_range_lane_min_x - pad)
+		and x <= (_range_lane_max_x + pad)
+		and z >= (_range_lane_min_z - pad)
+		and z <= (_range_lane_max_z + pad)
+	)
+
+
+func _ensure_range_materials() -> void:
+	if _range_wood_mat == null:
+		_range_wood_mat = StandardMaterial3D.new()
+		_range_wood_mat.metallic = 0.0
+		_range_wood_mat.roughness = 0.88
+		_range_wood_mat.uv1_scale = Vector3(1.5, 1.5, 1.5)
+		var wood_alb: Texture2D = _load_pbr_tex("wood_planks_albedo.png")
+		var wood_nrm: Texture2D = _load_pbr_tex("wood_planks_normal.png")
+		var wood_rgh: Texture2D = _load_pbr_tex("wood_planks_rough.png")
+		if wood_alb != null:
+			_range_wood_mat.albedo_texture = wood_alb
+			_range_wood_mat.albedo_color = Color(0.76, 0.64, 0.48)
+		else:
+			_range_wood_mat.albedo_color = Color(0.36, 0.25, 0.15)
+		if wood_nrm != null:
+			_range_wood_mat.normal_enabled = true
+			_range_wood_mat.normal_texture = wood_nrm
+			_range_wood_mat.normal_scale = 0.95
+		if wood_rgh != null:
+			_range_wood_mat.roughness_texture = wood_rgh
+
+	if _range_steel_mat == null:
+		_range_steel_mat = StandardMaterial3D.new()
+		_range_steel_mat.albedo_color = Color(0.24, 0.27, 0.29)
+		_range_steel_mat.metallic = 0.72
+		_range_steel_mat.roughness = 0.44
+
+	if _range_head_mat == null:
+		_range_head_mat = StandardMaterial3D.new()
+		_range_head_mat.albedo_color = Color(0.76, 0.14, 0.12)
+		_range_head_mat.metallic = 0.55
+		_range_head_mat.roughness = 0.42
+
+
+func _build_weapon_rack_mesh() -> ArrayMesh:
+	var st_wood: SurfaceTool = SurfaceTool.new()
+	st_wood.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var st_steel: SurfaceTool = SurfaceTool.new()
+	st_steel.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	# Timber A-frame rack base, twin upright posts, buttstock tray & barrel rest rail
+	_append_box_to_st(st_wood, Vector3(2.04, 0.10, 0.62), Vector3(0.0, 0.05, 0.0), 0.0)
+	_append_box_to_st(st_wood, Vector3(1.94, 0.07, 0.44), Vector3(0.0, 0.22, 0.04), 0.0)
+	_append_box_to_st(st_wood, Vector3(0.11, 1.32, 0.12), Vector3(-0.94, 0.68, -0.10), 0.0)
+	_append_box_to_st(st_wood, Vector3(0.11, 1.32, 0.12), Vector3(0.94, 0.68, -0.10), 0.0)
+	_append_box_to_st(st_wood, Vector3(2.02, 0.10, 0.14), Vector3(0.0, 0.96, -0.10), 0.0)
+	_append_box_to_st(st_wood, Vector3(2.06, 0.12, 0.16), Vector3(0.0, 1.32, -0.10), 0.0)
+	_append_box_to_st(st_wood, Vector3(0.09, 1.24, 0.09), Vector3(-0.94, 0.64, 0.14), -0.22)
+	_append_box_to_st(st_wood, Vector3(0.09, 1.24, 0.09), Vector3(0.94, 0.64, 0.14), -0.22)
+
+	# Gunmetal reinforcement brackets & 5 weapon bay dividers + upright weapon silhouettes (AKM, RPD, B41, M79, K54)
+	_append_box_to_st(st_steel, Vector3(1.96, 0.04, 0.06), Vector3(0.0, 0.98, 0.01), 0.0)
+	_append_box_to_st(st_steel, Vector3(0.14, 0.14, 0.18), Vector3(-0.94, 0.12, -0.10), 0.0)
+	_append_box_to_st(st_steel, Vector3(0.14, 0.14, 0.18), Vector3(0.94, 0.12, -0.10), 0.0)
+
+	var bay_x: Array[float] = [-0.72, -0.36, 0.0, 0.36, 0.72]
+	# Bay 0: AKM rifle silhouette
+	_append_box_to_st(st_steel, Vector3(0.055, 0.92, 0.07), Vector3(bay_x[0], 0.72, 0.03), -0.08)
+	_append_box_to_st(st_steel, Vector3(0.045, 0.18, 0.10), Vector3(bay_x[0], 0.62, 0.10), 0.25)
+	# Bay 1: RPD LMG + drum mag silhouette
+	_append_box_to_st(st_steel, Vector3(0.075, 1.02, 0.085), Vector3(bay_x[1], 0.76, 0.03), -0.07)
+	_append_box_to_st(st_steel, Vector3(0.14, 0.14, 0.10), Vector3(bay_x[1], 0.64, 0.11), 0.0)
+	# Bay 2: B41 RPG-7 launch tube + warhead cone silhouette
+	_append_box_to_st(st_steel, Vector3(0.09, 1.08, 0.09), Vector3(bay_x[2], 0.79, 0.02), -0.06)
+	_append_box_to_st(st_steel, Vector3(0.13, 0.22, 0.13), Vector3(bay_x[2], 1.24, -0.01), -0.06)
+	# Bay 3: M79 40mm grenade launcher silhouette
+	_append_box_to_st(st_steel, Vector3(0.08, 0.78, 0.085), Vector3(bay_x[3], 0.65, 0.04), -0.09)
+	# Bay 4: K54 pistol tray + sidearm silhouette
+	_append_box_to_st(st_steel, Vector3(0.24, 0.035, 0.20), Vector3(bay_x[4], 0.74, 0.06), 0.0)
+	_append_box_to_st(st_steel, Vector3(0.045, 0.08, 0.18), Vector3(bay_x[4], 0.80, 0.06), 0.0)
+
+	st_wood.generate_tangents()
+	var rack_mesh: ArrayMesh = ArrayMesh.new()
+	st_wood.commit(rack_mesh)
+	rack_mesh.surface_set_material(0, _range_wood_mat)
+	st_steel.commit(rack_mesh)
+	rack_mesh.surface_set_material(1, _range_steel_mat)
+	return rack_mesh
+
+
+func _build_range_target_meshes() -> Dictionary:
+	# 1. Timber stand post & ground sled (shared across all targets via MultiMesh -> 1 draw call)
+	var st_post: SurfaceTool = SurfaceTool.new()
+	st_post.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_append_box_to_st(st_post, Vector3(0.90, 0.09, 0.16), Vector3(0.0, 0.045, 0.0), 0.0)
+	_append_box_to_st(st_post, Vector3(0.18, 0.08, 0.68), Vector3(0.0, 0.04, 0.0), 0.0)
+	_append_box_to_st(st_post, Vector3(0.08, 0.48, 0.11), Vector3(-0.18, 0.24, 0.0), 0.0)
+	_append_box_to_st(st_post, Vector3(0.08, 0.48, 0.11), Vector3(0.18, 0.24, 0.0), 0.0)
+	_append_box_to_st(st_post, Vector3(0.46, 0.06, 0.06), Vector3(0.0, RANGE_HINGE_Y, 0.0), 0.0)
+	st_post.generate_tangents()
+	var post_mesh: ArrayMesh = ArrayMesh.new()
+	st_post.commit(post_mesh)
+	post_mesh.surface_set_material(0, _range_wood_mat)
+
+	# 2. Steel torso silhouette plate relative to hinge pivot (shared MultiMesh -> 1 draw call)
+	var st_torso: SurfaceTool = SurfaceTool.new()
+	st_torso.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_append_box_to_st(st_torso, Vector3(0.12, 0.22, 0.055), Vector3(0.0, 0.11, 0.0), 0.0)
+	_append_box_to_st(st_torso, Vector3(0.44, 0.34, 0.06), Vector3(0.0, 0.36, 0.0), 0.0)
+	_append_box_to_st(st_torso, Vector3(0.56, 0.48, 0.06), Vector3(0.0, 0.74, 0.0), 0.0)
+	var torso_mesh: ArrayMesh = ArrayMesh.new()
+	st_torso.commit(torso_mesh)
+	torso_mesh.surface_set_material(0, _range_steel_mat)
+
+	# 3. Crimson head silhouette plate relative to hinge pivot (shared MultiMesh -> 1 draw call)
+	var st_head: SurfaceTool = SurfaceTool.new()
+	st_head.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_append_box_to_st(st_head, Vector3(0.11, 0.09, 0.05), Vector3(0.0, 1.01, 0.0), 0.0)
+	_append_box_to_st(st_head, Vector3(0.26, 0.30, 0.065), Vector3(0.0, 1.18, 0.0), 0.0)
+	var head_mesh: ArrayMesh = ArrayMesh.new()
+	st_head.commit(head_mesh)
+	head_mesh.surface_set_material(0, _range_head_mat)
+
+	return {
+		"post": post_mesh,
+		"torso": torso_mesh,
+		"head": head_mesh,
+	}
+
+
+func _build_firing_range(chapter_data: Dictionary) -> void:
+	var fr_raw: Variant = chapter_data.get("firing_range", null)
+	if not (fr_raw is Dictionary) or (fr_raw as Dictionary).is_empty():
+		return
+	var fr: Dictionary = fr_raw as Dictionary
+
+	_ensure_range_materials()
+
+	var container: Node3D = Node3D.new()
+	container.name = "FiringRange"
+	_level_root.add_child(container)
+
+	_range_available_weapons.clear()
+	var aw_raw: Variant = fr.get("available_weapons", ["akm", "rpd", "b41", "m79", "k54"])
+	if aw_raw is Array:
+		for w_v in (aw_raw as Array):
+			var wid: String = str(w_v).strip_edges().to_lower()
+			if not wid.is_empty():
+				_range_available_weapons.append(wid)
+	if _range_available_weapons.is_empty():
+		_range_available_weapons = ["akm", "rpd", "b41", "m79", "k54"]
+
+	# 1. Wooden/Steel 5-Weapon Swap Rack (<= 2 draw calls)
+	if fr.has("weapon_rack_pos"):
+		var rack_raw: Vector3 = _parse_vec3(fr.get("weapon_rack_pos"), Vector3(3.8, 0.0, 45.2))
+		var rack_rot_y: float = float(fr.get("weapon_rack_rot_y", 0.0))
+		var rack_y: float = get_terrain_height(rack_raw.x, rack_raw.z) + rack_raw.y
+		var rack_pos: Vector3 = Vector3(rack_raw.x, rack_y, rack_raw.z)
+		_weapon_rack_pos = rack_pos
+		_has_weapon_rack = true
+
+		var rack_body: StaticBody3D = StaticBody3D.new()
+		rack_body.name = "WeaponSwapRack"
+		rack_body.position = rack_pos
+		rack_body.rotation_degrees = Vector3(0.0, rack_rot_y, 0.0)
+		rack_body.collision_layer = GameConstants.LAYER_WORLD_STATIC
+		rack_body.collision_mask = 0
+		rack_body.add_to_group("weapon_rack")
+		rack_body.set_meta("surface_material", GameConstants.SurfaceMaterial.WOOD)
+		rack_body.set_meta("available_weapons", _range_available_weapons.duplicate())
+
+		var rack_col: CollisionShape3D = CollisionShape3D.new()
+		rack_col.name = "RackCollision"
+		rack_col.shape = _get_shared_box_shape(Vector3(2.12, 1.38, 0.68))
+		rack_col.position = Vector3(0.0, 0.69, 0.0)
+		rack_body.add_child(rack_col)
+
+		var rack_mi: MeshInstance3D = MeshInstance3D.new()
+		rack_mi.name = "WeaponRackMesh"
+		rack_mi.mesh = _build_weapon_rack_mesh()
+		rack_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		rack_body.add_child(rack_mi)
+
+		container.add_child(rack_body)
+		_weapon_rack_node = rack_body
+		_estimated_draw_calls += 2
+
+	# 2. Silhouette Firing Range Targets (3 shared MultiMeshes across all targets = 3 draw calls total)
+	var targets_raw: Variant = fr.get("targets", [])
+	if not (targets_raw is Array):
+		return
+
+	var valid_specs: Array[Dictionary] = []
+	for item_v in (targets_raw as Array):
+		if item_v is Dictionary:
+			valid_specs.append(item_v as Dictionary)
+	if valid_specs.is_empty():
+		return
+
+	var meshes: Dictionary = _build_range_target_meshes()
+	var count: int = valid_specs.size()
+	var range_aabb: AABB = AABB(Vector3(-90.0, -25.0, -110.0), Vector3(180.0, 55.0, 220.0))
+
+	_range_post_mm = MultiMesh.new()
+	_range_post_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_range_post_mm.mesh = meshes["post"] as Mesh
+	_range_post_mm.instance_count = count
+
+	var post_mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+	post_mmi.name = "RangeTargetPostsMMI"
+	post_mmi.multimesh = _range_post_mm
+	post_mmi.custom_aabb = range_aabb
+	post_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	container.add_child(post_mmi)
+
+	_range_torso_mm = MultiMesh.new()
+	_range_torso_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_range_torso_mm.mesh = meshes["torso"] as Mesh
+	_range_torso_mm.instance_count = count
+
+	var torso_mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+	torso_mmi.name = "RangeTargetTorsosMMI"
+	torso_mmi.multimesh = _range_torso_mm
+	torso_mmi.custom_aabb = range_aabb
+	torso_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	container.add_child(torso_mmi)
+
+	_range_head_mm = MultiMesh.new()
+	_range_head_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_range_head_mm.mesh = meshes["head"] as Mesh
+	_range_head_mm.instance_count = count
+
+	var head_mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+	head_mmi.name = "RangeTargetHeadsMMI"
+	head_mmi.multimesh = _range_head_mm
+	head_mmi.custom_aabb = range_aabb
+	head_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	container.add_child(head_mmi)
+
+	_estimated_draw_calls += 3
+
+	var torso_shape: BoxShape3D = _get_shared_box_shape(Vector3(0.56, 0.84, 0.14))
+	var head_shape: BoxShape3D = _get_shared_box_shape(Vector3(0.28, 0.32, 0.20))
+
+	for idx in range(count):
+		var td: Dictionary = valid_specs[idx]
+		var tgt_id: String = str(td.get("id", "tgt_%d" % idx))
+		var dist_m: float = maxf(float(td.get("distance_m", 25.0)), 1.0)
+		var raw_pos: Vector3 = _parse_vec3(td.get("pos", [12.5, 0.0, 33.0]), Vector3(12.5, 0.0, 33.0))
+		var is_moving: bool = bool(td.get("moving", false))
+		var patrol_span_x: float = maxf(float(td.get("patrol_span_x", 3.5 if is_moving else 0.0)), 0.0)
+		var move_speed: float = maxf(float(td.get("speed", 1.6 if is_moving else 0.0)), 0.0)
+		var snapped_y: float = get_terrain_height(raw_pos.x, raw_pos.z) + raw_pos.y
+		var base_pos: Vector3 = Vector3(raw_pos.x, snapped_y, raw_pos.z)
+
+		var target_root: Node3D = Node3D.new()
+		target_root.name = "RangeTarget_%s" % tgt_id
+		target_root.position = base_pos
+		target_root.add_to_group("range_target")
+		target_root.set_meta("target_id", tgt_id)
+		target_root.set_meta("distance_m", dist_m)
+		target_root.set_meta("is_moving", is_moving)
+		target_root.set_meta("patrol_span_x", patrol_span_x)
+		target_root.set_meta("speed", move_speed)
+		target_root.set_meta("base_pos", base_pos)
+		target_root.set_meta("tilt_angle", 0.0)
+		target_root.set_meta("hit_count", 0)
+		target_root.set_meta("surface_material", GameConstants.SurfaceMaterial.METAL)
+
+		var dmg_comp: DamageableComponent = DamageableComponent.new()
+		dmg_comp.name = "DamageableComponent"
+		dmg_comp.faction = GameConstants.FACTION_KR
+		dmg_comp.max_hp = 999999.0
+		dmg_comp.current_hp = 999999.0
+		dmg_comp.display_name = "Bia %.0fm" % dist_m
+		dmg_comp.head_multiplier = 2.5
+		target_root.add_child(dmg_comp)
+
+		var pivot: Node3D = Node3D.new()
+		pivot.name = "TargetPivot"
+		pivot.position = Vector3(0.0, RANGE_HINGE_Y, 0.0)
+		target_root.add_child(pivot)
+
+		var torso_body: StaticBody3D = StaticBody3D.new()
+		torso_body.name = "TorsoBody"
+		torso_body.collision_layer = GameConstants.LAYER_DESTRUCTIBLE
+		torso_body.collision_mask = 0
+		torso_body.set_meta("hit_zone", GameConstants.HitZone.TORSO)
+		torso_body.set_meta("surface_material", GameConstants.SurfaceMaterial.METAL)
+		torso_body.position = Vector3(0.0, RANGE_HINGE_Y, 0.0) + RANGE_TORSO_LOCAL_OFFSET
+
+		var torso_col: CollisionShape3D = CollisionShape3D.new()
+		torso_col.name = "TorsoShape"
+		torso_col.shape = torso_shape
+		torso_body.add_child(torso_col)
+		target_root.add_child(torso_body)
+
+		var head_area: Area3D = Area3D.new()
+		head_area.name = "HeadHitbox"
+		head_area.collision_layer = GameConstants.LAYER_PROJECTILE_HITBOX
+		head_area.collision_mask = 0
+		head_area.monitoring = false
+		head_area.monitorable = true
+		head_area.set_meta("hit_zone", GameConstants.HitZone.HEAD)
+		head_area.set_meta("surface_material", GameConstants.SurfaceMaterial.METAL)
+		head_area.position = Vector3(0.0, RANGE_HINGE_Y, 0.0) + RANGE_HEAD_LOCAL_OFFSET
+
+		var head_col: CollisionShape3D = CollisionShape3D.new()
+		head_col.name = "HeadShape"
+		head_col.shape = head_shape
+		head_area.add_child(head_col)
+		target_root.add_child(head_area)
+
+		container.add_child(target_root)
+
+		var dmg_cb: Callable = _on_range_target_damaged.bind(idx)
+		dmg_comp.damaged.connect(dmg_cb)
+
+		var st: Dictionary = {
+			"id": tgt_id,
+			"distance_m": dist_m,
+			"is_moving": is_moving,
+			"base_x": raw_pos.x,
+			"base_z": raw_pos.z,
+			"y_offset": raw_pos.y,
+			"patrol_span_x": patrol_span_x,
+			"speed": move_speed,
+			"tilt_angle": 0.0,
+			"tilt_vel": 0.0,
+			"hit_count": 0,
+			"mm_idx": idx,
+			"node": target_root,
+			"pivot": pivot,
+			"torso_body": torso_body,
+			"head_area": head_area,
+			"damageable": dmg_comp,
+			"damaged_cb": dmg_cb,
+		}
+		_range_target_states.append(st)
+		_range_target_nodes.append(target_root)
+		_sync_range_target_multimesh_entry(st)
+
+	set_process(not _range_target_states.is_empty())
+
+
+func _apply_range_target_tilt(st: Dictionary, angle_deg: float) -> void:
+	var tilt_rad: float = deg_to_rad(angle_deg)
+	var piv: Node3D = st.get("pivot", null) as Node3D
+	if is_instance_valid(piv):
+		piv.rotation.x = tilt_rad
+	var tilt_basis: Basis = Basis(Vector3.RIGHT, tilt_rad)
+	var hinge_pos: Vector3 = Vector3(0.0, RANGE_HINGE_Y, 0.0)
+	var torso_b: StaticBody3D = st.get("torso_body", null) as StaticBody3D
+	if is_instance_valid(torso_b):
+		torso_b.transform = Transform3D(tilt_basis, hinge_pos + tilt_basis * RANGE_TORSO_LOCAL_OFFSET)
+	var head_a: Area3D = st.get("head_area", null) as Area3D
+	if is_instance_valid(head_a):
+		head_a.transform = Transform3D(tilt_basis, hinge_pos + tilt_basis * RANGE_HEAD_LOCAL_OFFSET)
+	var root_n: Node3D = st.get("node", null) as Node3D
+	if is_instance_valid(root_n):
+		root_n.set_meta("tilt_angle", angle_deg)
+
+
+func _sync_range_target_multimesh_entry(st: Dictionary) -> void:
+	var mm_idx: int = int(st.get("mm_idx", -1))
+	if mm_idx < 0:
+		return
+	var root_n: Node3D = st.get("node", null) as Node3D
+	var piv: Node3D = st.get("pivot", null) as Node3D
+	if not is_instance_valid(root_n) or not is_instance_valid(piv):
+		return
+	var base_xf: Transform3D = root_n.transform
+	var plate_xf: Transform3D = base_xf * piv.transform
+	if _range_post_mm != null and mm_idx < _range_post_mm.instance_count:
+		_range_post_mm.set_instance_transform(mm_idx, base_xf)
+	if _range_torso_mm != null and mm_idx < _range_torso_mm.instance_count:
+		_range_torso_mm.set_instance_transform(mm_idx, plate_xf)
+	if _range_head_mm != null and mm_idx < _range_head_mm.instance_count:
+		_range_head_mm.set_instance_transform(mm_idx, plate_xf)
+
+
+func _on_range_target_damaged(
+	amount: float,
+	_damage_type: int,
+	hit_zone: int,
+	world_pos: Vector3,
+	_attacker_pos: Vector3,
+	_attacker_name: String,
+	_weapon_name: String,
+	target_idx: int
+) -> void:
+	if target_idx < 0 or target_idx >= _range_target_states.size():
+		return
+	var st: Dictionary = _range_target_states[target_idx]
+
+	var dmg_comp: DamageableComponent = st.get("damageable", null) as DamageableComponent
+	if is_instance_valid(dmg_comp):
+		dmg_comp.is_dead = false
+		dmg_comp.current_hp = dmg_comp.max_hp
+
+	st["tilt_angle"] = RANGE_HIT_TILT_DEG
+	st["tilt_vel"] = 0.0
+	var new_hits: int = int(st.get("hit_count", 0)) + 1
+	st["hit_count"] = new_hits
+	_apply_range_target_tilt(st, RANGE_HIT_TILT_DEG)
+	_sync_range_target_multimesh_entry(st)
+
+	var root_n: Node3D = st.get("node", null) as Node3D
+	if is_instance_valid(root_n):
+		root_n.set_meta("hit_count", new_hits)
+
+	var au: Node = _audio()
+	if au != null and au.has_method("play_impact"):
+		au.call("play_impact", world_pos, GameConstants.SurfaceMaterial.METAL)
+
+	var eb: Node = _eb()
+	if eb != null and eb.has_signal("range_target_hit"):
+		eb.emit_signal(
+			"range_target_hit",
+			str(st.get("id", "")),
+			float(st.get("distance_m", 0.0)),
+			amount,
+			hit_zone == GameConstants.HitZone.HEAD,
+			bool(st.get("is_moving", false))
+		)
+
+
 # --- MultiMeshInstance3D Alpha-Cutout Tropical Foliage & Dense Undergrowth ---
 
 func _build_foliage(foliage_cfg: Dictionary, exclusions: Array[Vector3]) -> void:
@@ -2010,6 +2623,9 @@ func _build_foliage(foliage_cfg: Dictionary, exclusions: Array[Vector3]) -> void
 				var tr_chk: Vector3 = _evaluate_trench_effect(tx, tz, 1.0)
 				if tr_chk.z > 0.25:
 					continue
+
+			if _is_in_firing_range_lane(tx, tz, 1.0):
+				continue
 
 			if _is_inside_exclusions(tx, tz, exclusions, 1.0):
 				continue
@@ -2207,6 +2823,8 @@ func _build_fern_grass_undergrowth(
 			continue
 		if _has_river and absf(fz - _river_z) < (_river_width * 0.5 + 1.4):
 			continue
+		if _is_in_firing_range_lane(fx, fz, 0.0):
+			continue
 		if _is_inside_exclusions(fx, fz, exclusions, 0.48):
 			continue
 
@@ -2290,6 +2908,8 @@ func _build_battlefield_clutter(exclusions: Array[Vector3]) -> void:
 			var bz: float = rng.randf_range(-68.0, 50.0)
 			if _has_river and absf(bz - _river_z) < (_river_width * 0.5 + 1.6):
 				continue
+			if _is_in_firing_range_lane(bx, bz, 1.5):
+				continue
 			if _is_inside_exclusions(bx, bz, exclusions, 0.85):
 				continue
 			if _is_too_close_2d(bx, bz, b_placed, 4.2):
@@ -2340,6 +2960,8 @@ func _build_battlefield_clutter(exclusions: Array[Vector3]) -> void:
 				continue
 			if _get_pocket_mask(wx, wz) < 0.85:
 				continue
+			if _is_in_firing_range_lane(wx, wz, 2.0):
+				continue
 			if _is_inside_exclusions(wx, wz, exclusions, 0.92):
 				continue
 			if _is_too_close_2d(wx, wz, w_placed, 5.0):
@@ -2386,6 +3008,8 @@ func _build_battlefield_clutter(exclusions: Array[Vector3]) -> void:
 			if _has_river and absf(cz - _river_z) < (_river_width * 0.5 + 4.5):
 				continue
 			if _get_pocket_mask(cx, cz) < 0.85:
+				continue
+			if _is_in_firing_range_lane(cx, cz, 1.5):
 				continue
 			if _is_inside_exclusions(cx, cz, exclusions, 0.95):
 				continue
@@ -2707,6 +3331,21 @@ func _collect_foliage_exclusions(chapter_data: Dictionary) -> Array[Vector3]:
 		for item in (crates as Array):
 			var cv: Vector3 = _parse_vec3(item, Vector3.ZERO)
 			out.append(Vector3(cv.x, cv.z, 3.5))
+
+	var fr_raw: Variant = chapter_data.get("firing_range", null)
+	if fr_raw is Dictionary and not (fr_raw as Dictionary).is_empty():
+		var fr_d: Dictionary = fr_raw as Dictionary
+		if fr_d.has("weapon_rack_pos"):
+			var rpos: Vector3 = _parse_vec3(fr_d.get("weapon_rack_pos"), Vector3.ZERO)
+			out.append(Vector3(rpos.x, rpos.z, 3.8))
+		var t_raw: Variant = fr_d.get("targets", [])
+		if t_raw is Array:
+			for t_item in (t_raw as Array):
+				if t_item is Dictionary:
+					var td: Dictionary = t_item as Dictionary
+					var tp: Vector3 = _parse_vec3(td.get("pos", [0.0, 0.0, 0.0]), Vector3.ZERO)
+					var span: float = maxf(float(td.get("patrol_span_x", 0.0)), 0.0)
+					out.append(Vector3(tp.x, tp.z, maxf(4.8, span + 2.6)))
 
 	var vehs: Variant = chapter_data.get("vehicles", [])
 	if vehs is Array:

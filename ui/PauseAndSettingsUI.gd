@@ -1,7 +1,7 @@
 class_name PauseAndSettingsUI
 extends Control
 
-# AAA Battlefield 6 Tactical Pause & Mobile/PC Settings Overlay.
+# AAA Battlefield 6 Tactical Pause & 4-Tab Mobile/PC FPS Settings Overlay (V3.8.0).
 # 100% zero emoji/dingbat -- crisp VectorIconDrawer glyphs + tactical slate glass UI.
 # Runs with PROCESS_MODE_ALWAYS so all sliders/buttons respond while SceneTree is paused.
 
@@ -10,6 +10,17 @@ signal closed()
 const MIN_SAFE_PAD_X: float = 32.0
 const MIN_SAFE_PAD_Y: float = 18.0
 
+const TAB_SENSITIVITY: int = 0
+const TAB_CONTROLS: int = 1
+const TAB_GRAPHICS: int = 2
+const TAB_AUDIO: int = 3
+const TAB_LABELS: Array[String] = [
+	"ĐỘ NHẠY",
+	"ĐIỀU KHIỂN",
+	"ĐỒ HỌA",
+	"ÂM THANH",
+]
+
 const COL_BACKDROP: Color = Color(0.02, 0.04, 0.03, 0.78)
 const COL_BG_SLATE: Color = Color(0.06, 0.08, 0.07, 0.94)
 const COL_BG_DARK: Color = Color(0.04, 0.06, 0.05, 0.94)
@@ -17,6 +28,7 @@ const COL_AMBER: Color = Color(0.92, 0.48, 0.14, 1.0)
 const COL_AMBER_HOT: Color = Color(0.98, 0.58, 0.18, 1.0)
 const COL_GOLD: Color = Color(0.98, 0.78, 0.24, 1.0)
 const COL_EMERALD: Color = Color(0.24, 0.82, 0.48, 1.0)
+const COL_CYAN: Color = Color(0.24, 0.84, 0.94, 1.0)
 const COL_CRIMSON: Color = Color(0.90, 0.24, 0.22, 1.0)
 const COL_TEXT: Color = Color(0.94, 0.92, 0.87, 1.0)
 const COL_TEXT_DIM: Color = Color(0.74, 0.76, 0.71, 0.86)
@@ -36,24 +48,62 @@ class SettingsGlyph extends Control:
 var _in_battle: bool = false
 var _syncing_ui: bool = false
 var _nav_request_pending: bool = false
+var _active_tab: int = TAB_SENSITIVITY
 
 var _margin_root: MarginContainer = null
 var _modal_panel: PanelContainer = null
 var _lbl_title: Label = null
 var _battle_actions_box: VBoxContainer = null
 var _btn_close_top: Button = null
+var _right_scroll: ScrollContainer = null
 
-# Live Settings Controls
+# 4-Tab Bar & Pages
+var _tab_buttons: Array[Button] = []
+var _tab_pages: Array[VBoxContainer] = []
+
+# Tab 0: Sensitivity & Gyroscope
 var _sld_sensitivity: HSlider = null
 var _lbl_sensitivity_val: Label = null
+var _sld_ads_sensitivity: HSlider = null
+var _lbl_ads_sensitivity_val: Label = null
+var _sld_firing_sensitivity: HSlider = null
+var _lbl_firing_sensitivity_val: Label = null
+var _btn_invert_y_toggle: Button = null
+var _btn_gyro_off: Button = null
+var _btn_gyro_ads: Button = null
+var _btn_gyro_always: Button = null
+var _sld_gyro_sensitivity: HSlider = null
+var _lbl_gyro_sensitivity_val: Label = null
 var _sld_aim_assist: HSlider = null
 var _lbl_aim_assist_val: Label = null
-var _btn_fps_30: Button = null
-var _btn_fps_60: Button = null
+
+# Tab 1: Controls, Manual Lean & Difficulty
+var _btn_diff_chien_si: Button = null
+var _btn_diff_cuu_binh: Button = null
+var _btn_diff_thuc_te: Button = null
 var _btn_touch_toggle: Button = null
 var _btn_ads_mode_toggle: Button = null
 var _btn_left_fire_toggle: Button = null
+var _btn_manual_lean_toggle: Button = null
+var _btn_lean_mode_toggle: Button = null
 var _btn_hud_editor: Button = null
+
+# Tab 2: 1-Tap Graphics Presets & Display
+var _btn_gfx_low: Button = null
+var _btn_gfx_medium: Button = null
+var _btn_gfx_high: Button = null
+var _btn_gfx_ultra: Button = null
+var _lbl_gfx_summary: Label = null
+var _btn_fps_30: Button = null
+var _btn_fps_60: Button = null
+var _btn_fps_120: Button = null
+var _sld_fov: HSlider = null
+var _lbl_fov_val: Label = null
+var _sld_brightness: HSlider = null
+var _lbl_brightness_val: Label = null
+var _btn_fps_counter_toggle: Button = null
+
+# Tab 3: Audio & HQ Audio DLC
 var _sld_vol_master: HSlider = null
 var _lbl_vol_master_val: Label = null
 var _sld_vol_sfx: HSlider = null
@@ -135,6 +185,7 @@ func open_pause(in_battle: bool) -> void:
 		_btn_close_top.text = "TIẾP TỤC" if in_battle else "ĐÓNG"
 
 	_pull_values_from_state()
+	select_tab(_active_tab)
 	_apply_safe_margins()
 	visible = true
 
@@ -150,6 +201,123 @@ func close_panel() -> void:
 	_play_ui_click()
 	visible = false
 	closed.emit()
+
+
+# ==============================================================================
+# TAB NAVIGATION & PUBLIC QA GETTERS
+# ==============================================================================
+
+func select_tab(tab_idx: int) -> void:
+	var count: int = _tab_pages.size()
+	if count <= 0:
+		_active_tab = 0
+		return
+	_active_tab = clampi(tab_idx, 0, count - 1)
+	for i in range(count):
+		var page: VBoxContainer = _tab_pages[i]
+		if is_instance_valid(page):
+			page.visible = (i == _active_tab)
+	for i in range(_tab_buttons.size()):
+		var btn: Button = _tab_buttons[i]
+		if is_instance_valid(btn):
+			_style_tab_button(btn, i == _active_tab)
+	if is_instance_valid(_right_scroll):
+		_right_scroll.scroll_vertical = 0
+
+
+func get_active_tab() -> int:
+	return _active_tab
+
+
+func get_tab_count() -> int:
+	return _tab_pages.size() if not _tab_pages.is_empty() else TAB_LABELS.size()
+
+
+func get_hud_editor_button() -> Button:
+	return _btn_hud_editor
+
+
+func get_ads_mode_button() -> Button:
+	return _btn_ads_mode_toggle
+
+
+func get_left_fire_button() -> Button:
+	return _btn_left_fire_toggle
+
+
+func get_manual_lean_button() -> Button:
+	return _btn_manual_lean_toggle
+
+
+func get_lean_mode_button() -> Button:
+	return _btn_lean_mode_toggle
+
+
+func get_hq_audio_button() -> Button:
+	return _btn_hq_audio_toggle
+
+
+func get_graphics_preset_buttons() -> Dictionary:
+	return {
+		GameConstants.GRAPHICS_PRESET_LOW: _btn_gfx_low,
+		GameConstants.GRAPHICS_PRESET_MEDIUM: _btn_gfx_medium,
+		GameConstants.GRAPHICS_PRESET_HIGH: _btn_gfx_high,
+		GameConstants.GRAPHICS_PRESET_ULTRA: _btn_gfx_ultra,
+	}
+
+
+func get_difficulty_buttons() -> Dictionary:
+	return {
+		GameConstants.Difficulty.CHIEN_SI: _btn_diff_chien_si,
+		GameConstants.Difficulty.CUU_BINH: _btn_diff_cuu_binh,
+		GameConstants.Difficulty.THUC_TE: _btn_diff_thuc_te,
+	}
+
+
+func get_gyro_mode_buttons() -> Dictionary:
+	return {
+		GameConstants.GyroMode.OFF: _btn_gyro_off,
+		GameConstants.GyroMode.ADS_ONLY: _btn_gyro_ads,
+		GameConstants.GyroMode.ALWAYS: _btn_gyro_always,
+	}
+
+
+func get_fps_buttons() -> Dictionary:
+	return {
+		GameConstants.TARGET_FPS_BALANCED: _btn_fps_30,
+		GameConstants.TARGET_FPS_HIGH: _btn_fps_60,
+		GameConstants.TARGET_FPS_PROMOTION: _btn_fps_120,
+	}
+
+
+func get_sensitivity_sliders() -> Dictionary:
+	return {
+		"look_sensitivity": _sld_sensitivity,
+		"ads_sensitivity_scale": _sld_ads_sensitivity,
+		"firing_sensitivity_scale": _sld_firing_sensitivity,
+		"gyro_sensitivity": _sld_gyro_sensitivity,
+		"aim_assist_strength": _sld_aim_assist,
+	}
+
+
+func get_fov_slider() -> HSlider:
+	return _sld_fov
+
+
+func get_brightness_slider() -> HSlider:
+	return _sld_brightness
+
+
+func get_fps_counter_button() -> Button:
+	return _btn_fps_counter_toggle
+
+
+func refresh_hq_audio_state() -> void:
+	var hq_audio_en: bool = true
+	var cs: Node = _state()
+	if cs != null and "enable_hq_audio" in cs:
+		hq_audio_en = bool(cs.get("enable_hq_audio"))
+	_style_hq_audio_button(_is_hq_audio_pack_installed(), hq_audio_en)
 
 
 # ==============================================================================
@@ -175,7 +343,7 @@ func _build_ui() -> void:
 
 	_modal_panel = PanelContainer.new()
 	_modal_panel.name = "PauseModalPanel"
-	_modal_panel.custom_minimum_size = Vector2(840.0, 560.0)
+	_modal_panel.custom_minimum_size = Vector2(880.0, 560.0)
 	_modal_panel.add_theme_stylebox_override("panel", _make_panel_style(COL_BG_SLATE, COL_BORDER, 1))
 	center_box.add_child(_modal_panel)
 
@@ -191,15 +359,15 @@ func _build_ui() -> void:
 
 	var pad: MarginContainer = MarginContainer.new()
 	pad.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	pad.add_theme_constant_override("margin_left", 24)
-	pad.add_theme_constant_override("margin_right", 24)
-	pad.add_theme_constant_override("margin_top", 16)
-	pad.add_theme_constant_override("margin_bottom", 16)
+	pad.add_theme_constant_override("margin_left", 22)
+	pad.add_theme_constant_override("margin_right", 22)
+	pad.add_theme_constant_override("margin_top", 14)
+	pad.add_theme_constant_override("margin_bottom", 14)
 	root_v.add_child(pad)
 
 	var inner_v: VBoxContainer = VBoxContainer.new()
 	inner_v.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	inner_v.add_theme_constant_override("separation", 14)
+	inner_v.add_theme_constant_override("separation", 12)
 	pad.add_child(inner_v)
 
 	# --- HEADER ROW ---
@@ -214,11 +382,11 @@ func _build_ui() -> void:
 	_lbl_title = Label.new()
 	_lbl_title.text = "CÀI ĐẶT HỆ THỐNG"
 	_lbl_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_lbl_title.add_theme_font_size_override("font_size", 22)
+	_lbl_title.add_theme_font_size_override("font_size", 21)
 	_lbl_title.add_theme_color_override("font_color", COL_TEXT)
 	hdr.add_child(_lbl_title)
 
-	_btn_close_top = _create_button("ĐÓNG", Vector2(116.0, 36.0), false)
+	_btn_close_top = _create_button("ĐÓNG", Vector2(116.0, 34.0), false)
 	_btn_close_top.pressed.connect(close_panel)
 	hdr.add_child(_btn_close_top)
 
@@ -230,19 +398,28 @@ func _build_ui() -> void:
 	# --- MAIN TWO-COLUMN CONTENT ---
 	var cols: HBoxContainer = HBoxContainer.new()
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cols.add_theme_constant_override("separation", 20)
+	cols.add_theme_constant_override("separation", 18)
 	inner_v.add_child(cols)
 
-	# LEFT COLUMN: Battle Actions (if in_battle) + Controls Guide
+	# LEFT COLUMN: Battle Actions (if in_battle) + Compact Controls Guide
+	_build_left_column(cols)
+
+	# RIGHT COLUMN: 4-Tab Mobile FPS Settings
+	_build_right_tabbed_column(cols)
+
+	select_tab(TAB_SENSITIVITY)
+
+
+func _build_left_column(cols: HBoxContainer) -> void:
 	var left_col: VBoxContainer = VBoxContainer.new()
-	left_col.custom_minimum_size = Vector2(280.0, 0.0)
+	left_col.custom_minimum_size = Vector2(276.0, 0.0)
 	left_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left_col.add_theme_constant_override("separation", 12)
 	cols.add_child(left_col)
 
 	_battle_actions_box = VBoxContainer.new()
 	_battle_actions_box.name = "BattleActionsBox"
-	_battle_actions_box.add_theme_constant_override("separation", 9)
+	_battle_actions_box.add_theme_constant_override("separation", 8)
 	left_col.add_child(_battle_actions_box)
 
 	var lbl_cmd: Label = Label.new()
@@ -251,19 +428,19 @@ func _build_ui() -> void:
 	lbl_cmd.add_theme_color_override("font_color", COL_AMBER)
 	_battle_actions_box.add_child(lbl_cmd)
 
-	var btn_resume: Button = _create_button("TIẾP TỤC CHIẾN ĐẤU", Vector2(0.0, 44.0), true)
+	var btn_resume: Button = _create_button("TIẾP TỤC CHIẾN ĐẤU", Vector2(0.0, 42.0), true)
 	btn_resume.pressed.connect(close_panel)
 	_battle_actions_box.add_child(btn_resume)
 
-	var btn_restart: Button = _create_button("CHƠI LẠI CHƯƠNG", Vector2(0.0, 38.0), false)
+	var btn_restart: Button = _create_button("CHƠI LẠI CHƯƠNG", Vector2(0.0, 36.0), false)
 	btn_restart.pressed.connect(_on_restart_pressed)
 	_battle_actions_box.add_child(btn_restart)
 
-	var btn_menu: Button = _create_button("VỀ MENU CHÍNH", Vector2(0.0, 38.0), false)
+	var btn_menu: Button = _create_button("VỀ MENU CHÍNH", Vector2(0.0, 36.0), false)
 	btn_menu.pressed.connect(_on_return_menu_pressed)
 	_battle_actions_box.add_child(btn_menu)
 
-	# Compact Controls Guide Panel
+	# Compact Controls Guide Panel (strictly 0-Emoji, Pure MilSim: no arcade slide)
 	var guide_panel: PanelContainer = PanelContainer.new()
 	guide_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	guide_panel.add_theme_stylebox_override("panel", _make_panel_style(COL_BG_DARK, COL_BORDER, 1))
@@ -287,158 +464,426 @@ func _build_ui() -> void:
 	guide_v.add_child(lbl_guide_hdr)
 
 	var lbl_pc: Label = Label.new()
-	lbl_pc.text = "PC: WASD Di chuyển | Shift Chạy | C Ngồi | Z Nằm | Space Vượt rào | Q Đánh dấu Ping | V Chế độ bắn | H Băng bó | F Kéo & Cứu | B Cối 82mm | R Nạp đạn | G/T Lựu đạn & Đổi loại | 1-3 Đổi súng."
+	lbl_pc.text = "PC: WASD Di chuyển | Shift Chạy | C Ngồi | Z Nằm | Space Vượt rào | X/E Nghiêng Trái/Phải | I Soi súng | Q Đánh dấu Ping | V Chế độ bắn | H Băng bó | F Kéo & Cứu | B Cối 82mm | R Nạp đạn | G/T Lựu đạn | 1-3 Đổi súng | U Đổi súng (Thao trường)."
 	lbl_pc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lbl_pc.add_theme_font_size_override("font_size", 11)
 	lbl_pc.add_theme_color_override("font_color", COL_TEXT)
 	guide_v.add_child(lbl_pc)
 
 	var lbl_mob: Label = Label.new()
-	lbl_mob.text = "MOBILE: Cần trái di chuyển (đẩy viền ngoài để Xung kích) | Vuốt nửa phải xoay tâm | Giữ Bắn phải để vừa bắn vừa ngắm | Chạm Đánh dấu (Ping) chỉ điểm cho Tiểu đội 3 | Tùy chỉnh vị trí mọi nút trong TÙY CHỈNH NÚT BẤM (HUD)."
+	lbl_mob.text = "MOBILE: Cần trái cố định di chuyển (đẩy viền ngoài để Chạy) | Vuốt nửa phải xoay tâm | Bấm Nghiêng Trái/Phải để nghiêng ngắm | Bấm Soi súng kiểm tra vũ khí | Chạm Ping chỉ điểm Tiểu đội 3 | Tùy chỉnh vị trí nút trong TÙY CHỈNH NÚT BẤM (HUD)."
 	lbl_mob.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lbl_mob.add_theme_font_size_override("font_size", 11)
 	lbl_mob.add_theme_color_override("font_color", COL_TEXT_DIM)
 	guide_v.add_child(lbl_mob)
 
-	# RIGHT COLUMN: Live Tactical & Audio Settings
-	var right_scroll: ScrollContainer = ScrollContainer.new()
-	right_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	cols.add_child(right_scroll)
 
-	var right_col: VBoxContainer = VBoxContainer.new()
-	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_col.add_theme_constant_override("separation", 12)
-	right_scroll.add_child(right_col)
+func _build_right_tabbed_column(cols: HBoxContainer) -> void:
+	var right_wrap: VBoxContainer = VBoxContainer.new()
+	right_wrap.name = "RightSettingsColumn"
+	right_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_wrap.add_theme_constant_override("separation", 10)
+	cols.add_child(right_wrap)
 
-	var lbl_sec_ctrl: Label = Label.new()
-	lbl_sec_ctrl.text = "ĐIỀU KHIỂN & HIỆU NĂNG MOBILE"
-	lbl_sec_ctrl.add_theme_font_size_override("font_size", 11)
-	lbl_sec_ctrl.add_theme_color_override("font_color", COL_AMBER)
-	right_col.add_child(lbl_sec_ctrl)
+	# Horizontal 4-Tab Bar
+	var tab_bar: HBoxContainer = HBoxContainer.new()
+	tab_bar.name = "SettingsTabBar"
+	tab_bar.add_theme_constant_override("separation", 6)
+	right_wrap.add_child(tab_bar)
 
-	var sens_pair: Dictionary = _add_slider_row(right_col, "Độ nhạy xoay tâm", 0.30, 2.50, 0.05, _on_sensitivity_changed)
+	_tab_buttons.clear()
+	_tab_pages.clear()
+	var tab_node_names: Array[String] = [
+		"TabBtnSensitivity",
+		"TabBtnControls",
+		"TabBtnGraphics",
+		"TabBtnAudio",
+	]
+	for idx in range(TAB_LABELS.size()):
+		var tbtn: Button = _create_button(TAB_LABELS[idx], Vector2(0.0, 34.0), false)
+		tbtn.name = tab_node_names[idx]
+		tbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var tab_i: int = idx
+		tbtn.pressed.connect(func() -> void: _on_tab_button_pressed(tab_i))
+		tab_bar.add_child(tbtn)
+		_tab_buttons.append(tbtn)
+
+	var tab_div: ColorRect = ColorRect.new()
+	tab_div.custom_minimum_size = Vector2(0.0, 1.0)
+	tab_div.color = COL_BORDER
+	right_wrap.add_child(tab_div)
+
+	# Scrollable Host Containing All 4 Instantiated Tab Pages
+	_right_scroll = ScrollContainer.new()
+	_right_scroll.name = "SettingsTabScroll"
+	_right_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_right_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_right_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	right_wrap.add_child(_right_scroll)
+
+	var pages_host: VBoxContainer = VBoxContainer.new()
+	pages_host.name = "TabPagesHost"
+	pages_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pages_host.add_theme_constant_override("separation", 0)
+	_right_scroll.add_child(pages_host)
+
+	var page_sens: VBoxContainer = _create_tab_page(pages_host, "TabPageSensitivity")
+	var page_ctrl: VBoxContainer = _create_tab_page(pages_host, "TabPageControls")
+	var page_gfx: VBoxContainer = _create_tab_page(pages_host, "TabPageGraphics")
+	var page_audio: VBoxContainer = _create_tab_page(pages_host, "TabPageAudio")
+
+	_tab_pages.append(page_sens)
+	_tab_pages.append(page_ctrl)
+	_tab_pages.append(page_gfx)
+	_tab_pages.append(page_audio)
+
+	_build_tab_sensitivity(page_sens)
+	_build_tab_controls(page_ctrl)
+	_build_tab_graphics(page_gfx)
+	_build_tab_audio(page_audio)
+
+
+func _create_tab_page(parent: VBoxContainer, page_name: String) -> VBoxContainer:
+	var page: VBoxContainer = VBoxContainer.new()
+	page.name = page_name
+	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.add_theme_constant_override("separation", 11)
+	parent.add_child(page)
+	return page
+
+
+func _add_section_header(parent: VBoxContainer, text: String) -> Label:
+	var lbl: Label = Label.new()
+	lbl.text = text
+	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.add_theme_color_override("font_color", COL_AMBER)
+	parent.add_child(lbl)
+	return lbl
+
+
+func _build_tab_sensitivity(page: VBoxContainer) -> void:
+	_add_section_header(page, "ĐỘ NHẠY NGẮM & CẢM BIẾN GYROSCOPE")
+
+	var sens_pair: Dictionary = _add_slider_row(page, "Độ nhạy vuốt màn hình (Hipfire)", 0.30, 2.50, 0.05, _on_sensitivity_changed)
 	_sld_sensitivity = sens_pair.get("slider") as HSlider
 	_lbl_sensitivity_val = sens_pair.get("value_lbl") as Label
+	if is_instance_valid(_sld_sensitivity):
+		_sld_sensitivity.name = "SldLookSensitivity"
 
-	var aa_pair: Dictionary = _add_slider_row(right_col, "Hỗ trợ ngắm Mobile", 0.00, 1.00, 0.05, _on_aim_assist_changed)
+	var ads_pair: Dictionary = _add_slider_row(page, "Độ nhạy ngắm nòng súng (ADS)", 0.25, 2.00, 0.05, _on_ads_sensitivity_changed)
+	_sld_ads_sensitivity = ads_pair.get("slider") as HSlider
+	_lbl_ads_sensitivity_val = ads_pair.get("value_lbl") as Label
+	if is_instance_valid(_sld_ads_sensitivity):
+		_sld_ads_sensitivity.name = "SldAdsSensitivity"
+
+	var fire_pair: Dictionary = _add_slider_row(page, "Độ nhạy khi đang bắn (Firing)", 0.25, 2.00, 0.05, _on_firing_sensitivity_changed)
+	_sld_firing_sensitivity = fire_pair.get("slider") as HSlider
+	_lbl_firing_sensitivity_val = fire_pair.get("value_lbl") as Label
+	if is_instance_valid(_sld_firing_sensitivity):
+		_sld_firing_sensitivity.name = "SldFiringSensitivity"
+
+	# Invert Y Toggle Row
+	var inv_row: HBoxContainer = HBoxContainer.new()
+	inv_row.add_theme_constant_override("separation", 10)
+	page.add_child(inv_row)
+
+	var lbl_inv: Label = _create_row_label("Đảo trục dọc (Invert Y)")
+	inv_row.add_child(lbl_inv)
+
+	_btn_invert_y_toggle = _create_button("ĐANG TẮT", Vector2(128.0, 32.0), false)
+	_btn_invert_y_toggle.name = "BtnInvertYToggle"
+	_btn_invert_y_toggle.pressed.connect(_on_toggle_invert_y)
+	inv_row.add_child(_btn_invert_y_toggle)
+
+	# 3-Button Gyroscope Mode Row
+	var gyro_box: VBoxContainer = VBoxContainer.new()
+	gyro_box.add_theme_constant_override("separation", 5)
+	page.add_child(gyro_box)
+
+	var lbl_gyro: Label = _create_row_label("Cảm biến Gyroscope")
+	gyro_box.add_child(lbl_gyro)
+
+	var gyro_row: HBoxContainer = HBoxContainer.new()
+	gyro_row.add_theme_constant_override("separation", 8)
+	gyro_box.add_child(gyro_row)
+
+	_btn_gyro_off = _create_button("TẮT", Vector2(0.0, 32.0), false)
+	_btn_gyro_off.name = "BtnGyroOff"
+	_btn_gyro_off.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_gyro_off.pressed.connect(func() -> void: _set_gyro_mode(GameConstants.GyroMode.OFF))
+	gyro_row.add_child(_btn_gyro_off)
+
+	_btn_gyro_ads = _create_button("CHỈ ADS", Vector2(0.0, 32.0), false)
+	_btn_gyro_ads.name = "BtnGyroAdsOnly"
+	_btn_gyro_ads.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_gyro_ads.pressed.connect(func() -> void: _set_gyro_mode(GameConstants.GyroMode.ADS_ONLY))
+	gyro_row.add_child(_btn_gyro_ads)
+
+	_btn_gyro_always = _create_button("LUÔN BẬT", Vector2(0.0, 32.0), false)
+	_btn_gyro_always.name = "BtnGyroAlways"
+	_btn_gyro_always.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_gyro_always.pressed.connect(func() -> void: _set_gyro_mode(GameConstants.GyroMode.ALWAYS))
+	gyro_row.add_child(_btn_gyro_always)
+
+	var gsens_pair: Dictionary = _add_slider_row(page, "Độ nhạy Gyroscope", 0.25, 2.50, 0.05, _on_gyro_sensitivity_changed)
+	_sld_gyro_sensitivity = gsens_pair.get("slider") as HSlider
+	_lbl_gyro_sensitivity_val = gsens_pair.get("value_lbl") as Label
+	if is_instance_valid(_sld_gyro_sensitivity):
+		_sld_gyro_sensitivity.name = "SldGyroSensitivity"
+
+	var aa_pair: Dictionary = _add_slider_row(page, "Hỗ trợ ngắm Mobile (LOS)", 0.00, 1.00, 0.05, _on_aim_assist_changed)
 	_sld_aim_assist = aa_pair.get("slider") as HSlider
 	_lbl_aim_assist_val = aa_pair.get("value_lbl") as Label
+	if is_instance_valid(_sld_aim_assist):
+		_sld_aim_assist.name = "SldAimAssist"
 
-	# FPS Toggle Row
-	var fps_row: HBoxContainer = HBoxContainer.new()
-	fps_row.add_theme_constant_override("separation", 10)
-	right_col.add_child(fps_row)
 
-	var lbl_fps: Label = Label.new()
-	lbl_fps.text = "Tốc độ khung hình"
-	lbl_fps.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lbl_fps.add_theme_font_size_override("font_size", 13)
-	lbl_fps.add_theme_color_override("font_color", COL_TEXT)
-	fps_row.add_child(lbl_fps)
+func _build_tab_controls(page: VBoxContainer) -> void:
+	_add_section_header(page, "ĐỘ KHÓ CHIẾN ĐẤU & BỐ CỤC ĐIỀU KHIỂN")
 
-	_btn_fps_30 = _create_button("30 FPS", Vector2(92.0, 32.0), false)
-	_btn_fps_30.pressed.connect(func() -> void: _set_target_fps(GameConstants.TARGET_FPS_BALANCED))
-	fps_row.add_child(_btn_fps_30)
+	# 3-Button Difficulty Row
+	var diff_box: VBoxContainer = VBoxContainer.new()
+	diff_box.add_theme_constant_override("separation", 5)
+	page.add_child(diff_box)
 
-	_btn_fps_60 = _create_button("60 FPS", Vector2(92.0, 32.0), false)
-	_btn_fps_60.pressed.connect(func() -> void: _set_target_fps(GameConstants.TARGET_FPS_HIGH))
-	fps_row.add_child(_btn_fps_60)
+	var lbl_diff: Label = _create_row_label("Độ khó chiến đấu")
+	diff_box.add_child(lbl_diff)
+
+	var diff_row: HBoxContainer = HBoxContainer.new()
+	diff_row.add_theme_constant_override("separation", 8)
+	diff_box.add_child(diff_row)
+
+	_btn_diff_chien_si = _create_button("CHIẾN SĨ", Vector2(0.0, 34.0), false)
+	_btn_diff_chien_si.name = "BtnDiffChienSi"
+	_btn_diff_chien_si.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_diff_chien_si.pressed.connect(func() -> void: _set_difficulty(GameConstants.Difficulty.CHIEN_SI))
+	diff_row.add_child(_btn_diff_chien_si)
+
+	_btn_diff_cuu_binh = _create_button("CỰU BINH", Vector2(0.0, 34.0), false)
+	_btn_diff_cuu_binh.name = "BtnDiffCuuBinh"
+	_btn_diff_cuu_binh.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_diff_cuu_binh.pressed.connect(func() -> void: _set_difficulty(GameConstants.Difficulty.CUU_BINH))
+	diff_row.add_child(_btn_diff_cuu_binh)
+
+	_btn_diff_thuc_te = _create_button("THỰC TẾ", Vector2(0.0, 34.0), false)
+	_btn_diff_thuc_te.name = "BtnDiffThucTe"
+	_btn_diff_thuc_te.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_diff_thuc_te.pressed.connect(func() -> void: _set_difficulty(GameConstants.Difficulty.THUC_TE))
+	diff_row.add_child(_btn_diff_thuc_te)
 
 	# Touch Controls Visibility Toggle Row
 	var touch_row: HBoxContainer = HBoxContainer.new()
 	touch_row.add_theme_constant_override("separation", 10)
-	right_col.add_child(touch_row)
-
-	var lbl_touch: Label = Label.new()
-	lbl_touch.text = "Hiện phím cảm ứng trên màn hình"
-	lbl_touch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lbl_touch.add_theme_font_size_override("font_size", 13)
-	lbl_touch.add_theme_color_override("font_color", COL_TEXT)
-	touch_row.add_child(lbl_touch)
-
-	_btn_touch_toggle = _create_button("ĐANG BẬT", Vector2(124.0, 32.0), false)
+	page.add_child(touch_row)
+	touch_row.add_child(_create_row_label("Hiện phím cảm ứng trên màn hình"))
+	_btn_touch_toggle = _create_button("ĐANG BẬT", Vector2(132.0, 32.0), false)
+	_btn_touch_toggle.name = "BtnTouchControlsToggle"
 	_btn_touch_toggle.pressed.connect(_on_toggle_touch_controls)
 	touch_row.add_child(_btn_touch_toggle)
 
 	# ADS Hold vs Tap Mode Toggle Row
 	var ads_row: HBoxContainer = HBoxContainer.new()
 	ads_row.add_theme_constant_override("separation", 10)
-	right_col.add_child(ads_row)
-
-	var lbl_ads_mode: Label = Label.new()
-	lbl_ads_mode.text = "Chế độ ngắm ADS: CHẠM / GIỮ"
-	lbl_ads_mode.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lbl_ads_mode.add_theme_font_size_override("font_size", 13)
-	lbl_ads_mode.add_theme_color_override("font_color", COL_TEXT)
-	ads_row.add_child(lbl_ads_mode)
-
-	_btn_ads_mode_toggle = _create_button("CHẠM", Vector2(124.0, 32.0), false)
+	page.add_child(ads_row)
+	ads_row.add_child(_create_row_label("Chế độ ngắm ADS: CHẠM / GIỮ"))
+	_btn_ads_mode_toggle = _create_button("CHẠM (TAP)", Vector2(132.0, 32.0), false)
+	_btn_ads_mode_toggle.name = "BtnAdsModeToggle"
 	_btn_ads_mode_toggle.pressed.connect(_on_toggle_ads_hold_mode)
 	ads_row.add_child(_btn_ads_mode_toggle)
 
 	# Left Fire Button Toggle Row
 	var lfire_row: HBoxContainer = HBoxContainer.new()
 	lfire_row.add_theme_constant_override("separation", 10)
-	right_col.add_child(lfire_row)
-
-	var lbl_lfire: Label = Label.new()
-	lbl_lfire.text = "Hiện nút bắn phụ (Trái)"
-	lbl_lfire.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lbl_lfire.add_theme_font_size_override("font_size", 13)
-	lbl_lfire.add_theme_color_override("font_color", COL_TEXT)
-	lfire_row.add_child(lbl_lfire)
-
-	_btn_left_fire_toggle = _create_button("ĐANG BẬT", Vector2(124.0, 32.0), false)
+	page.add_child(lfire_row)
+	lfire_row.add_child(_create_row_label("Hiện nút bắn phụ (Trái)"))
+	_btn_left_fire_toggle = _create_button("ĐANG BẬT", Vector2(132.0, 32.0), false)
+	_btn_left_fire_toggle.name = "BtnLeftFireToggle"
 	_btn_left_fire_toggle.pressed.connect(_on_toggle_left_fire_button)
 	lfire_row.add_child(_btn_left_fire_toggle)
+
+	# Manual Lean Left / Right Buttons Toggle Row
+	var lean_vis_row: HBoxContainer = HBoxContainer.new()
+	lean_vis_row.add_theme_constant_override("separation", 10)
+	page.add_child(lean_vis_row)
+	lean_vis_row.add_child(_create_row_label("Hiện nút Nghiêng Trái / Phải"))
+	_btn_manual_lean_toggle = _create_button("ĐANG BẬT", Vector2(132.0, 32.0), false)
+	_btn_manual_lean_toggle.name = "BtnManualLeanToggle"
+	_btn_manual_lean_toggle.pressed.connect(_on_toggle_manual_lean_buttons)
+	lean_vis_row.add_child(_btn_manual_lean_toggle)
+
+	# Manual Lean Mode (Tap / Hold) Toggle Row
+	var lean_mode_row: HBoxContainer = HBoxContainer.new()
+	lean_mode_row.add_theme_constant_override("separation", 10)
+	page.add_child(lean_mode_row)
+	lean_mode_row.add_child(_create_row_label("Chế độ Nghiêng: CHẠM / GIỮ"))
+	_btn_lean_mode_toggle = _create_button("CHẠM (TAP)", Vector2(132.0, 32.0), false)
+	_btn_lean_mode_toggle.name = "BtnLeanModeToggle"
+	_btn_lean_mode_toggle.pressed.connect(_on_toggle_lean_hold_mode)
+	lean_mode_row.add_child(_btn_lean_mode_toggle)
 
 	# Prominent Tactical HUD Layout Editor Launch Button
 	_btn_hud_editor = _create_button("TÙY CHỈNH NÚT BẤM (HUD)", Vector2(0.0, 40.0), true)
 	_btn_hud_editor.name = "BtnOpenHUDEditor"
 	_btn_hud_editor.pressed.connect(_on_open_hud_editor_pressed)
-	right_col.add_child(_btn_hud_editor)
+	page.add_child(_btn_hud_editor)
 
-	var div_audio: ColorRect = ColorRect.new()
-	div_audio.custom_minimum_size = Vector2(0.0, 1.0)
-	div_audio.color = COL_BORDER
-	right_col.add_child(div_audio)
 
-	var lbl_sec_audio: Label = Label.new()
-	lbl_sec_audio.text = "ÂM THANH CHIẾN TRƯỜNG"
-	lbl_sec_audio.add_theme_font_size_override("font_size", 11)
-	lbl_sec_audio.add_theme_color_override("font_color", COL_AMBER)
-	right_col.add_child(lbl_sec_audio)
+func _build_tab_graphics(page: VBoxContainer) -> void:
+	_add_section_header(page, "CẤU HÌNH ĐỒ HỌA 1 CHẠM & HIỂN THỊ")
 
-	var vm_pair: Dictionary = _add_slider_row(right_col, "Âm lượng Tổng", 0.0, 1.0, 0.05, _on_master_vol_changed)
+	# 4-Button 1-Tap Graphics Preset Row
+	var gfx_box: VBoxContainer = VBoxContainer.new()
+	gfx_box.add_theme_constant_override("separation", 5)
+	page.add_child(gfx_box)
+
+	var gfx_hdr_row: HBoxContainer = HBoxContainer.new()
+	gfx_box.add_child(gfx_hdr_row)
+
+	var lbl_gfx: Label = _create_row_label("Chất lượng đồ họa")
+	gfx_hdr_row.add_child(lbl_gfx)
+
+	_lbl_gfx_summary = Label.new()
+	_lbl_gfx_summary.text = "100% | MSAA 2x | Bóng 82m"
+	_lbl_gfx_summary.add_theme_font_size_override("font_size", 11)
+	_lbl_gfx_summary.add_theme_color_override("font_color", COL_GOLD)
+	gfx_hdr_row.add_child(_lbl_gfx_summary)
+
+	var gfx_row: HBoxContainer = HBoxContainer.new()
+	gfx_row.add_theme_constant_override("separation", 6)
+	gfx_box.add_child(gfx_row)
+
+	_btn_gfx_low = _create_button("THẤP", Vector2(0.0, 34.0), false)
+	_btn_gfx_low.name = "BtnGfxLow"
+	_btn_gfx_low.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_gfx_low.pressed.connect(func() -> void: _set_graphics_preset(GameConstants.GRAPHICS_PRESET_LOW))
+	gfx_row.add_child(_btn_gfx_low)
+
+	_btn_gfx_medium = _create_button("TRUNG BÌNH", Vector2(0.0, 34.0), false)
+	_btn_gfx_medium.name = "BtnGfxMedium"
+	_btn_gfx_medium.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_gfx_medium.pressed.connect(func() -> void: _set_graphics_preset(GameConstants.GRAPHICS_PRESET_MEDIUM))
+	gfx_row.add_child(_btn_gfx_medium)
+
+	_btn_gfx_high = _create_button("CAO", Vector2(0.0, 34.0), false)
+	_btn_gfx_high.name = "BtnGfxHigh"
+	_btn_gfx_high.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_gfx_high.pressed.connect(func() -> void: _set_graphics_preset(GameConstants.GRAPHICS_PRESET_HIGH))
+	gfx_row.add_child(_btn_gfx_high)
+
+	_btn_gfx_ultra = _create_button("CỰC CAO", Vector2(0.0, 34.0), false)
+	_btn_gfx_ultra.name = "BtnGfxUltra"
+	_btn_gfx_ultra.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_gfx_ultra.pressed.connect(func() -> void: _set_graphics_preset(GameConstants.GRAPHICS_PRESET_ULTRA))
+	gfx_row.add_child(_btn_gfx_ultra)
+
+	# 3-Button Target FPS Row
+	var fps_box: VBoxContainer = VBoxContainer.new()
+	fps_box.add_theme_constant_override("separation", 5)
+	page.add_child(fps_box)
+
+	fps_box.add_child(_create_row_label("Tốc độ khung hình (FPS)"))
+
+	var fps_row: HBoxContainer = HBoxContainer.new()
+	fps_row.add_theme_constant_override("separation", 8)
+	fps_box.add_child(fps_row)
+
+	_btn_fps_30 = _create_button("30 FPS", Vector2(0.0, 34.0), false)
+	_btn_fps_30.name = "BtnFps30"
+	_btn_fps_30.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_fps_30.pressed.connect(func() -> void: _set_target_fps(GameConstants.TARGET_FPS_BALANCED))
+	fps_row.add_child(_btn_fps_30)
+
+	_btn_fps_60 = _create_button("60 FPS", Vector2(0.0, 34.0), false)
+	_btn_fps_60.name = "BtnFps60"
+	_btn_fps_60.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_fps_60.pressed.connect(func() -> void: _set_target_fps(GameConstants.TARGET_FPS_HIGH))
+	fps_row.add_child(_btn_fps_60)
+
+	_btn_fps_120 = _create_button("120 FPS", Vector2(0.0, 34.0), false)
+	_btn_fps_120.name = "BtnFps120"
+	_btn_fps_120.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_fps_120.pressed.connect(func() -> void: _set_target_fps(GameConstants.TARGET_FPS_PROMOTION))
+	fps_row.add_child(_btn_fps_120)
+
+	# Camera FOV Slider (65..90 deg)
+	var fov_pair: Dictionary = _add_slider_row(
+		page,
+		"Góc nhìn Camera (FOV)",
+		GameConstants.MIN_CAMERA_FOV,
+		GameConstants.MAX_CAMERA_FOV,
+		1.0,
+		_on_fov_changed
+	)
+	_sld_fov = fov_pair.get("slider") as HSlider
+	_lbl_fov_val = fov_pair.get("value_lbl") as Label
+	if is_instance_valid(_sld_fov):
+		_sld_fov.name = "SldCameraFOV"
+
+	# Screen Brightness Slider (0.85..1.25)
+	var br_pair: Dictionary = _add_slider_row(
+		page,
+		"Độ sáng màn hình",
+		GameConstants.MIN_BRIGHTNESS,
+		GameConstants.MAX_BRIGHTNESS,
+		0.01,
+		_on_brightness_changed
+	)
+	_sld_brightness = br_pair.get("slider") as HSlider
+	_lbl_brightness_val = br_pair.get("value_lbl") as Label
+	if is_instance_valid(_sld_brightness):
+		_sld_brightness.name = "SldBrightness"
+
+	# FPS Counter Overlay Toggle Row
+	var fps_cnt_row: HBoxContainer = HBoxContainer.new()
+	fps_cnt_row.add_theme_constant_override("separation", 10)
+	page.add_child(fps_cnt_row)
+	fps_cnt_row.add_child(_create_row_label("Hiển thị bộ đếm FPS"))
+	_btn_fps_counter_toggle = _create_button("ĐANG TẮT", Vector2(132.0, 32.0), false)
+	_btn_fps_counter_toggle.name = "BtnFpsCounterToggle"
+	_btn_fps_counter_toggle.pressed.connect(_on_toggle_fps_counter)
+	fps_cnt_row.add_child(_btn_fps_counter_toggle)
+
+
+func _build_tab_audio(page: VBoxContainer) -> void:
+	_add_section_header(page, "ÂM THANH CHIẾN TRƯỜNG & GÓI HQ (DLC)")
+
+	var vm_pair: Dictionary = _add_slider_row(page, "Âm lượng Tổng", 0.0, 1.0, 0.05, _on_master_vol_changed)
 	_sld_vol_master = vm_pair.get("slider") as HSlider
 	_lbl_vol_master_val = vm_pair.get("value_lbl") as Label
 
-	var vs_pair: Dictionary = _add_slider_row(right_col, "Âm lượng Hiệu ứng (SFX)", 0.0, 1.0, 0.05, _on_sfx_vol_changed)
+	var vs_pair: Dictionary = _add_slider_row(page, "Âm lượng Hiệu ứng (SFX)", 0.0, 1.0, 0.05, _on_sfx_vol_changed)
 	_sld_vol_sfx = vs_pair.get("slider") as HSlider
 	_lbl_vol_sfx_val = vs_pair.get("value_lbl") as Label
 
-	var vmu_pair: Dictionary = _add_slider_row(right_col, "Âm lượng Nhạc nền", 0.0, 1.0, 0.05, _on_music_vol_changed)
+	var vmu_pair: Dictionary = _add_slider_row(page, "Âm lượng Nhạc nền", 0.0, 1.0, 0.05, _on_music_vol_changed)
 	_sld_vol_music = vmu_pair.get("slider") as HSlider
 	_lbl_vol_music_val = vmu_pair.get("value_lbl") as Label
 
-	# HQ Audio DLC Live Control Row
+	var div_hq: ColorRect = ColorRect.new()
+	div_hq.custom_minimum_size = Vector2(0.0, 1.0)
+	div_hq.color = COL_BORDER
+	page.add_child(div_hq)
+
+	# HQ Audio DLC Live Control Row (preserves exact v3.7.0 behavior & button name)
 	var hq_audio_row: HBoxContainer = HBoxContainer.new()
 	hq_audio_row.add_theme_constant_override("separation", 10)
-	right_col.add_child(hq_audio_row)
+	page.add_child(hq_audio_row)
+	hq_audio_row.add_child(_create_row_label("Gói Âm thanh HQ (DLC)"))
 
-	var lbl_hq_audio: Label = Label.new()
-	lbl_hq_audio.text = "Gói Âm thanh HQ (DLC)"
-	lbl_hq_audio.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lbl_hq_audio.add_theme_font_size_override("font_size", 13)
-	lbl_hq_audio.add_theme_color_override("font_color", COL_TEXT)
-	hq_audio_row.add_child(lbl_hq_audio)
-
-	_btn_hq_audio_toggle = _create_button("TẢI GÓI HQ", Vector2(152.0, 32.0), false)
+	_btn_hq_audio_toggle = _create_button("TẢI GÓI HQ", Vector2(156.0, 34.0), false)
 	_btn_hq_audio_toggle.name = "BtnHQAudioToggle"
 	_btn_hq_audio_toggle.pressed.connect(_on_hq_audio_button_pressed)
 	hq_audio_row.add_child(_btn_hq_audio_toggle)
+
+
+func _create_row_label(text: String) -> Label:
+	var lbl: Label = Label.new()
+	lbl.text = text
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.add_theme_font_size_override("font_size", 13)
+	lbl.add_theme_color_override("font_color", COL_TEXT)
+	return lbl
 
 
 func _add_slider_row(
@@ -456,11 +901,7 @@ func _add_slider_row(
 	var top: HBoxContainer = HBoxContainer.new()
 	row.add_child(top)
 
-	var lbl_t: Label = Label.new()
-	lbl_t.text = title_text
-	lbl_t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lbl_t.add_theme_font_size_override("font_size", 13)
-	lbl_t.add_theme_color_override("font_color", COL_TEXT)
+	var lbl_t: Label = _create_row_label(title_text)
 	top.add_child(lbl_t)
 
 	var lbl_v: Label = Label.new()
@@ -488,12 +929,32 @@ func _add_slider_row(
 func _pull_values_from_state() -> void:
 	_syncing_ui = true
 	var cs: Node = _state()
+
+	# Tab 0 defaults
 	var sens: float = 1.0
+	var ads_sens: float = 0.62
+	var fire_sens: float = 0.85
+	var inv_y: bool = false
+	var gyro_m: int = GameConstants.GyroMode.OFF
+	var gyro_s: float = 1.0
 	var aa: float = 0.75
-	var fps_val: int = GameConstants.TARGET_FPS_HIGH
+
+	# Tab 1 defaults
+	var diff_v: int = GameConstants.Difficulty.CUU_BINH
 	var touch_vis: bool = true
 	var ads_hold: bool = false
 	var show_lfire: bool = true
+	var show_lean: bool = true
+	var lean_hold: bool = false
+
+	# Tab 2 defaults
+	var gfx_q: String = GameConstants.GRAPHICS_PRESET_HIGH
+	var fps_val: int = GameConstants.TARGET_FPS_HIGH
+	var fov_val: float = GameConstants.BASE_FOV
+	var br_val: float = 1.0
+	var show_fps: bool = false
+
+	# Tab 3 defaults
 	var v_master: float = 0.85
 	var v_sfx: float = 0.90
 	var v_music: float = 0.65
@@ -502,16 +963,40 @@ func _pull_values_from_state() -> void:
 	if cs != null:
 		if "look_sensitivity" in cs:
 			sens = clampf(float(cs.get("look_sensitivity")), 0.30, 2.50)
+		if "ads_sensitivity_scale" in cs:
+			ads_sens = clampf(float(cs.get("ads_sensitivity_scale")), 0.25, 2.00)
+		if "firing_sensitivity_scale" in cs:
+			fire_sens = clampf(float(cs.get("firing_sensitivity_scale")), 0.25, 2.00)
+		if "invert_y" in cs:
+			inv_y = bool(cs.get("invert_y"))
+		if "gyro_mode" in cs:
+			gyro_m = clampi(int(cs.get("gyro_mode")), GameConstants.GyroMode.OFF, GameConstants.GyroMode.ALWAYS)
+		if "gyro_sensitivity" in cs:
+			gyro_s = clampf(float(cs.get("gyro_sensitivity")), 0.25, 2.50)
 		if "aim_assist_strength" in cs:
 			aa = clampf(float(cs.get("aim_assist_strength")), 0.0, 1.0)
-		if "target_fps" in cs:
-			fps_val = int(cs.get("target_fps"))
+		if "difficulty" in cs:
+			diff_v = clampi(int(cs.get("difficulty")), GameConstants.Difficulty.CHIEN_SI, GameConstants.Difficulty.THUC_TE)
 		if "show_touch_controls" in cs:
 			touch_vis = bool(cs.get("show_touch_controls"))
 		if "ads_hold_mode" in cs:
 			ads_hold = bool(cs.get("ads_hold_mode"))
 		if "show_left_fire_button" in cs:
 			show_lfire = bool(cs.get("show_left_fire_button"))
+		if "show_manual_lean_buttons" in cs:
+			show_lean = bool(cs.get("show_manual_lean_buttons"))
+		if "lean_hold_mode" in cs:
+			lean_hold = bool(cs.get("lean_hold_mode"))
+		if "graphics_quality" in cs:
+			gfx_q = GameConstants.normalize_graphics_preset(str(cs.get("graphics_quality")))
+		if "target_fps" in cs:
+			fps_val = int(cs.get("target_fps"))
+		if "camera_fov" in cs:
+			fov_val = clampf(float(cs.get("camera_fov")), GameConstants.MIN_CAMERA_FOV, GameConstants.MAX_CAMERA_FOV)
+		if "brightness" in cs:
+			br_val = clampf(float(cs.get("brightness")), GameConstants.MIN_BRIGHTNESS, GameConstants.MAX_BRIGHTNESS)
+		if "show_fps_counter" in cs:
+			show_fps = bool(cs.get("show_fps_counter"))
 		if "master_volume" in cs:
 			v_master = clampf(float(cs.get("master_volume")), 0.0, 1.0)
 		if "sfx_volume" in cs:
@@ -521,14 +1006,52 @@ func _pull_values_from_state() -> void:
 		if "enable_hq_audio" in cs:
 			hq_audio_en = bool(cs.get("enable_hq_audio"))
 
+	# Sync Tab 0 controls
 	if is_instance_valid(_sld_sensitivity):
 		_sld_sensitivity.value = sens
 	if is_instance_valid(_lbl_sensitivity_val):
 		_lbl_sensitivity_val.text = "%.2fx" % sens
+	if is_instance_valid(_sld_ads_sensitivity):
+		_sld_ads_sensitivity.value = ads_sens
+	if is_instance_valid(_lbl_ads_sensitivity_val):
+		_lbl_ads_sensitivity_val.text = "%.2fx" % ads_sens
+	if is_instance_valid(_sld_firing_sensitivity):
+		_sld_firing_sensitivity.value = fire_sens
+	if is_instance_valid(_lbl_firing_sensitivity_val):
+		_lbl_firing_sensitivity_val.text = "%.2fx" % fire_sens
+	_style_invert_y_button(inv_y)
+	_style_gyro_mode_buttons(gyro_m)
+	if is_instance_valid(_sld_gyro_sensitivity):
+		_sld_gyro_sensitivity.value = gyro_s
+	if is_instance_valid(_lbl_gyro_sensitivity_val):
+		_lbl_gyro_sensitivity_val.text = "%.2fx" % gyro_s
 	if is_instance_valid(_sld_aim_assist):
 		_sld_aim_assist.value = aa
 	if is_instance_valid(_lbl_aim_assist_val):
 		_lbl_aim_assist_val.text = "%d%%" % int(round(aa * 100.0))
+
+	# Sync Tab 1 controls
+	_style_difficulty_buttons(diff_v)
+	_style_touch_toggle_button(touch_vis)
+	_style_ads_mode_button(ads_hold)
+	_style_left_fire_button(show_lfire)
+	_style_manual_lean_button(show_lean)
+	_style_lean_mode_button(lean_hold)
+
+	# Sync Tab 2 controls
+	_style_graphics_preset_buttons(gfx_q)
+	_style_fps_buttons(fps_val)
+	if is_instance_valid(_sld_fov):
+		_sld_fov.value = fov_val
+	if is_instance_valid(_lbl_fov_val):
+		_lbl_fov_val.text = "%d°" % int(round(fov_val))
+	if is_instance_valid(_sld_brightness):
+		_sld_brightness.value = br_val
+	if is_instance_valid(_lbl_brightness_val):
+		_lbl_brightness_val.text = "%d%%" % int(round(br_val * 100.0))
+	_style_fps_counter_button(show_fps)
+
+	# Sync Tab 3 controls
 	if is_instance_valid(_sld_vol_master):
 		_sld_vol_master.value = v_master
 	if is_instance_valid(_lbl_vol_master_val):
@@ -541,14 +1064,17 @@ func _pull_values_from_state() -> void:
 		_sld_vol_music.value = v_music
 	if is_instance_valid(_lbl_vol_music_val):
 		_lbl_vol_music_val.text = "%d%%" % int(round(v_music * 100.0))
-
-	_style_fps_buttons(fps_val)
-	_style_touch_toggle_button(touch_vis)
-	_style_ads_mode_button(ads_hold)
-	_style_left_fire_button(show_lfire)
 	_style_hq_audio_button(_is_hq_audio_pack_installed(), hq_audio_en)
+
 	_syncing_ui = false
 
+
+func _on_tab_button_pressed(tab_idx: int) -> void:
+	_play_ui_click()
+	select_tab(tab_idx)
+
+
+# --- Tab 0 Callbacks ---
 
 func _on_sensitivity_changed(val: float) -> void:
 	if is_instance_valid(_lbl_sensitivity_val):
@@ -558,6 +1084,60 @@ func _on_sensitivity_changed(val: float) -> void:
 	var cs: Node = _state()
 	if cs != null and "look_sensitivity" in cs:
 		cs.set("look_sensitivity", clampf(val, 0.30, 2.50))
+
+
+func _on_ads_sensitivity_changed(val: float) -> void:
+	if is_instance_valid(_lbl_ads_sensitivity_val):
+		_lbl_ads_sensitivity_val.text = "%.2fx" % val
+	if _syncing_ui:
+		return
+	var cs: Node = _state()
+	if cs != null and "ads_sensitivity_scale" in cs:
+		cs.set("ads_sensitivity_scale", clampf(val, 0.25, 2.00))
+
+
+func _on_firing_sensitivity_changed(val: float) -> void:
+	if is_instance_valid(_lbl_firing_sensitivity_val):
+		_lbl_firing_sensitivity_val.text = "%.2fx" % val
+	if _syncing_ui:
+		return
+	var cs: Node = _state()
+	if cs != null and "firing_sensitivity_scale" in cs:
+		cs.set("firing_sensitivity_scale", clampf(val, 0.25, 2.00))
+
+
+func _on_toggle_invert_y() -> void:
+	_play_ui_click()
+	var next_inv: bool = false
+	var cs: Node = _state()
+	if cs != null and "invert_y" in cs:
+		next_inv = not bool(cs.get("invert_y"))
+		cs.set("invert_y", next_inv)
+		if cs.has_method("save_progress"):
+			cs.call("save_progress")
+	_style_invert_y_button(next_inv)
+
+
+func _set_gyro_mode(mode_val: int) -> void:
+	_play_ui_click()
+	var clamped: int = clampi(mode_val, GameConstants.GyroMode.OFF, GameConstants.GyroMode.ALWAYS)
+	var cs: Node = _state()
+	if cs != null:
+		if "gyro_mode" in cs:
+			cs.set("gyro_mode", clamped)
+		if cs.has_method("save_progress"):
+			cs.call("save_progress")
+	_style_gyro_mode_buttons(clamped)
+
+
+func _on_gyro_sensitivity_changed(val: float) -> void:
+	if is_instance_valid(_lbl_gyro_sensitivity_val):
+		_lbl_gyro_sensitivity_val.text = "%.2fx" % val
+	if _syncing_ui:
+		return
+	var cs: Node = _state()
+	if cs != null and "gyro_sensitivity" in cs:
+		cs.set("gyro_sensitivity", clampf(val, 0.25, 2.50))
 
 
 func _on_aim_assist_changed(val: float) -> void:
@@ -570,17 +1150,20 @@ func _on_aim_assist_changed(val: float) -> void:
 		cs.set("aim_assist_strength", clampf(val, 0.0, 1.0))
 
 
-func _set_target_fps(fps_val: int) -> void:
+# --- Tab 1 Callbacks ---
+
+func _set_difficulty(diff_val: int) -> void:
 	_play_ui_click()
+	var clamped: int = clampi(diff_val, GameConstants.Difficulty.CHIEN_SI, GameConstants.Difficulty.THUC_TE)
 	var cs: Node = _state()
 	if cs != null:
-		if "target_fps" in cs:
-			cs.set("target_fps", fps_val)
+		if "difficulty" in cs:
+			cs.set("difficulty", clamped)
 		if cs.has_method("apply_runtime_settings"):
 			cs.call("apply_runtime_settings")
 		if cs.has_method("save_progress"):
 			cs.call("save_progress")
-	_style_fps_buttons(fps_val)
+	_style_difficulty_buttons(clamped)
 
 
 func _on_toggle_touch_controls() -> void:
@@ -615,24 +1198,60 @@ func _on_toggle_left_fire_button() -> void:
 		if "show_left_fire_button" in cs:
 			next_show = not bool(cs.get("show_left_fire_button"))
 			cs.set("show_left_fire_button", next_show)
-		var cfg: Dictionary = {}
-		if cs.has_method("get_hud_control_config"):
-			var raw: Variant = cs.call("get_hud_control_config", "fire_left")
-			if raw is Dictionary:
-				cfg = raw as Dictionary
-		var hl_v: Variant = cs.get("hud_layout")
-		if hl_v is Dictionary:
-			var hl: Dictionary = hl_v as Dictionary
-			var fl_entry: Dictionary = cfg.duplicate(true)
-			fl_entry["visible"] = next_show
-			hl["fire_left"] = fl_entry
-			cs.set("hud_layout", hl)
+		_sync_hud_layout_visibility(cs, "fire_left", next_show)
 		if cs.has_method("save_progress"):
 			cs.call("save_progress")
 	var eb: Node = _eb()
 	if eb != null and eb.has_signal("hud_layout_changed"):
 		eb.emit_signal("hud_layout_changed")
 	_style_left_fire_button(next_show)
+
+
+func _on_toggle_manual_lean_buttons() -> void:
+	_play_ui_click()
+	var next_show: bool = true
+	var cs: Node = _state()
+	if cs != null:
+		if "show_manual_lean_buttons" in cs:
+			next_show = not bool(cs.get("show_manual_lean_buttons"))
+			cs.set("show_manual_lean_buttons", next_show)
+		_sync_hud_layout_visibility(cs, "lean_left", next_show)
+		_sync_hud_layout_visibility(cs, "lean_right", next_show)
+		if cs.has_method("save_progress"):
+			cs.call("save_progress")
+	var eb: Node = _eb()
+	if eb != null and eb.has_signal("hud_layout_changed"):
+		eb.emit_signal("hud_layout_changed")
+	_style_manual_lean_button(next_show)
+
+
+func _sync_hud_layout_visibility(cs: Node, ctrl_id: String, vis: bool) -> void:
+	if cs == null:
+		return
+	var cfg: Dictionary = {}
+	if cs.has_method("get_hud_control_config"):
+		var raw: Variant = cs.call("get_hud_control_config", ctrl_id)
+		if raw is Dictionary:
+			cfg = raw as Dictionary
+	var hl_v: Variant = cs.get("hud_layout")
+	if hl_v is Dictionary:
+		var hl: Dictionary = hl_v as Dictionary
+		var entry: Dictionary = cfg.duplicate(true)
+		entry["visible"] = vis
+		hl[ctrl_id] = entry
+		cs.set("hud_layout", hl)
+
+
+func _on_toggle_lean_hold_mode() -> void:
+	_play_ui_click()
+	var next_hold: bool = true
+	var cs: Node = _state()
+	if cs != null and "lean_hold_mode" in cs:
+		next_hold = not bool(cs.get("lean_hold_mode"))
+		cs.set("lean_hold_mode", next_hold)
+		if cs.has_method("save_progress"):
+			cs.call("save_progress")
+	_style_lean_mode_button(next_hold)
 
 
 func _on_open_hud_editor_pressed() -> void:
@@ -643,29 +1262,82 @@ func _on_open_hud_editor_pressed() -> void:
 		eb.emit_signal("request_open_hud_editor")
 
 
-func get_hud_editor_button() -> Button:
-	return _btn_hud_editor
+# --- Tab 2 Callbacks ---
 
-
-func get_ads_mode_button() -> Button:
-	return _btn_ads_mode_toggle
-
-
-func get_left_fire_button() -> Button:
-	return _btn_left_fire_toggle
-
-
-func get_hq_audio_button() -> Button:
-	return _btn_hq_audio_toggle
-
-
-func refresh_hq_audio_state() -> void:
-	var hq_audio_en: bool = true
+func _set_graphics_preset(preset: String) -> void:
+	_play_ui_click()
+	var norm: String = GameConstants.normalize_graphics_preset(preset)
 	var cs: Node = _state()
-	if cs != null and "enable_hq_audio" in cs:
-		hq_audio_en = bool(cs.get("enable_hq_audio"))
-	_style_hq_audio_button(_is_hq_audio_pack_installed(), hq_audio_en)
+	if cs != null:
+		if cs.has_method("apply_graphics_preset"):
+			cs.call("apply_graphics_preset", norm)
+		else:
+			if "graphics_quality" in cs:
+				cs.set("graphics_quality", norm)
+			if cs.has_method("apply_runtime_settings"):
+				cs.call("apply_runtime_settings")
+		if cs.has_method("save_progress"):
+			cs.call("save_progress")
+	_style_graphics_preset_buttons(norm)
 
+
+func _set_target_fps(fps_val: int) -> void:
+	_play_ui_click()
+	var cs: Node = _state()
+	if cs != null:
+		if "target_fps" in cs:
+			cs.set("target_fps", fps_val)
+		if cs.has_method("apply_runtime_settings"):
+			cs.call("apply_runtime_settings")
+		if cs.has_method("save_progress"):
+			cs.call("save_progress")
+	_style_fps_buttons(fps_val)
+
+
+func _on_fov_changed(val: float) -> void:
+	var clamped: float = clampf(val, GameConstants.MIN_CAMERA_FOV, GameConstants.MAX_CAMERA_FOV)
+	if is_instance_valid(_lbl_fov_val):
+		_lbl_fov_val.text = "%d°" % int(round(clamped))
+	if _syncing_ui:
+		return
+	var cs: Node = _state()
+	if cs != null:
+		if "camera_fov" in cs:
+			cs.set("camera_fov", clamped)
+		if cs.has_method("apply_runtime_settings"):
+			cs.call("apply_runtime_settings")
+
+
+func _on_brightness_changed(val: float) -> void:
+	var clamped: float = clampf(val, GameConstants.MIN_BRIGHTNESS, GameConstants.MAX_BRIGHTNESS)
+	if is_instance_valid(_lbl_brightness_val):
+		_lbl_brightness_val.text = "%d%%" % int(round(clamped * 100.0))
+	if _syncing_ui:
+		return
+	var cs: Node = _state()
+	if cs != null:
+		if "brightness" in cs:
+			cs.set("brightness", clamped)
+		if cs.has_method("apply_runtime_settings"):
+			cs.call("apply_runtime_settings")
+
+
+func _on_toggle_fps_counter() -> void:
+	_play_ui_click()
+	var next_show: bool = false
+	var cs: Node = _state()
+	if cs != null:
+		if "show_fps_counter" in cs:
+			next_show = not bool(cs.get("show_fps_counter"))
+			cs.set("show_fps_counter", next_show)
+		if cs.has_method("apply_runtime_settings"):
+			cs.call("apply_runtime_settings")
+		if cs.has_method("save_progress"):
+			cs.call("save_progress")
+	_style_fps_counter_button(next_show)
+
+
+# --- Tab 3 Callbacks ---
 
 func _is_hq_audio_pack_installed() -> bool:
 	var dlc: Node = _dlc()
@@ -735,6 +1407,8 @@ func _on_music_vol_changed(val: float) -> void:
 	_apply_audio_volumes()
 
 
+# --- Left Column Battle Navigation ---
+
 func _on_restart_pressed() -> void:
 	if _nav_request_pending:
 		return
@@ -772,13 +1446,80 @@ func _on_return_menu_pressed() -> void:
 
 
 # ==============================================================================
-# STYLING, SAFE-AREA & AUTOLOAD HELPERS
+# STYLING, EVENTBUS, SAFE-AREA & AUTOLOAD HELPERS
 # ==============================================================================
 
+func _style_tab_button(btn: Button, active: bool) -> void:
+	if not is_instance_valid(btn):
+		return
+	if active:
+		btn.add_theme_stylebox_override("normal", _make_panel_style(COL_AMBER, COL_GOLD, 1))
+		btn.add_theme_stylebox_override("hover", _make_panel_style(COL_AMBER_HOT, COL_GOLD, 2))
+		btn.add_theme_stylebox_override("pressed", _make_panel_style(Color(0.76, 0.38, 0.10, 1.0), COL_GOLD, 1))
+		btn.add_theme_color_override("font_color", Color(0.05, 0.06, 0.05, 1.0))
+		btn.add_theme_color_override("font_hover_color", Color(0.04, 0.05, 0.04, 1.0))
+	else:
+		btn.add_theme_stylebox_override("normal", _make_panel_style(COL_BG_DARK, COL_BORDER, 1))
+		btn.add_theme_stylebox_override("hover", _make_panel_style(Color(0.14, 0.17, 0.15, 0.94), COL_AMBER, 1))
+		btn.add_theme_stylebox_override("pressed", _make_panel_style(Color(0.22, 0.15, 0.08, 0.94), COL_GOLD, 1))
+		btn.add_theme_color_override("font_color", COL_TEXT_DIM)
+		btn.add_theme_color_override("font_hover_color", COL_GOLD)
+
+
+func _style_invert_y_button(enabled: bool) -> void:
+	if not is_instance_valid(_btn_invert_y_toggle):
+		return
+	_btn_invert_y_toggle.text = "ĐANG BẬT" if enabled else "ĐANG TẮT"
+	_apply_toggle_style(_btn_invert_y_toggle, enabled, COL_AMBER)
+
+
+func _style_gyro_mode_buttons(mode_val: int) -> void:
+	_apply_toggle_style(_btn_gyro_off, mode_val == GameConstants.GyroMode.OFF, COL_BORDER)
+	_apply_toggle_style(_btn_gyro_ads, mode_val == GameConstants.GyroMode.ADS_ONLY, COL_CYAN)
+	_apply_toggle_style(_btn_gyro_always, mode_val == GameConstants.GyroMode.ALWAYS, COL_EMERALD)
+
+
+func _style_difficulty_buttons(diff_val: int) -> void:
+	_apply_toggle_style(_btn_diff_chien_si, diff_val == GameConstants.Difficulty.CHIEN_SI, COL_EMERALD)
+	_apply_toggle_style(_btn_diff_cuu_binh, diff_val == GameConstants.Difficulty.CUU_BINH, COL_AMBER)
+	_apply_toggle_style(_btn_diff_thuc_te, diff_val == GameConstants.Difficulty.THUC_TE, COL_CRIMSON)
+
+
+func _style_graphics_preset_buttons(preset: String) -> void:
+	var norm: String = GameConstants.normalize_graphics_preset(preset)
+	_apply_toggle_style(_btn_gfx_low, norm == GameConstants.GRAPHICS_PRESET_LOW, COL_CYAN)
+	_apply_toggle_style(_btn_gfx_medium, norm == GameConstants.GRAPHICS_PRESET_MEDIUM, COL_EMERALD)
+	_apply_toggle_style(_btn_gfx_high, norm == GameConstants.GRAPHICS_PRESET_HIGH, COL_AMBER)
+	_apply_toggle_style(_btn_gfx_ultra, norm == GameConstants.GRAPHICS_PRESET_ULTRA, COL_GOLD)
+	if is_instance_valid(_lbl_gfx_summary):
+		var prof: Dictionary = GameConstants.get_graphics_preset_profile(norm)
+		var pct: int = int(round(float(prof.get("render_scale", 1.0)) * 100.0))
+		var aa_txt: String = "Tắt AA"
+		var msaa_idx: int = int(prof.get("msaa", 0))
+		if msaa_idx >= 2:
+			aa_txt = "MSAA 4x"
+		elif msaa_idx == 1:
+			aa_txt = "MSAA 2x"
+		elif bool(prof.get("fxaa", false)):
+			aa_txt = "FXAA"
+		var sh_txt: String = "Bóng %dm" % int(round(float(prof.get("shadow_dist", 0.0)))) if bool(prof.get("shadows_enabled", false)) else "Tắt bóng"
+		_lbl_gfx_summary.text = "%d%% | %s | %s" % [pct, aa_txt, sh_txt]
+
+
 func _style_fps_buttons(fps_val: int) -> void:
-	var is_30: bool = (fps_val <= 35)
+	var is_30: bool = (fps_val <= 45)
+	var is_120: bool = (fps_val >= 90)
+	var is_60: bool = (not is_30 and not is_120)
 	_apply_toggle_style(_btn_fps_30, is_30, COL_AMBER)
-	_apply_toggle_style(_btn_fps_60, not is_30, COL_EMERALD)
+	_apply_toggle_style(_btn_fps_60, is_60, COL_EMERALD)
+	_apply_toggle_style(_btn_fps_120, is_120, COL_GOLD)
+
+
+func _style_fps_counter_button(enabled: bool) -> void:
+	if not is_instance_valid(_btn_fps_counter_toggle):
+		return
+	_btn_fps_counter_toggle.text = "ĐANG BẬT" if enabled else "ĐANG TẮT"
+	_apply_toggle_style(_btn_fps_counter_toggle, enabled, COL_EMERALD)
 
 
 func _style_touch_toggle_button(enabled: bool) -> void:
@@ -800,6 +1541,20 @@ func _style_left_fire_button(enabled: bool) -> void:
 		return
 	_btn_left_fire_toggle.text = "ĐANG BẬT" if enabled else "ĐANG TẮT"
 	_apply_toggle_style(_btn_left_fire_toggle, enabled, COL_EMERALD)
+
+
+func _style_manual_lean_button(enabled: bool) -> void:
+	if not is_instance_valid(_btn_manual_lean_toggle):
+		return
+	_btn_manual_lean_toggle.text = "ĐANG BẬT" if enabled else "ĐANG TẮT"
+	_apply_toggle_style(_btn_manual_lean_toggle, enabled, COL_EMERALD)
+
+
+func _style_lean_mode_button(hold_mode: bool) -> void:
+	if not is_instance_valid(_btn_lean_mode_toggle):
+		return
+	_btn_lean_mode_toggle.text = "GIỮ (HOLD)" if hold_mode else "CHẠM (TAP)"
+	_apply_toggle_style(_btn_lean_mode_toggle, hold_mode, COL_AMBER)
 
 
 func _style_hq_audio_button(installed: bool, enabled: bool) -> void:
@@ -847,22 +1602,22 @@ func _disconnect_event_bus() -> void:
 
 
 func _on_hud_layout_changed() -> void:
-	if visible:
+	if visible and not _syncing_ui:
 		_pull_values_from_state()
 
 
 func _on_dlc_audio_state_changed(pack_id: String) -> void:
-	if pack_id == GameConstants.DLC_PACK_AUDIO_HQ and visible:
+	if pack_id == GameConstants.DLC_PACK_AUDIO_HQ and visible and not _syncing_ui:
 		_pull_values_from_state()
 
 
 func _on_dlc_pack_deleted(pack_id: String, _freed_bytes: int) -> void:
-	if pack_id == GameConstants.DLC_PACK_AUDIO_HQ and visible:
+	if pack_id == GameConstants.DLC_PACK_AUDIO_HQ and visible and not _syncing_ui:
 		_pull_values_from_state()
 
 
 func _on_dlc_audio_hq_toggled(_enabled: bool) -> void:
-	if visible:
+	if visible and not _syncing_ui:
 		_pull_values_from_state()
 
 
@@ -882,7 +1637,7 @@ func _create_button(label_text: String, min_sz: Vector2, is_primary: bool) -> Bu
 	btn.custom_minimum_size = min_sz
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	btn.add_theme_font_size_override("font_size", 14 if is_primary else 13)
+	btn.add_theme_font_size_override("font_size", 14 if is_primary else 12)
 	if is_primary:
 		btn.add_theme_stylebox_override("normal", _make_panel_style(COL_AMBER, COL_GOLD, 1))
 		btn.add_theme_stylebox_override("hover", _make_panel_style(COL_AMBER_HOT, COL_GOLD, 2))
@@ -928,10 +1683,10 @@ func _apply_safe_margins() -> void:
 		var win_p: Vector2i = DisplayServer.window_get_position()
 		var sx: float = vp.x / float(win_sz.x)
 		var sy: float = vp.y / float(win_sz.y)
-		left_m = maxf(MIN_SAFE_PAD_X, float(maxi(0, safe_r.position.x - win_p.x)) * sx + 12.0)
-		right_m = maxf(MIN_SAFE_PAD_X, float(maxi(0, (win_p.x + win_sz.x) - (safe_r.position.x + safe_r.size.x))) * sx + 12.0)
-		top_m = maxf(MIN_SAFE_PAD_Y, float(maxi(0, safe_r.position.y - win_p.y)) * sy + 8.0)
-		bot_m = maxf(MIN_SAFE_PAD_Y, float(maxi(0, (win_p.y + win_sz.y) - (safe_r.position.y + safe_r.size.y))) * sy + 8.0)
+		left_m = clampf(maxf(MIN_SAFE_PAD_X, float(maxi(0, safe_r.position.x - win_p.x)) * sx + 12.0), MIN_SAFE_PAD_X, vp.x * 0.14)
+		right_m = clampf(maxf(MIN_SAFE_PAD_X, float(maxi(0, (win_p.x + win_sz.x) - (safe_r.position.x + safe_r.size.x))) * sx + 12.0), MIN_SAFE_PAD_X, vp.x * 0.14)
+		top_m = clampf(maxf(MIN_SAFE_PAD_Y, float(maxi(0, safe_r.position.y - win_p.y)) * sy + 8.0), MIN_SAFE_PAD_Y, vp.y * 0.12)
+		bot_m = clampf(maxf(MIN_SAFE_PAD_Y, float(maxi(0, (win_p.y + win_sz.y) - (safe_r.position.y + safe_r.size.y))) * sy + 8.0), MIN_SAFE_PAD_Y, vp.y * 0.12)
 
 	_margin_root.add_theme_constant_override("margin_left", int(round(left_m)))
 	_margin_root.add_theme_constant_override("margin_right", int(round(right_m)))
@@ -941,7 +1696,7 @@ func _apply_safe_margins() -> void:
 	if is_instance_valid(_modal_panel):
 		var avail_w: float = maxf(vp.x - left_m - right_m, 480.0)
 		var avail_h: float = maxf(vp.y - top_m - bot_m, 340.0)
-		_modal_panel.custom_minimum_size = Vector2(minf(860.0, avail_w), minf(560.0, avail_h))
+		_modal_panel.custom_minimum_size = Vector2(minf(880.0, avail_w), minf(560.0, avail_h))
 
 
 func _save_state() -> void:

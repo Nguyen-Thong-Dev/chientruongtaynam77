@@ -22,6 +22,8 @@ var weapon_slots: Array[String] = [
 ]
 var current_slot: int = 0
 var is_reloading: bool = false
+var is_tactical_reload: bool = false
+var is_inspecting: bool = false
 var ads_weight: float = 0.0
 var is_cover_mounted: bool = false
 var bipod_deployed: bool = false
@@ -61,6 +63,10 @@ var _signals_connected: bool = false
 var _fire_cooldown: float = 0.0
 var _reload_timer: float = 0.0
 var _reload_duration: float = 1.0
+var _draw_timer: float = 0.0
+var _draw_duration: float = 0.55
+var _inspect_timer: float = 0.0
+var _inspect_duration: float = 2.4
 var _throw_cooldown: float = 0.0
 var _muzzle_flash_timer: float = 0.0
 var _muzzle_flash_base_scale: float = 1.0
@@ -172,6 +178,27 @@ func _exit_tree() -> void:
 	_cached_state = null
 	_audio_argc_cache.clear()
 	_prev_bipod_deployed = false
+	is_reloading = false
+	is_tactical_reload = false
+	is_inspecting = false
+	_draw_timer = 0.0
+	_inspect_timer = 0.0
+
+
+func _get_event_bus_signal_pairs() -> Array:
+	return [
+		["touch_fire_mode_pressed", _on_touch_fire_mode_pressed],
+		["touch_grenade_throw_pressed", _on_touch_grenade_throw_pressed],
+		["touch_grenade_cycle_pressed", _on_touch_grenade_cycle_pressed],
+		["touch_ads_state", _on_touch_ads_state],
+		["touch_ads_toggled", _on_touch_ads_toggled],
+		["touch_inspect_pressed", _on_touch_inspect_pressed],
+		["range_weapon_swap_requested", _on_range_weapon_swap_requested],
+		["player_stance_changed", _on_player_stance_changed],
+		["player_lean_changed", _on_player_lean_changed],
+		["player_bandage_changed", _on_player_bandage_changed],
+		["mortar_designator_toggled", _on_mortar_designator_toggled],
+	]
 
 
 func _connect_signals() -> void:
@@ -180,17 +207,7 @@ func _connect_signals() -> void:
 	var eb: Node = _eb()
 	if eb == null:
 		return
-	var pairs: Array = [
-		["touch_fire_mode_pressed", _on_touch_fire_mode_pressed],
-		["touch_grenade_throw_pressed", _on_touch_grenade_throw_pressed],
-		["touch_grenade_cycle_pressed", _on_touch_grenade_cycle_pressed],
-		["touch_ads_state", _on_touch_ads_state],
-		["touch_ads_toggled", _on_touch_ads_toggled],
-		["player_stance_changed", _on_player_stance_changed],
-		["player_lean_changed", _on_player_lean_changed],
-		["player_bandage_changed", _on_player_bandage_changed],
-		["mortar_designator_toggled", _on_mortar_designator_toggled],
-	]
+	var pairs: Array = _get_event_bus_signal_pairs()
 	for pair_item in pairs:
 		var pair: Array = pair_item as Array
 		var sig_name: String = str(pair[0])
@@ -205,17 +222,7 @@ func _disconnect_signals() -> void:
 		return
 	var eb: Node = _eb()
 	if eb != null and is_instance_valid(eb):
-		var pairs: Array = [
-			["touch_fire_mode_pressed", _on_touch_fire_mode_pressed],
-			["touch_grenade_throw_pressed", _on_touch_grenade_throw_pressed],
-			["touch_grenade_cycle_pressed", _on_touch_grenade_cycle_pressed],
-			["touch_ads_state", _on_touch_ads_state],
-			["touch_ads_toggled", _on_touch_ads_toggled],
-			["player_stance_changed", _on_player_stance_changed],
-			["player_lean_changed", _on_player_lean_changed],
-			["player_bandage_changed", _on_player_bandage_changed],
-			["mortar_designator_toggled", _on_mortar_designator_toggled],
-		]
+		var pairs: Array = _get_event_bus_signal_pairs()
 		for pair_item in pairs:
 			var pair: Array = pair_item as Array
 			var sig_name: String = str(pair[0])
@@ -377,7 +384,11 @@ func configure_loadout(primary_id: String, secondary_id: String) -> void:
 		_ensure_weapon_model(w_id, st)
 
 	is_reloading = false
+	is_tactical_reload = false
+	is_inspecting = false
 	_reload_timer = 0.0
+	_draw_timer = 0.0
+	_inspect_timer = 0.0
 	_fire_cooldown = 0.0
 	_pending_grenade_type = -1
 	_pending_grenade_timer = 0.0
@@ -402,22 +413,29 @@ func equip_slot(slot_idx: int) -> void:
 		return
 
 	var prev_slot: int = current_slot
-	# Cancel any active reload safely on slot switch
+	# Cancel any active reload or inspect safely on slot switch
 	is_reloading = false
+	is_tactical_reload = false
 	_reload_timer = 0.0
+	cancel_inspect()
 	_fire_cooldown = 0.0
 	_semi_trigger_locked = false
-	_equip_dip = 1.0
 	bipod_deployed = false
 	_prev_bipod_deployed = false
 
 	current_slot = clamped_idx
 	var w_id: String = get_current_weapon_id()
+	var st: Dictionary = _get_weapon_stats(w_id)
+	_draw_duration = maxf(float(st.get("draw_time", 0.55)), 0.15)
 	if prev_slot >= 0 and prev_slot != clamped_idx:
+		_draw_timer = _draw_duration
+		_equip_dip = 0.0
 		var au_eq: Node = _audio()
 		if au_eq != null and au_eq.has_method("play_weapon_handling"):
 			au_eq.call("play_weapon_handling", "equip", w_id)
-	var st: Dictionary = _get_weapon_stats(w_id)
+	else:
+		_draw_timer = 0.0
+		_equip_dip = 0.0
 	_ensure_weapon_model(w_id, st)
 
 	var active_model: Node3D = null
@@ -468,6 +486,146 @@ func equip_slot(slot_idx: int) -> void:
 			eb.emit_signal("weapon_ads_changed", false, w_id)
 
 
+func swap_active_weapon_direct(weapon_id: String) -> bool:
+	if _actions_blocked or _is_player_bandaging_live() or _is_mortar_active_live():
+		return false
+	var player_n: Node = _get_player_node()
+	if player_n != null:
+		var downed_v: Variant = player_n.get("is_downed")
+		if downed_v is bool and (downed_v as bool):
+			return false
+
+	_build_fallback_stats()
+	_build_viewmodel_rig()
+	var norm_id: String = weapon_id.strip_edges().to_lower()
+	var st: Dictionary = _get_weapon_stats(norm_id)
+	if st.is_empty():
+		return false
+
+	if weapon_slots.size() < 3:
+		weapon_slots = [
+			GameConstants.WEAPON_AKM,
+			GameConstants.WEAPON_B41,
+			GameConstants.WEAPON_K54,
+		]
+
+	var target_slot: int = 0
+	match norm_id:
+		GameConstants.WEAPON_AKM, GameConstants.WEAPON_RPD:
+			target_slot = 0
+		GameConstants.WEAPON_B41, GameConstants.WEAPON_M79:
+			target_slot = 1
+		GameConstants.WEAPON_K54:
+			target_slot = 2
+		_:
+			target_slot = 0
+
+	weapon_slots[target_slot] = norm_id
+	current_slot = target_slot
+
+	# Cancel active ADS completely across PlayerController & WeaponSystem so Toggle ADS never snaps back
+	_ads_requested = false
+	_hold_ads_active = false
+	ads_weight = 0.0
+	if player_n != null:
+		if player_n.has_method("force_drop_ads"):
+			player_n.call("force_drop_ads")
+		elif player_n.has_method("_force_drop_ads"):
+			player_n.call("_force_drop_ads")
+
+	is_reloading = false
+	is_tactical_reload = false
+	_reload_timer = 0.0
+	cancel_inspect()
+	_fire_cooldown = 0.0
+	_semi_trigger_locked = false
+	bipod_deployed = false
+	_prev_bipod_deployed = false
+
+	var mag_sz: int = maxi(int(st.get("mag_size", 30)), 1)
+	var res_max: int = maxi(int(st.get("reserve_max", 90)), 0)
+	_ammo_store[norm_id] = {
+		"mag": mag_sz,
+		"reserve": res_max,
+		"mag_size": mag_sz,
+		"reserve_max": res_max,
+	}
+	var def_fm: String = str(st.get("default_fire_mode", "auto" if bool(st.get("automatic", true)) else "semi")).to_lower()
+	current_fire_mode = GameConstants.FireMode.SEMI if def_fm == "semi" else GameConstants.FireMode.AUTO
+	_weapon_fire_modes[norm_id] = current_fire_mode
+	_shot_counters[norm_id] = 0
+
+	_ensure_weapon_model(norm_id, st)
+	var active_model: Node3D = null
+	for key in _weapon_models.keys():
+		var model_n: Node3D = _weapon_models[key] as Node3D
+		if is_instance_valid(model_n):
+			var is_cur: bool = (str(key) == norm_id)
+			model_n.visible = is_cur
+			if is_cur:
+				active_model = model_n
+
+	_draw_duration = maxf(float(st.get("draw_time", 0.55)), 0.15)
+	_draw_timer = _draw_duration
+	_equip_dip = 0.0
+
+	var au_eq: Node = _audio()
+	if au_eq != null and au_eq.has_method("play_weapon_handling"):
+		au_eq.call("play_weapon_handling", "equip", norm_id)
+
+	if is_instance_valid(fp_animator):
+		fp_animator.set_arms_offset(_arr_to_vec3(st.get("arms_offset", [0.0, 0.0, 0.0]), Vector3.ZERO))
+		fp_animator.bind_weapon(norm_id, active_model, false, current_fire_mode)
+
+	if is_instance_valid(muzzle_point):
+		muzzle_point.position = _arr_to_vec3(st.get("muzzle_offset", [0.0, 0.0064, -0.5454]), Vector3(0.0, 0.0064, -0.5454))
+	if is_instance_valid(eject_point):
+		eject_point.position = _arr_to_vec3(st.get("eject_offset", [0.028, 0.018, -0.06]), Vector3(0.028, 0.018, -0.06))
+	if is_instance_valid(rear_vent_point):
+		rear_vent_point.position = _arr_to_vec3(st.get("rear_vent_offset", [0.0, 0.0, 0.48]), Vector3(0.0, 0.0, 0.48))
+
+	var disp: String = str(st.get("display_name", norm_id.to_upper()))
+	var eb: Node = _eb()
+	if eb != null:
+		eb.emit_signal("weapon_changed", norm_id, disp, mag_sz, mag_sz, res_max)
+		eb.emit_signal("weapon_fire_mode_changed", norm_id, current_fire_mode)
+	if _last_emitted_ads:
+		_last_emitted_ads = false
+		if eb != null:
+			eb.emit_signal("weapon_ads_changed", false, norm_id)
+	return true
+
+
+func start_inspect() -> bool:
+	if is_inspecting or is_reloading or _actions_blocked or _pending_grenade_type != -1:
+		return false
+	if _fire_held or _ads_requested or _hold_ads_active:
+		return false
+	if _is_player_sprinting_live() or _is_player_bandaging_live() or _is_mortar_active_live():
+		return false
+
+	var w_id: String = get_current_weapon_id()
+	var st: Dictionary = _get_weapon_stats(w_id)
+	_draw_timer = 0.0
+	_inspect_duration = maxf(float(st.get("inspect_time", 2.4)), 0.5)
+	_inspect_timer = _inspect_duration
+	is_inspecting = true
+
+	var au: Node = _audio()
+	if au != null and au.has_method("play_weapon_handling"):
+		au.call("play_weapon_handling", "ads_in", w_id)
+
+	var eb: Node = _eb()
+	if eb != null and eb.has_signal("weapon_inspect_started"):
+		eb.emit_signal("weapon_inspect_started", w_id, _inspect_duration)
+	return true
+
+
+func cancel_inspect() -> void:
+	is_inspecting = false
+	_inspect_timer = 0.0
+
+
 func toggle_fire_mode() -> void:
 	if _actions_blocked or _is_player_bandaging_live() or _is_mortar_active_live():
 		return
@@ -475,6 +633,7 @@ func toggle_fire_mode() -> void:
 	var st: Dictionary = _get_weapon_stats(w_id)
 	if not bool(st.get("supports_fire_mode", false)):
 		return
+	cancel_inspect()
 
 	if current_fire_mode == GameConstants.FireMode.AUTO:
 		current_fire_mode = GameConstants.FireMode.SEMI
@@ -534,9 +693,11 @@ func throw_selected_grenade() -> bool:
 		else:
 			return false
 
-	# Cancel active reload safely if player commits to throwing a grenade
+	# Cancel active reload or inspect safely if player commits to throwing a grenade
+	cancel_inspect()
 	if is_reloading:
 		is_reloading = false
+		is_tactical_reload = false
 		_reload_timer = 0.0
 
 	if throw_type == GameConstants.GrenadeType.FRAG:
@@ -573,13 +734,18 @@ func throw_selected_grenade() -> bool:
 
 func set_firing(active: bool) -> void:
 	_fire_held = active
-	if not active:
+	if active:
+		cancel_inspect()
+		_draw_timer = 0.0
+	else:
 		_semi_trigger_locked = false
 
 
 func set_ads(active: bool) -> void:
 	_ads_requested = active
-	if not active:
+	if active:
+		cancel_inspect()
+	else:
 		_hold_ads_active = false
 	var effective: bool = _compute_effective_ads_request()
 	if effective != _last_emitted_ads:
@@ -601,6 +767,7 @@ func set_actions_blocked(blocked: bool) -> void:
 		_fire_held = false
 		_ads_requested = false
 		_hold_ads_active = false
+		cancel_inspect()
 		if _last_emitted_ads:
 			_last_emitted_ads = false
 			var eb: Node = _eb()
@@ -655,8 +822,16 @@ func start_reload() -> void:
 	if mag >= mag_size or reserve <= 0:
 		return
 
+	cancel_inspect()
+	_draw_timer = 0.0
+
 	var st: Dictionary = _get_weapon_stats(w_id)
-	_reload_duration = maxf(float(st.get("reload_time", 2.0)), 0.25)
+	var supports_chamber: bool = bool(st.get("supports_chamber_round", false))
+	is_tactical_reload = supports_chamber and (mag > 0)
+	if is_tactical_reload:
+		_reload_duration = maxf(float(st.get("reload_time_tac", st.get("reload_time", 2.0))), 0.25)
+	else:
+		_reload_duration = maxf(float(st.get("reload_time", 2.0)), 0.25)
 	_reload_timer = _reload_duration
 	is_reloading = true
 	var eb: Node = _eb()
@@ -679,6 +854,7 @@ func throw_frag() -> bool:
 	if ballistics == null:
 		return false
 
+	cancel_inspect()
 	frag_count = maxi(frag_count - 1, 0)
 	_throw_cooldown = GRENADE_THROW_COOLDOWN
 
@@ -703,6 +879,7 @@ func throw_smoke() -> bool:
 	if ballistics == null:
 		return false
 
+	cancel_inspect()
 	smoke_count = maxi(smoke_count - 1, 0)
 	_throw_cooldown = GRENADE_THROW_COOLDOWN
 
@@ -765,6 +942,8 @@ func get_ammo_state() -> Dictionary:
 		"mag_size": int(entry.get("mag_size", 1)),
 		"reserve": int(entry.get("reserve", 0)),
 		"is_reloading": is_reloading,
+		"is_tactical_reload": is_reloading and is_tactical_reload,
+		"is_inspecting": is_inspecting,
 		"slot": current_slot,
 		"frags": frag_count,
 		"smokes": smoke_count,
@@ -809,6 +988,27 @@ func is_sprint_fire_locked() -> bool:
 	return _is_player_sprinting_live() or _sprint_recovery_timer > 0.0
 
 
+func is_firing_held() -> bool:
+	return _fire_held
+
+
+func is_tactical_reload_active() -> bool:
+	return is_reloading and is_tactical_reload
+
+
+func is_inspecting_weapon() -> bool:
+	return is_inspecting
+
+
+func is_drawing_weapon() -> bool:
+	return _draw_timer > 0.0
+
+
+func notify_landing_impact(strength: float) -> void:
+	if is_instance_valid(fp_animator):
+		fp_animator.notify_landing_impact(strength)
+
+
 # ==============================================================================
 # FRAME UPDATE LOOPS
 # ==============================================================================
@@ -818,18 +1018,41 @@ func _physics_process(delta: float) -> void:
 		_fire_cooldown = maxf(_fire_cooldown - delta, 0.0)
 	if _throw_cooldown > 0.0:
 		_throw_cooldown = maxf(_throw_cooldown - delta, 0.0)
+	if _draw_timer > 0.0:
+		_draw_timer = maxf(_draw_timer - delta, 0.0)
 
 	# Sprint-to-fire lockout tracking (0.24s authentic recovery from combat low-ready)
 	var sprinting_now: bool = _is_player_sprinting_live()
 	if sprinting_now:
 		_sprint_recovery_timer = SPRINT_TO_FIRE_LOCKOUT
+		if is_inspecting:
+			cancel_inspect()
 	elif _sprint_recovery_timer > 0.0:
 		_sprint_recovery_timer = maxf(_sprint_recovery_timer - delta, 0.0)
 
-	# Keyboard fire-mode toggle (V)
+	# Keyboard fire-mode toggle (V) & weapon inspect (I)
 	if not _actions_blocked and not _is_player_using_sim_input():
 		if InputMap.has_action("fire_mode") and Input.is_action_just_pressed("fire_mode"):
 			toggle_fire_mode()
+		if InputMap.has_action("inspect_weapon") and Input.is_action_just_pressed("inspect_weapon"):
+			start_inspect()
+
+	if is_inspecting:
+		if (
+			is_reloading
+			or _fire_held
+			or _ads_requested
+			or _hold_ads_active
+			or _actions_blocked
+			or _pending_grenade_type != -1
+			or _is_player_bandaging_live()
+			or _is_mortar_active_live()
+		):
+			cancel_inspect()
+		else:
+			_inspect_timer -= delta
+			if _inspect_timer <= 0.0:
+				cancel_inspect()
 
 	# Pending animated grenade windup release (0.26s after pin pull)
 	if _pending_grenade_type != -1:
@@ -1293,16 +1516,21 @@ func _fire_hitscan_fallback(st: Dictionary, cam_pos: Vector3, shoot_dir: Vector3
 
 
 func _complete_reload() -> void:
+	var was_tactical: bool = is_tactical_reload
 	is_reloading = false
+	is_tactical_reload = false
 	_reload_timer = 0.0
 
 	var w_id: String = get_current_weapon_id()
+	var st: Dictionary = _get_weapon_stats(w_id)
+	var supports_chamber: bool = bool(st.get("supports_chamber_round", false))
 	var entry: Dictionary = _get_current_ammo_entry()
 	var mag: int = int(entry.get("mag", 0))
 	var mag_size: int = int(entry.get("mag_size", 1))
 	var reserve: int = int(entry.get("reserve", 0))
 
-	var needed: int = maxi(mag_size - mag, 0)
+	var target_cap: int = (mag_size + 1) if (was_tactical and supports_chamber and mag > 0) else mag_size
+	var needed: int = maxi(target_cap - mag, 0)
 	var loaded: int = mini(needed, reserve)
 	mag += loaded
 	reserve = maxi(reserve - loaded, 0)
@@ -1345,7 +1573,8 @@ func _update_viewmodel_kinesthetics(delta: float) -> void:
 
 	var want_ads: bool = _compute_effective_ads_request()
 	var target_ads: float = 1.0 if want_ads else 0.0
-	ads_weight = move_toward(ads_weight, target_ads, delta * ADS_BLEND_SPEED)
+	var w_ads_speed: float = maxf(float(st.get("ads_speed", ADS_BLEND_SPEED)), 1.0)
+	ads_weight = move_toward(ads_weight, target_ads, delta * w_ads_speed)
 	if want_ads != _last_emitted_ads and (ads_weight > 0.5 or ads_weight < 0.05):
 		_last_emitted_ads = want_ads
 		_play_ads_foley(want_ads, w_id)
@@ -1365,6 +1594,24 @@ func _update_viewmodel_kinesthetics(delta: float) -> void:
 	var cur_stance: int = _get_player_stance_live()
 	var cur_lean: float = _get_player_lean_live()
 	var bandaging_now: bool = _is_player_bandaging_live()
+
+	var weight_inertia: float = float(st.get("weight_inertia", 1.0))
+	var is_drawing_now: bool = (
+		_draw_timer > 0.0
+		and not is_reloading
+		and not is_inspecting
+		and not bandaging_now
+		and _pending_grenade_type == -1
+	)
+	var draw_prog: float = clampf(1.0 - (_draw_timer / maxf(_draw_duration, 0.05)), 0.0, 1.0) if is_drawing_now else 1.0
+	var inspect_prog: float = clampf(1.0 - (_inspect_timer / maxf(_inspect_duration, 0.1)), 0.0, 1.0) if is_inspecting else 0.0
+
+	var strafe_ratio: float = 0.0
+	var cam_ref: Camera3D = _get_parent_camera()
+	var right_axis: Vector3 = cam_ref.global_transform.basis.x if cam_ref != null else global_transform.basis.x
+	right_axis.y = 0.0
+	if right_axis.length_squared() > 0.0001:
+		strafe_ratio = clampf(_player_velocity.dot(right_axis.normalized()) / 3.2, -1.0, 1.0)
 
 	# Smooth camera-aligned ADS interpolation from exact weapons.json hip_pos -> ads_pos
 	var hip_pos: Vector3 = _arr_to_vec3(st.get("hip_pos", [0.145, -0.155, -0.34]), Vector3(0.145, -0.155, -0.34))
@@ -1386,8 +1633,17 @@ func _update_viewmodel_kinesthetics(delta: float) -> void:
 			"is_mounted": is_cover_mounted,
 			"lean_ratio": cur_lean,
 			"is_reloading": is_reloading,
+			"is_tactical_reload": is_reloading and is_tactical_reload,
 			"reload_progress": reload_prog,
 			"reload_duration": _reload_duration,
+			"is_drawing": is_drawing_now,
+			"draw_progress": draw_prog,
+			"draw_duration": _draw_duration,
+			"is_inspecting": is_inspecting,
+			"inspect_progress": inspect_prog,
+			"inspect_duration": _inspect_duration,
+			"weight_inertia": weight_inertia,
+			"strafe_ratio": strafe_ratio,
 			"is_bandaging": bandaging_now,
 			"bandage_progress": _player_bandage_progress,
 			"mag_ammo": mag_cur,
@@ -1439,6 +1695,14 @@ func _on_touch_ads_toggled() -> void:
 		set_ads(not _ads_requested)
 
 
+func _on_touch_inspect_pressed() -> void:
+	start_inspect()
+
+
+func _on_range_weapon_swap_requested(weapon_id: String) -> void:
+	swap_active_weapon_direct(weapon_id)
+
+
 func _on_player_stance_changed(new_stance: int, is_mounted: bool) -> void:
 	_player_stance = new_stance
 	is_cover_mounted = is_mounted
@@ -1453,18 +1717,23 @@ func _on_player_bandage_changed(active: bool, progress: float, _can_bandage: boo
 	_player_bandage_progress = clampf(progress, 0.0, 1.0)
 	if is_instance_valid(fp_animator):
 		fp_animator.set_bandaging(active, _player_bandage_progress)
-	if active and is_reloading:
-		is_reloading = false
-		_reload_timer = 0.0
+	if active:
+		cancel_inspect()
+		if is_reloading:
+			is_reloading = false
+			is_tactical_reload = false
+			_reload_timer = 0.0
 
 
 func _on_mortar_designator_toggled(active: bool) -> void:
 	_mortar_active = active
-	if active and _last_emitted_ads:
-		_last_emitted_ads = false
-		var eb: Node = _eb()
-		if eb != null:
-			eb.emit_signal("weapon_ads_changed", false, get_current_weapon_id())
+	if active:
+		cancel_inspect()
+		if _last_emitted_ads:
+			_last_emitted_ads = false
+			var eb: Node = _eb()
+			if eb != null:
+				eb.emit_signal("weapon_ads_changed", false, get_current_weapon_id())
 
 
 # ==============================================================================
@@ -1870,7 +2139,9 @@ func _build_fallback_stats() -> void:
 			"model_path": "res://assets/models/weapons/akm_rifle.glb",
 			"damage": 42.0, "headshot_mult": 2.5, "rpm": 600.0, "fire_rate_rpm": 600.0,
 			"automatic": true, "supports_fire_mode": true, "default_fire_mode": "auto",
-			"mag_size": 30, "reserve_max": 180, "reload_time": 2.35,
+			"mag_size": 30, "reserve_max": 180, "reload_time": 2.35, "reload_time_tac": 1.85,
+			"supports_chamber_round": true, "ads_speed": 10.5, "draw_time": 0.55,
+			"weight_inertia": 1.00, "inspect_time": 2.5,
 			"spread_hip": 2.5, "spread_ads": 0.30, "recoil_pitch": 0.72, "recoil_yaw": 0.34,
 			"recoil_right_bias": 0.14, "kick_z": 0.018, "recoil_kick_z": 0.018,
 			"camera_roll_kick": 0.42, "ads_fov": 54.0,
@@ -1886,7 +2157,9 @@ func _build_fallback_stats() -> void:
 			"damage": 40.0, "headshot_mult": 2.3, "rpm": 650.0, "fire_rate_rpm": 650.0,
 			"automatic": true, "supports_fire_mode": false, "default_fire_mode": "auto",
 			"has_bipod": true, "bipod_recoil_mult": 0.28,
-			"mag_size": 100, "reserve_max": 300, "reload_time": 3.9,
+			"mag_size": 100, "reserve_max": 300, "reload_time": 3.9, "reload_time_tac": 3.90,
+			"supports_chamber_round": false, "ads_speed": 6.8, "draw_time": 0.88,
+			"weight_inertia": 1.48, "inspect_time": 2.8,
 			"spread_hip": 3.6, "spread_ads": 0.58, "recoil_pitch": 0.78, "recoil_yaw": 0.42,
 			"recoil_right_bias": 0.10, "kick_z": 0.016, "recoil_kick_z": 0.016,
 			"camera_roll_kick": 0.48, "ads_fov": 56.0,
@@ -1901,7 +2174,9 @@ func _build_fallback_stats() -> void:
 			"model_path": "res://assets/models/weapons/b41_rpg7.glb",
 			"damage": 340.0, "headshot_mult": 1.0, "rpm": 24.0, "fire_rate_rpm": 24.0,
 			"automatic": false, "supports_fire_mode": false, "default_fire_mode": "semi",
-			"mag_size": 1, "reserve_max": 5, "reload_time": 3.4,
+			"mag_size": 1, "reserve_max": 5, "reload_time": 3.4, "reload_time_tac": 3.40,
+			"supports_chamber_round": false, "ads_speed": 6.2, "draw_time": 0.95,
+			"weight_inertia": 1.60, "inspect_time": 2.7,
 			"spread_hip": 1.8, "spread_ads": 0.25, "recoil_pitch": 2.8, "recoil_yaw": 0.45,
 			"recoil_right_bias": 0.0, "kick_z": 0.042, "recoil_kick_z": 0.042,
 			"camera_roll_kick": 1.05, "ads_fov": 50.0,
@@ -1917,7 +2192,9 @@ func _build_fallback_stats() -> void:
 			"model_path": "res://assets/models/weapons/m79_launcher.glb",
 			"damage": 145.0, "headshot_mult": 1.2, "rpm": 35.0, "fire_rate_rpm": 35.0,
 			"automatic": false, "supports_fire_mode": false, "default_fire_mode": "semi",
-			"mag_size": 1, "reserve_max": 12, "reload_time": 2.25,
+			"mag_size": 1, "reserve_max": 12, "reload_time": 2.25, "reload_time_tac": 2.25,
+			"supports_chamber_round": false, "ads_speed": 8.6, "draw_time": 0.68,
+			"weight_inertia": 1.18, "inspect_time": 2.4,
 			"spread_hip": 2.1, "spread_ads": 0.42, "recoil_pitch": 2.2, "recoil_yaw": 0.35,
 			"recoil_right_bias": 0.0, "kick_z": 0.032, "recoil_kick_z": 0.032,
 			"camera_roll_kick": 0.80, "ads_fov": 56.0,
@@ -1932,7 +2209,9 @@ func _build_fallback_stats() -> void:
 			"model_path": "res://assets/models/weapons/k54_pistol.glb",
 			"damage": 36.0, "headshot_mult": 2.4, "rpm": 360.0, "fire_rate_rpm": 360.0,
 			"automatic": false, "supports_fire_mode": false, "default_fire_mode": "semi",
-			"mag_size": 8, "reserve_max": 48, "reload_time": 1.55,
+			"mag_size": 8, "reserve_max": 48, "reload_time": 1.55, "reload_time_tac": 1.25,
+			"supports_chamber_round": true, "ads_speed": 14.5, "draw_time": 0.36,
+			"weight_inertia": 0.62, "inspect_time": 2.2,
 			"spread_hip": 1.9, "spread_ads": 0.36, "recoil_pitch": 1.05, "recoil_yaw": 0.28,
 			"recoil_right_bias": 0.15, "kick_z": 0.020, "recoil_kick_z": 0.020,
 			"camera_roll_kick": 0.35, "ads_fov": 62.0,

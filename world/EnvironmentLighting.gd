@@ -26,20 +26,96 @@ var _hdri_cache: Dictionary = {}
 var _active_hdri_path: String = ""
 var _current_chapter_id: String = ""
 var _sky_reflection_color: Color = Color(0.55, 0.62, 0.68)
+var _chapter_base_brightness: float = 1.0
 var _rig_initialized: bool = false
+var _signals_connected: bool = false
 
 
 func _ready() -> void:
 	_ensure_rig()
+	_connect_event_bus()
 	if _current_chapter_id.is_empty():
 		apply_chapter_preset("ch02_lo_go_1977")
+	else:
+		apply_graphics_and_display_settings()
 
 
 func _exit_tree() -> void:
+	_disconnect_event_bus()
 	if _panorama_sky_mat != null:
 		_panorama_sky_mat.panorama = null
 	_hdri_cache.clear()
 	_active_hdri_path = ""
+
+
+func _connect_event_bus() -> void:
+	if _signals_connected or not is_inside_tree():
+		return
+	var tree: SceneTree = get_tree()
+	if tree == null or tree.root == null:
+		return
+	var eb: Node = tree.root.get_node_or_null("EventBus")
+	if eb == null:
+		return
+	if eb.has_signal("graphics_settings_changed") and not eb.is_connected("graphics_settings_changed", _on_graphics_settings_changed):
+		eb.connect("graphics_settings_changed", _on_graphics_settings_changed)
+	if eb.has_signal("display_settings_changed") and not eb.is_connected("display_settings_changed", _on_display_settings_changed):
+		eb.connect("display_settings_changed", _on_display_settings_changed)
+	_signals_connected = true
+
+
+func _disconnect_event_bus() -> void:
+	if not _signals_connected:
+		return
+	var eb: Node = get_node_or_null("/root/EventBus") if is_inside_tree() else null
+	if eb != null and is_instance_valid(eb):
+		if eb.has_signal("graphics_settings_changed") and eb.is_connected("graphics_settings_changed", _on_graphics_settings_changed):
+			eb.disconnect("graphics_settings_changed", _on_graphics_settings_changed)
+		if eb.has_signal("display_settings_changed") and eb.is_connected("display_settings_changed", _on_display_settings_changed):
+			eb.disconnect("display_settings_changed", _on_display_settings_changed)
+	_signals_connected = false
+
+
+func _on_graphics_settings_changed(_preset: String) -> void:
+	apply_graphics_and_display_settings()
+
+
+func _on_display_settings_changed() -> void:
+	apply_graphics_and_display_settings()
+
+
+func apply_graphics_and_display_settings() -> void:
+	_ensure_rig()
+	var cs: Node = null
+	if is_inside_tree():
+		var tree: SceneTree = get_tree()
+		if tree != null and tree.root != null:
+			cs = tree.root.get_node_or_null("CampaignState")
+
+	var prof: Dictionary = GameConstants.get_graphics_preset_profile(GameConstants.GRAPHICS_PRESET_HIGH)
+	var user_brightness: float = 1.0
+	if cs != null:
+		if cs.has_method("get_graphics_profile"):
+			var raw_p: Variant = cs.call("get_graphics_profile")
+			if raw_p is Dictionary:
+				prof = raw_p as Dictionary
+		elif "graphics_quality" in cs:
+			prof = GameConstants.get_graphics_preset_profile(str(cs.get("graphics_quality")))
+		if "brightness" in cs:
+			user_brightness = clampf(float(cs.get("brightness")), GameConstants.MIN_BRIGHTNESS, GameConstants.MAX_BRIGHTNESS)
+
+	if _sun_light != null:
+		var shadows_en: bool = bool(prof.get("shadows_enabled", true))
+		_sun_light.shadow_enabled = shadows_en
+		if shadows_en:
+			var sdist: float = float(prof.get("shadow_dist", 82.0))
+			if sdist > 0.0:
+				_sun_light.directional_shadow_max_distance = sdist
+
+	if _env != null:
+		_env.glow_enabled = bool(prof.get("glow_enabled", true))
+		_env.adjustment_enabled = true
+		_env.adjustment_brightness = _chapter_base_brightness * user_brightness
 
 
 func _ensure_rig() -> void:
@@ -281,7 +357,8 @@ func apply_chapter_preset(chapter_id: String) -> void:
 			_env.fog_height = 3.5
 			_env.fog_height_density = 0.008
 
-			_env.adjustment_brightness = 1.0
+			_chapter_base_brightness = 1.0
+			_env.adjustment_brightness = _chapter_base_brightness
 			_env.adjustment_contrast = 1.05
 			_env.adjustment_saturation = 1.04
 			_sky_reflection_color = Color(0.62, 0.76, 0.90)
@@ -325,7 +402,8 @@ func apply_chapter_preset(chapter_id: String) -> void:
 			_env.fog_height = 4.2
 			_env.fog_height_density = 0.024
 
-			_env.adjustment_brightness = 1.03
+			_chapter_base_brightness = 1.03
+			_env.adjustment_brightness = _chapter_base_brightness
 			_env.adjustment_contrast = 1.06
 			_env.adjustment_saturation = 0.96
 			_sky_reflection_color = Color(0.22, 0.32, 0.48)
@@ -366,7 +444,8 @@ func apply_chapter_preset(chapter_id: String) -> void:
 			_env.fog_height = 6.0
 			_env.fog_height_density = 0.032
 
-			_env.adjustment_brightness = 1.0
+			_chapter_base_brightness = 1.0
+			_env.adjustment_brightness = _chapter_base_brightness
 			_env.adjustment_contrast = 1.06
 			_env.adjustment_saturation = 1.05
 			_sky_reflection_color = Color(0.76, 0.62, 0.44)
@@ -407,7 +486,8 @@ func apply_chapter_preset(chapter_id: String) -> void:
 			_env.fog_height = 6.0
 			_env.fog_height_density = 0.044
 
-			_env.adjustment_brightness = 0.99
+			_chapter_base_brightness = 0.99
+			_env.adjustment_brightness = _chapter_base_brightness
 			_env.adjustment_contrast = 1.07
 			_env.adjustment_saturation = 0.86
 			_sky_reflection_color = Color(0.45, 0.45, 0.44)
@@ -448,7 +528,8 @@ func apply_chapter_preset(chapter_id: String) -> void:
 			_env.fog_height = 4.6
 			_env.fog_height_density = 0.032
 
-			_env.adjustment_brightness = 1.0
+			_chapter_base_brightness = 1.0
+			_env.adjustment_brightness = _chapter_base_brightness
 			_env.adjustment_contrast = 1.08
 			_env.adjustment_saturation = 1.08
 			_sky_reflection_color = Color(0.84, 0.42, 0.24)
@@ -489,7 +570,8 @@ func apply_chapter_preset(chapter_id: String) -> void:
 			_env.fog_height = 4.2
 			_env.fog_height_density = 0.018
 
-			_env.adjustment_brightness = 1.0
+			_chapter_base_brightness = 1.0
+			_env.adjustment_brightness = _chapter_base_brightness
 			_env.adjustment_contrast = 1.06
 			_env.adjustment_saturation = 1.04
 			_sky_reflection_color = Color(0.58, 0.70, 0.84)
@@ -497,6 +579,9 @@ func apply_chapter_preset(chapter_id: String) -> void:
 		_:
 			# Safe fallback to Golden Jungle Dawn
 			apply_chapter_preset("ch02_lo_go_1977")
+			return
+
+	apply_graphics_and_display_settings()
 
 
 # Legacy no-op compatibility stubs — parachute illumination flares are permanently disabled.

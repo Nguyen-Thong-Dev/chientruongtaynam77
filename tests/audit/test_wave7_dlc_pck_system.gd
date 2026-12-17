@@ -587,7 +587,7 @@ func _run() -> void:
 	_assert(GameConstants.DLC_HASH_CHUNK_BYTES == 1048576, "DLC_HASH_CHUNK_BYTES == 1048576 (1 MiB)")
 
 	if cs != null:
-		_assert(int(cs.get("SAVE_VERSION")) == 3, "CampaignState.SAVE_VERSION == 3")
+		_assert(int(cs.get("SAVE_VERSION")) >= 4, "CampaignState.SAVE_VERSION >= 4 (got %d)" % int(cs.get("SAVE_VERSION")))
 		cs.set("enable_hd_textures", false)
 		cs.set("enable_hq_audio", false)
 		var saved_ok: bool = bool(cs.call("save_progress"))

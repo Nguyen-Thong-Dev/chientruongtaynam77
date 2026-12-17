@@ -43,6 +43,12 @@ const SUPPORTED_ICONS: Array = [
 	"storage",
 	"wifi_off",
 	"play",
+	"lean_left",
+	"lean_right",
+	"inspect",
+	"graphics",
+	"gyro",
+	"difficulty",
 ]
 
 const MIN_STROKE_WIDTH: float = 1.5
@@ -179,6 +185,18 @@ static func draw_icon(
 			_draw_wifi_off(center, r, color, lw)
 		"play":
 			_draw_play(center, r, color)
+		"lean_left":
+			_draw_lean_left(center, r, color, lw)
+		"lean_right":
+			_draw_lean_right(center, r, color, lw)
+		"inspect":
+			_draw_inspect(center, r, color, lw)
+		"graphics":
+			_draw_graphics(center, r, color, lw)
+		"gyro":
+			_draw_gyro(center, r, color, lw)
+		"difficulty":
+			_draw_difficulty(center, r, color, lw)
 		_:
 			_draw_fallback_diamond(center, r, color, lw)
 
@@ -1380,6 +1398,152 @@ static func _draw_play(c: Vector2, r: float, col: Color) -> void:
 		Vector2(-0.46, 0.68),
 	])
 	batch_polygon(tri, col)
+
+
+# 38. LEAN_LEFT: Tactical cover corner + angled left peek arrow/chevron
+static func _draw_lean_left(c: Vector2, r: float, col: Color, lw: float) -> void:
+	_draw_lean_directional(c, r, col, lw, -1.0)
+
+
+# 39. LEAN_RIGHT: Tactical cover corner + angled right peek arrow/chevron
+static func _draw_lean_right(c: Vector2, r: float, col: Color, lw: float) -> void:
+	_draw_lean_directional(c, r, col, lw, 1.0)
+
+
+static func _draw_lean_directional(c: Vector2, r: float, col: Color, lw: float, dir_sign: float) -> void:
+	var wall_col: Color = Color(col.r, col.g, col.b, col.a * 0.60)
+	var stroke: float = maxf(lw * 1.25, r * 0.14)
+
+	# Vertical cover wall corner on the opposite side of the peek direction
+	var wall_side: float = -dir_sign
+	var wx0: float = c.x + wall_side * r * 0.28
+	var wx1: float = c.x + wall_side * r * 0.58
+	var wall_rect: Rect2 = Rect2(minf(wx0, wx1), c.y - r * 0.08, absf(wx1 - wx0), r * 0.86)
+	batch_rect_filled(wall_rect, wall_col)
+
+	# Horizontal corner top cap extending outward from cover edge
+	var cap_x0: float = c.x + wall_side * r * 0.28
+	var cap_x1: float = c.x + wall_side * r * 0.82
+	var cap_rect: Rect2 = Rect2(minf(cap_x0, cap_x1), c.y - r * 0.08, absf(cap_x1 - cap_x0), r * 0.22)
+	batch_rect_filled(cap_rect, wall_col)
+
+	# Angled tactical leaning body/peek trajectory curving out around corner
+	var stem: PackedVector2Array = _pts(c, r, [
+		Vector2(wall_side * 0.02, 0.74),
+		Vector2(dir_sign * 0.08, 0.08),
+		Vector2(dir_sign * 0.44, -0.34),
+	])
+	batch_polyline(stem, col, stroke)
+
+	# Crisp directional peek arrowhead pointing outward & upward
+	var arrow_tip: Vector2 = _pt(c, r, dir_sign * 0.76, -0.60)
+	var arrow_dir: Vector2 = Vector2(dir_sign * 0.78, -0.62)
+	_draw_arrowhead(arrow_tip, arrow_dir, r * 0.44, r * 0.30, col)
+
+	# Secondary outer peek chevron accent
+	var chev_col: Color = Color(col.r, col.g, col.b, col.a * 0.78)
+	var chev: PackedVector2Array = _pts(c, r, [
+		Vector2(dir_sign * 0.82, -0.14),
+		Vector2(dir_sign * 0.82, -0.66),
+		Vector2(dir_sign * 0.30, -0.66),
+	])
+	batch_polyline(chev, chev_col, maxf(lw * 0.95, MIN_STROKE_WIDTH))
+
+
+# 40. INSPECT: Tactical weapon inspection eye + precision check reticle brackets
+static func _draw_inspect(c: Vector2, r: float, col: Color, lw: float) -> void:
+	var stroke: float = maxf(lw * 1.15, r * 0.11)
+	var steps: int = 10
+	var upper: PackedVector2Array = PackedVector2Array()
+	var lower: PackedVector2Array = PackedVector2Array()
+	upper.resize(steps + 1)
+	lower.resize(steps + 1)
+	for i in range(steps + 1):
+		var t: float = -1.0 + 2.0 * float(i) / float(steps)
+		var x: float = t * 0.84
+		var y_arch: float = 0.48 * cos(t * PI * 0.5)
+		upper[i] = _pt(c, r, x, -y_arch)
+		lower[i] = _pt(c, r, x, y_arch)
+	batch_polyline(upper, col, stroke)
+	batch_polyline(lower, col, stroke)
+
+	# Iris reticle ring + center focal dot
+	batch_arc(c, r * 0.31, 0.0, TAU, 18, col, stroke)
+	batch_circle(c, maxf(r * 0.13, 1.8), col, 12)
+
+	# Subtle tactical reticle corner ticks
+	var tick_col: Color = Color(col.r, col.g, col.b, col.a * 0.62)
+	var tw: float = maxf(lw * 0.90, MIN_STROKE_WIDTH)
+	batch_polyline(_pts(c, r, [Vector2(-0.84, -0.46), Vector2(-0.84, -0.76), Vector2(-0.54, -0.76)]), tick_col, tw)
+	batch_polyline(_pts(c, r, [Vector2(0.54, -0.76), Vector2(0.84, -0.76), Vector2(0.84, -0.46)]), tick_col, tw)
+	batch_polyline(_pts(c, r, [Vector2(-0.84, 0.46), Vector2(-0.84, 0.76), Vector2(-0.54, 0.76)]), tick_col, tw)
+	batch_polyline(_pts(c, r, [Vector2(0.54, 0.76), Vector2(0.84, 0.76), Vector2(0.84, 0.46)]), tick_col, tw)
+
+
+# 41. GRAPHICS: Tactical display monitor frame + tiered visual quality layers
+static func _draw_graphics(c: Vector2, r: float, col: Color, lw: float) -> void:
+	var stroke: float = maxf(lw * 1.15, r * 0.11)
+	var frame: Rect2 = Rect2(c.x - r * 0.84, c.y - r * 0.68, r * 1.68, r * 1.06)
+	batch_rect_outline(frame, col, stroke)
+
+	# Monitor neck and base
+	batch_line(_pt(c, r, 0.0, 0.38), _pt(c, r, 0.0, 0.72), col, maxf(lw * 1.25, r * 0.12))
+	batch_line(_pt(c, r, -0.44, 0.72), _pt(c, r, 0.44, 0.72), col, stroke)
+
+	# Three ascending graphics-tier bars inside viewport
+	var soft: Color = Color(col.r, col.g, col.b, col.a * 0.72)
+	batch_rect_filled(Rect2(c.x - r * 0.56, c.y - r * 0.02, r * 0.26, r * 0.24), soft)
+	batch_rect_filled(Rect2(c.x - r * 0.13, c.y - r * 0.22, r * 0.26, r * 0.44), Color(col.r, col.g, col.b, col.a * 0.86))
+	batch_rect_filled(Rect2(c.x + r * 0.30, c.y - r * 0.44, r * 0.26, r * 0.66), col)
+
+
+# 42. GYRO: Precision gyroscope ring, tilted orbital axis & central gimbal hub
+static func _draw_gyro(c: Vector2, r: float, col: Color, lw: float) -> void:
+	var stroke: float = maxf(lw * 1.10, r * 0.10)
+	# Outer circular gimbal ring
+	batch_arc(c, r * 0.70, 0.0, TAU, 24, col, stroke)
+
+	# Tilted orbital gyro ellipse
+	var tilt: float = deg_to_rad(-28.0)
+	var ct: float = cos(tilt)
+	var st: float = sin(tilt)
+	var segs: int = 20
+	var orbit: PackedVector2Array = PackedVector2Array()
+	orbit.resize(segs + 1)
+	for i in range(segs + 1):
+		var a: float = TAU * float(i) / float(segs)
+		var lx: float = cos(a) * r * 0.88
+		var ly: float = sin(a) * r * 0.30
+		orbit[i] = c + Vector2(lx * ct - ly * st, lx * st + ly * ct)
+	batch_polyline(orbit, Color(col.r, col.g, col.b, col.a * 0.84), maxf(lw * 0.95, MIN_STROKE_WIDTH))
+
+	# Vertical spin axis + hub
+	var axis_col: Color = Color(col.r, col.g, col.b, col.a * 0.62)
+	batch_line(_pt(c, r, 0.0, -0.92), _pt(c, r, 0.0, 0.92), axis_col, maxf(lw * 0.90, MIN_STROKE_WIDTH))
+	batch_circle(c, maxf(r * 0.16, 2.0), col, 12)
+
+
+# 43. DIFFICULTY: Fortified military shield + centered star + lower rank chevron
+static func _draw_difficulty(c: Vector2, r: float, col: Color, lw: float) -> void:
+	var shield: PackedVector2Array = _pts(c, r, [
+		Vector2(0.0, -0.88),
+		Vector2(0.74, -0.58),
+		Vector2(0.70, 0.14),
+		Vector2(0.38, 0.60),
+		Vector2(0.0, 0.90),
+		Vector2(-0.38, 0.60),
+		Vector2(-0.70, 0.14),
+		Vector2(-0.74, -0.58),
+		Vector2(0.0, -0.88),
+	])
+	batch_polyline(shield, col, maxf(lw * 1.20, r * 0.12))
+	_draw_star(_pt(c, r, 0.0, -0.14), r * 0.42, col)
+	var chev: PackedVector2Array = _pts(c, r, [
+		Vector2(-0.36, 0.34),
+		Vector2(0.0, 0.56),
+		Vector2(0.36, 0.34),
+	])
+	batch_polyline(chev, Color(col.r, col.g, col.b, col.a * 0.85), maxf(lw * 1.05, MIN_STROKE_WIDTH))
 
 
 static func _draw_fallback_diamond(c: Vector2, r: float, col: Color, lw: float) -> void:

@@ -32,6 +32,8 @@ const RADIO_DEFAULT_DURATION: float = 3.5
 const PAUSE_DEBOUNCE_MSEC: int = 180
 const PAUSE_VISUAL_RADIUS_BASE: float = 22.0
 const PAUSE_HIT_SLOP_BASE: float = 12.0
+const FPS_REFRESH_INTERVAL: float = 0.25
+const RANGE_HIT_DURATION: float = 2.6
 
 # Bound gameplay references
 var _player_ref: Node3D = null
@@ -143,6 +145,21 @@ var _mortar_lock_progress: float = 0.0
 var _mortar_target_pos: Vector3 = Vector3.ZERO
 var _mortar_target_valid: bool = false
 
+# Optional Top-Left Live FPS Counter (throttled 0.25s refresh, zero allocations)
+var _fps_refresh_accum: float = FPS_REFRESH_INTERVAL
+var _cached_fps_val: int = 60
+var _cached_fps_text: String = "FPS: 60"
+
+# Firing Range Hit Telemetry Banner (EventBus.range_target_hit)
+var _range_hit_text: String = ""
+var _range_hit_timer: float = 0.0
+var _range_hit_is_headshot: bool = false
+var _range_hit_count: int = 0
+
+# Weapon Inspect Subtle Caption (EventBus.weapon_inspect_started)
+var _inspect_label_timer: float = 0.0
+var _inspect_label_duration: float = 2.0
+
 var _anim_time: float = 0.0
 var _text_queue: Array[Dictionary] = []
 var _text_queue_count: int = 0
@@ -216,6 +233,17 @@ func is_bandage_bar_visible() -> bool:
 	return _bandage_active
 
 
+func is_fps_counter_visible() -> bool:
+	var cs: Node = _state()
+	if cs != null and "show_fps_counter" in cs:
+		return bool(cs.get("show_fps_counter"))
+	return false
+
+
+func get_last_range_hit_text() -> String:
+	return _range_hit_text
+
+
 func reset_hud_state() -> void:
 	_hp = 100.0
 	_max_hp = 100.0
@@ -253,6 +281,13 @@ func reset_hud_state() -> void:
 	_mortar_active = false
 	_mortar_lock_progress = 0.0
 	_mortar_target_valid = false
+	_fps_refresh_accum = FPS_REFRESH_INTERVAL
+	_range_hit_text = ""
+	_range_hit_timer = 0.0
+	_range_hit_is_headshot = false
+	_range_hit_count = 0
+	_inspect_label_timer = 0.0
+	_inspect_label_duration = 2.0
 	_obj_progress = 0.0
 	_obj_completed = false
 	_pause_pressed = false
@@ -276,6 +311,23 @@ func _process(delta: float) -> void:
 
 	_anim_time += delta
 	_low_hp_pulse += delta * 6.0
+
+	if is_fps_counter_visible():
+		_fps_refresh_accum += delta
+		if _fps_refresh_accum >= FPS_REFRESH_INTERVAL:
+			_fps_refresh_accum = 0.0
+			var cur_fps: int = int(round(Engine.get_frames_per_second()))
+			if cur_fps != _cached_fps_val:
+				_cached_fps_val = cur_fps
+				_cached_fps_text = "FPS: %d" % _cached_fps_val
+	else:
+		_fps_refresh_accum = FPS_REFRESH_INTERVAL
+
+	if _range_hit_timer > 0.0:
+		_range_hit_timer = maxf(0.0, _range_hit_timer - delta)
+
+	if _inspect_label_timer > 0.0:
+		_inspect_label_timer = maxf(0.0, _inspect_label_timer - delta)
 
 	var target_ads: float = 1.0 if _is_ads else 0.0
 	var ws: Node = _get_bound_weapon_system()
@@ -572,6 +624,10 @@ func _draw() -> void:
 	_draw_status_vignettes(vp, s, font)
 	_draw_world_3d_markers(vp, s, font, active_cam, player_pos)
 	_draw_slim_compass_bar(vp, s, font, player_pos, heading_deg)
+	if is_fps_counter_visible():
+		_draw_fps_counter_pill(s, font)
+	if _range_hit_timer > 0.0 and not _range_hit_text.is_empty():
+		_draw_range_hit_banner(vp, s, font)
 	_draw_pause_circle(s)
 	_draw_kill_feed(vp, s, font)
 
@@ -788,8 +844,45 @@ func _draw_slim_compass_bar(vp: Vector2, s: float, font: Font, player_pos: Vecto
 
 
 # ==============================================================================
-# 3. TOP-RIGHT MINIMALIST CIRCULAR PAUSE BUTTON
+# 3. TOP-RIGHT PAUSE BUTTON, TOP-LEFT FPS PILL & FIRING RANGE TELEMETRY BANNER
 # ==============================================================================
+
+func _draw_fps_counter_pill(s: float, font: Font) -> void:
+	var fs: int = maxi(9, int(round(10.5 * s)))
+	var tw: float = font.get_string_size(_cached_fps_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var pill_w: float = maxf(tw + 24.0 * s, 64.0 * s)
+	var pill_h: float = 20.0 * s
+	var rect: Rect2 = Rect2(_safe_left, _safe_top + 2.0 * s, pill_w, pill_h)
+	var dot_col: Color = COL_EMERALD if _cached_fps_val >= 50 else (COL_AMBER if _cached_fps_val >= 30 else COL_CRIMSON)
+	VectorIconDrawer.batch_pill(rect, Color(0.04, 0.06, 0.05, 0.58), Color(dot_col.r, dot_col.g, dot_col.b, 0.52), 1.5, 6)
+	VectorIconDrawer.batch_circle(Vector2(rect.position.x + 10.0 * s, rect.get_center().y), 2.8 * s, dot_col, 10)
+	_queue_text(Vector2(rect.position.x + 17.5 * s, rect.position.y + 13.8 * s), _cached_fps_text, fs, COL_TEXT)
+
+
+func _draw_range_hit_banner(vp: Vector2, s: float, font: Font) -> void:
+	var fade_in: float = clampf((RANGE_HIT_DURATION - _range_hit_timer) / 0.14, 0.0, 1.0)
+	var fade_out: float = clampf(_range_hit_timer / 0.45, 0.0, 1.0)
+	var alpha: float = minf(fade_in, fade_out)
+	if alpha <= 0.02:
+		return
+	var fs: int = maxi(10, int(round(11.5 * s)))
+	var tw: float = font.get_string_size(_range_hit_text, HORIZONTAL_ALIGNMENT_CENTER, -1, fs).x
+	var strip_w: float = clampf(tw + 28.0 * s, 180.0 * s, vp.x * 0.56)
+	var strip_h: float = 24.0 * s
+	var cx: float = vp.x * 0.5
+	var top_y: float = _safe_top + 60.0 * s
+	var rect: Rect2 = Rect2(cx - strip_w * 0.5, top_y, strip_w, strip_h)
+
+	var bg_col: Color = Color(0.04, 0.10, 0.06, 0.78 * alpha) if _range_hit_is_headshot else Color(0.08, 0.07, 0.04, 0.74 * alpha)
+	var accent_col: Color = COL_GOLD if _range_hit_is_headshot else COL_AMBER
+	var bar_col: Color = COL_EMERALD if _range_hit_is_headshot else COL_AMBER
+	VectorIconDrawer.batch_rect_filled(rect, bg_col)
+	VectorIconDrawer.batch_rect_outline(rect, Color(accent_col.r, accent_col.g, accent_col.b, 0.84 * alpha), 1.5)
+	VectorIconDrawer.batch_rect_filled(Rect2(rect.position.x, rect.position.y, 3.5 * s, strip_h), Color(bar_col.r, bar_col.g, bar_col.b, alpha))
+	VectorIconDrawer.batch_rect_filled(Rect2(rect.end.x - 3.5 * s, rect.position.y, 3.5 * s, strip_h), Color(bar_col.r, bar_col.g, bar_col.b, alpha))
+	var text_col: Color = Color(accent_col.r, accent_col.g, accent_col.b, alpha) if _range_hit_is_headshot else Color(COL_TEXT.r, COL_TEXT.g, COL_TEXT.b, alpha)
+	_queue_text(Vector2(cx - tw * 0.5, rect.position.y + 16.0 * s), _range_hit_text, fs, text_col)
+
 
 func _draw_pause_circle(s: float) -> void:
 	var c: Vector2 = _pause_center
@@ -1022,14 +1115,39 @@ func _draw_bottom_tactical_readout(vp: Vector2, s: float, font: Font) -> void:
 		VectorIconDrawer.draw_icon(self, "stealth", Vector2(sp_rect.position.x + 13.0 * s, sp_rect.get_center().y), 12.5 * s, g_col, 1.5)
 		_queue_text(Vector2(sp_rect.position.x + 23.0 * s, sp_rect.position.y + 14.0 * s), st_label, fs_s, g_col)
 
+	# Subtle fading "KIEM TRA VU KHI" caption near bottom-center during weapon inspection
+	if _inspect_label_timer > 0.0:
+		var i_fade_in: float = clampf((_inspect_label_duration - _inspect_label_timer) / 0.22, 0.0, 1.0)
+		var i_fade_out: float = clampf(_inspect_label_timer / 0.45, 0.0, 1.0)
+		var i_alpha: float = minf(i_fade_in, i_fade_out)
+		if i_alpha > 0.02:
+			var cap_txt: String = "KIỂM TRA VŨ KHÍ"
+			var fs_i: int = maxi(9, int(round(10.0 * s)))
+			var cap_tw: float = font.get_string_size(cap_txt, HORIZONTAL_ALIGNMENT_CENTER, -1, fs_i).x
+			var cap_w: float = cap_tw + 20.0 * s
+			var cap_h: float = 19.0 * s
+			var cap_offset: float = 30.0 * s if _in_foliage else 6.0 * s
+			var cap_rect: Rect2 = Rect2(cx - cap_w * 0.5, rect.position.y - cap_h - cap_offset, cap_w, cap_h)
+			VectorIconDrawer.batch_pill(
+				cap_rect,
+				Color(0.04, 0.06, 0.05, 0.64 * i_alpha),
+				Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, 0.58 * i_alpha),
+				1.5,
+				6
+			)
+			_queue_text(
+				Vector2(cx - cap_tw * 0.5, cap_rect.position.y + 13.5 * s),
+				cap_txt,
+				fs_i,
+				Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, 0.92 * i_alpha)
+			)
+
 
 func _get_active_stance_label() -> String:
 	if _bandage_active or _stance == GameConstants.Stance.BANDAGING:
 		return "BĂNG BÓ"
 	if _stance == GameConstants.Stance.DRAGGING_ALLY:
 		return "KÉO CỨU"
-	if _stance == GameConstants.Stance.SLIDING:
-		return "TRƯỢT"
 	if _stance == GameConstants.Stance.VAULTING:
 		return "VƯỢT RÀO"
 	if _is_mounted:
@@ -1156,8 +1274,6 @@ func _draw_dynamic_crosshair(vp: Vector2, s: float) -> void:
 		stance_mult = 0.55
 	elif _stance == GameConstants.Stance.CROUCHING:
 		stance_mult = 0.72
-	elif _stance == GameConstants.Stance.SLIDING:
-		stance_mult = 1.25
 
 	var gap: float = (8.5 + (move_spread + _crosshair_bloom) * stance_mult) * s
 	var tick_len: float = 7.5 * s
@@ -1581,8 +1697,10 @@ func _get_signal_pairs() -> Array:
 		["weapon_reload_finished", _on_weapon_reload_finished],
 		["weapon_ads_changed", _on_weapon_ads_changed],
 		["weapon_fire_mode_changed", _on_weapon_fire_mode_changed],
+		["weapon_inspect_started", _on_weapon_inspect_started],
 		["weapon_grenade_selected", _on_weapon_grenade_selected],
 		["hit_confirmed", _on_hit_confirmed],
+		["range_target_hit", _on_range_target_hit],
 		["kill_feed_entry", _on_kill_feed_entry],
 		["tactical_ping_issued", _on_tactical_ping_issued],
 		["tactical_ping_cleared", _on_tactical_ping_cleared],
@@ -1723,6 +1841,12 @@ func _on_weapon_fire_mode_changed(_weapon_id: String, fire_mode: int) -> void:
 	_fire_mode = fire_mode
 
 
+func _on_weapon_inspect_started(_weapon_id: String, duration: float) -> void:
+	var dur: float = clampf(duration if duration > 0.2 else 2.2, 0.5, 6.0)
+	_inspect_label_duration = dur
+	_inspect_label_timer = dur
+
+
 func _on_weapon_grenade_selected(grenade_type: int) -> void:
 	_grenade_type = grenade_type
 
@@ -1732,6 +1856,17 @@ func _on_hit_confirmed(is_kill: bool, is_headshot: bool, is_armor: bool, _damage
 	_hitmarker_kill = is_kill
 	_hitmarker_headshot = is_headshot
 	_hitmarker_armor = is_armor
+
+
+func _on_range_target_hit(_target_id: String, distance_m: float, damage: float, is_headshot: bool, is_moving: bool) -> void:
+	var prefix: String = "BIA DI ĐỘNG" if is_moving else "BIA"
+	var dist_i: int = int(round(maxf(distance_m, 0.0)))
+	var zone_lbl: String = "ĐẦU" if is_headshot else "THÂN"
+	var dmg_i: int = int(round(maxf(damage, 0.0)))
+	_range_hit_text = "%s %dM | %s | %d DMG" % [prefix, dist_i, zone_lbl, dmg_i]
+	_range_hit_timer = RANGE_HIT_DURATION
+	_range_hit_is_headshot = is_headshot
+	_range_hit_count += 1
 
 
 func _on_kill_feed_entry(killer_name: String, victim_name: String, weapon_name: String, is_headshot: bool) -> void:

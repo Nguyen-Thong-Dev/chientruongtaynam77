@@ -2,9 +2,9 @@ class_name FPViewmodelAnimator
 extends Node3D
 
 # Skeletal First-Person Arms + Articulated Weapon Sub-Part Procedural Animator
-# Drives fp_arms.glb (53-bone Skeleton3D + 16 AnimationPlayer clips) in lockstep with
-# per-weapon moving mechanics (BoltCarrier, Magazine, SelectorSwitch, Trigger, DrumMag,
-# TopCover, Bipod, PG7_Warhead, HingedBarrel, Shell40mm, Slide) at 60 FPS mobile budget.
+# Drives fp_arms.glb (53-bone Skeleton3D + 28 AnimationPlayer clips, graceful fallback to 16 legacy clips)
+# in lockstep with per-weapon moving mechanics (BoltCarrier, Magazine, SelectorSwitch, Trigger, DrumMag,
+# TopCover, Bipod, PG7_Warhead, HingedBarrel, Shell40mm, Slide) and second-order spring kinesthetics.
 
 const FP_ARMS_PATH: String = "res://assets/models/weapons/fp_arms.glb"
 const F1_GRENADE_PATH: String = "res://assets/models/weapons/f1_grenade.glb"
@@ -62,6 +62,17 @@ var _stance_z: float = 0.0
 var _lean_smooth: float = 0.0
 var _bipod_deploy: float = 0.0
 
+# Second-order damped spring physics (scaled by weapon weight_inertia)
+var _sway_pos: Vector2 = Vector2.ZERO
+var _sway_vel: Vector2 = Vector2.ZERO
+var _sway_rot: Vector2 = Vector2.ZERO
+var _sway_rot_vel: Vector2 = Vector2.ZERO
+var _land_dip: float = 0.0
+var _land_vel: float = 0.0
+var _strafe_roll: float = 0.0
+var _strafe_roll_vel: float = 0.0
+var _last_weight_inertia: float = 1.0
+
 # Firing, bolt/slide blowback & selector springs
 var _recoil_z: float = 0.0
 var _recoil_pitch: float = 0.0
@@ -74,8 +85,11 @@ var _selector_target_angle: float = 0.0
 var _selector_bump: float = 0.0
 var _fire_anim_timer: float = 0.0
 
-# State tracking for reload, grenade throw & self-bandage
+# State tracking for reload, draw, inspect, grenade throw & self-bandage
 var _was_reloading: bool = false
+var _was_tactical_reload: bool = false
+var _was_drawing: bool = false
+var _was_inspecting: bool = false
 var _reload_duration: float = 2.0
 var _mag_is_empty: bool = false
 
@@ -112,6 +126,18 @@ func _exit_tree() -> void:
 	_held_bandage_node = null
 	_active_clip_key = ""
 	_pending_arms_offset = Vector3.ZERO
+	_sway_pos = Vector2.ZERO
+	_sway_vel = Vector2.ZERO
+	_sway_rot = Vector2.ZERO
+	_sway_rot_vel = Vector2.ZERO
+	_land_dip = 0.0
+	_land_vel = 0.0
+	_strafe_roll = 0.0
+	_strafe_roll_vel = 0.0
+	_was_reloading = false
+	_was_tactical_reload = false
+	_was_drawing = false
+	_was_inspecting = false
 
 
 func setup_arms() -> void:
@@ -151,6 +177,9 @@ func bind_weapon(weapon_id: String, weapon_root: Node3D, mag_empty: bool = false
 	_rest_pos.clear()
 	_rest_rot.clear()
 	_was_reloading = false
+	_was_tactical_reload = false
+	_was_drawing = false
+	_was_inspecting = false
 	_bolt_cycle = 0.0
 	_trigger_pull = 0.0
 	_fire_anim_timer = 0.0
@@ -234,6 +263,48 @@ func get_reload_clip_for_weapon(weapon_id: String) -> String:
 	if _clip_map.has(key):
 		return key
 	return CLIP_RELOAD
+
+
+func get_tactical_reload_clip_for_weapon(weapon_id: String) -> String:
+	var tac_key: String = "reload_" + weapon_id + "_tac"
+	if _clip_map.has(tac_key):
+		return tac_key
+	return get_reload_clip_for_weapon(weapon_id)
+
+
+func get_draw_clip_for_weapon(weapon_id: String) -> String:
+	var draw_key: String = "draw_" + weapon_id
+	if _clip_map.has(draw_key):
+		return draw_key
+	return get_hold_clip_for_weapon(weapon_id)
+
+
+func get_inspect_clip_for_weapon(weapon_id: String) -> String:
+	var inspect_key: String = "inspect_" + weapon_id
+	if _clip_map.has(inspect_key):
+		return inspect_key
+	return get_hold_clip_for_weapon(weapon_id)
+
+
+func notify_landing_impact(strength: float) -> void:
+	var s: float = clampf(strength, 0.0, 1.5)
+	if s <= 0.001:
+		return
+	var w_scale: float = 0.42 + 0.28 * clampf(_last_weight_inertia, 0.45, 2.0)
+	_land_vel = clampf(_land_vel - s * w_scale, -1.8, 1.2)
+
+
+func get_spring_telemetry() -> Dictionary:
+	return {
+		"sway_pos": _sway_pos,
+		"sway_vel": _sway_vel,
+		"sway_rot": _sway_rot,
+		"sway_rot_vel": _sway_rot_vel,
+		"land_dip": _land_dip,
+		"land_vel": _land_vel,
+		"strafe_roll": _strafe_roll,
+		"weight_inertia": _last_weight_inertia,
+	}
 
 
 func get_active_clip_key() -> String:
@@ -341,8 +412,15 @@ func update_animation(delta: float, state: Dictionary) -> Dictionary:
 	var is_mounted: bool = bool(state.get("is_mounted", false))
 	var lean_ratio: float = clampf(float(state.get("lean_ratio", 0.0)), -1.0, 1.0)
 	var is_reloading: bool = bool(state.get("is_reloading", false))
+	var is_tactical_reload: bool = bool(state.get("is_tactical_reload", false))
 	var reload_progress: float = clampf(float(state.get("reload_progress", 0.0)), 0.0, 1.0)
 	var reload_duration: float = maxf(float(state.get("reload_duration", 2.0)), 0.3)
+	var is_drawing: bool = bool(state.get("is_drawing", false))
+	var draw_progress: float = clampf(float(state.get("draw_progress", 1.0)), 0.0, 1.0)
+	var draw_duration: float = maxf(float(state.get("draw_duration", 0.55)), 0.15)
+	var is_inspecting: bool = bool(state.get("is_inspecting", false))
+	var inspect_progress: float = clampf(float(state.get("inspect_progress", 0.0)), 0.0, 1.0)
+	var inspect_duration: float = maxf(float(state.get("inspect_duration", 2.4)), 0.5)
 	var is_bandaging: bool = bool(state.get("is_bandaging", _bandaging_active))
 	var bandage_prog: float = clampf(float(state.get("bandage_progress", _bandage_progress)), 0.0, 1.0)
 	var mag_ammo: int = int(state.get("mag_ammo", 0 if _mag_is_empty else 1))
@@ -350,8 +428,11 @@ func update_animation(delta: float, state: Dictionary) -> Dictionary:
 	var look_sway: Vector2 = state.get("look_sway", Vector2.ZERO) as Vector2
 	var equip_dip: float = clampf(float(state.get("equip_dip", 0.0)), 0.0, 1.0)
 	var actions_blocked: bool = bool(state.get("actions_blocked", false))
+	var weight_inertia: float = clampf(float(state.get("weight_inertia", _default_weight_inertia(w_id))), 0.45, 2.0)
+	var strafe_ratio: float = clampf(float(state.get("strafe_ratio", 0.0)), -1.0, 1.0)
 
 	_current_weapon_id = w_id
+	_last_weight_inertia = weight_inertia
 	_mag_is_empty = (mag_ammo <= 0)
 	_reload_duration = reload_duration
 	_selector_target_angle = deg_to_rad(-14.0) if fire_mode == GameConstants.FireMode.SEMI else 0.0
@@ -380,7 +461,14 @@ func update_animation(delta: float, state: Dictionary) -> Dictionary:
 		_fire_anim_timer = maxf(_fire_anim_timer - delta, 0.0)
 
 	# Smooth stance, sprint, lean, bipod & bandage blends
-	var want_sprint_low: bool = is_sprinting and not is_sliding and not is_reloading and not _bandaging_active and _grenade_anim_elapsed < 0.0
+	var want_sprint_low: bool = (
+		is_sprinting
+		and not is_sliding
+		and not is_reloading
+		and not is_inspecting
+		and not _bandaging_active
+		and _grenade_anim_elapsed < 0.0
+	)
 	_sprint_blend = lerpf(_sprint_blend, 1.0 if want_sprint_low else 0.0, minf(delta * 9.5, 1.0))
 	_lean_smooth = lerpf(_lean_smooth, lean_ratio, minf(delta * 11.0, 1.0))
 	_bandage_blend = lerpf(_bandage_blend, 1.0 if _bandaging_active else 0.0, minf(delta * 9.0, 1.0))
@@ -415,8 +503,20 @@ func update_animation(delta: float, state: Dictionary) -> Dictionary:
 			var g_t: float = clampf(_grenade_anim_elapsed / GRENADE_ANIM_DURATION, 0.0, 1.0)
 			grenade_dip = sin(g_t * PI)
 
-	# Update skeletal fp_arms AnimationPlayer state machine
-	_update_skeletal_clips(is_reloading, reload_progress, reload_duration, want_sprint_low)
+	# Update skeletal fp_arms AnimationPlayer state machine (28-clip contract + 16-clip fallback)
+	_update_skeletal_clips(
+		is_reloading,
+		is_tactical_reload,
+		reload_progress,
+		reload_duration,
+		is_drawing,
+		draw_progress,
+		draw_duration,
+		is_inspecting,
+		inspect_progress,
+		inspect_duration,
+		want_sprint_low
+	)
 	_update_hand_prop_visibility()
 
 	# Breathing & natural figure-8 tactical walk bob
@@ -433,6 +533,9 @@ func update_animation(delta: float, state: Dictionary) -> Dictionary:
 	elif is_crouching:
 		damp *= 0.78
 
+	# Second-order damped spring physics for look sway inertia, landing dip & strafe roll
+	_step_second_order_springs(safe_dt, look_sway, strafe_ratio, ads_weight, weight_inertia)
+
 	var breath_x: float = sin(_sway_time) * 0.0018 * damp
 	var breath_y: float = cos(_sway_time * 2.0) * 0.0014 * damp
 
@@ -442,15 +545,25 @@ func update_animation(delta: float, state: Dictionary) -> Dictionary:
 	var bob_x: float = cos(_bob_time) * bob_amp
 	var bob_y: float = sin(_bob_time * 2.0) * bob_amp * 0.65
 
-	# Apply weapon sub-part mechanics (reload OR active firing/idle)
+	# Apply weapon sub-part mechanics (reload OR inspect OR active firing/idle)
 	var reload_pose: Dictionary = {"pos": Vector3.ZERO, "rot": Vector3.ZERO}
+	var inspect_pose: Dictionary = {"pos": Vector3.ZERO, "rot": Vector3.ZERO}
 	if is_reloading:
-		reload_pose = _animate_weapon_reload(w_id, reload_progress)
-	else:
+		if _was_inspecting:
+			reset_all_parts_to_rest()
+		reload_pose = _animate_weapon_reload(w_id, reload_progress, is_tactical_reload)
+	elif is_inspecting:
 		if _was_reloading:
+			reset_all_parts_to_rest()
+		inspect_pose = _animate_weapon_inspect(w_id, inspect_progress)
+	else:
+		if _was_reloading or _was_inspecting:
 			reset_all_parts_to_rest()
 		_animate_weapon_idle_and_fire(w_id)
 	_was_reloading = is_reloading
+	_was_tactical_reload = is_reloading and is_tactical_reload
+	_was_drawing = is_drawing
+	_was_inspecting = is_inspecting
 
 	# Lower ONLY the weapon GLB cleanly during bandage or grenade throw so fp_arms stay in full view!
 	if is_instance_valid(_weapon_root):
@@ -475,9 +588,36 @@ func update_animation(delta: float, state: Dictionary) -> Dictionary:
 	# Combine overall WeaponPivot procedural offsets
 	var reload_pos: Vector3 = reload_pose.get("pos", Vector3.ZERO) as Vector3
 	var reload_rot: Vector3 = reload_pose.get("rot", Vector3.ZERO) as Vector3
+	var inspect_pos: Vector3 = inspect_pose.get("pos", Vector3.ZERO) as Vector3
+	var inspect_rot: Vector3 = inspect_pose.get("rot", Vector3.ZERO) as Vector3
 
-	var sprint_pos: Vector3 = Vector3(-0.036, -0.056, 0.022) * _sprint_blend * (1.0 - ads_weight)
-	var sprint_rot: Vector3 = Vector3(deg_to_rad(-14.0), deg_to_rad(24.0), deg_to_rad(10.0)) * _sprint_blend * (1.0 - ads_weight)
+	# Per-weapon Sprint Low-Ready posture offsets
+	var sprint_cfg: Dictionary = _get_sprint_low_ready_pose(w_id)
+	var sprint_scale: float = _sprint_blend * (1.0 - ads_weight)
+	var sprint_pos: Vector3 = (sprint_cfg.get("pos", Vector3(-0.038, -0.058, 0.024)) as Vector3) * sprint_scale
+	var sprint_rot: Vector3 = (sprint_cfg.get("rot", Vector3(deg_to_rad(-14.0), deg_to_rad(26.0), deg_to_rad(11.0))) as Vector3) * sprint_scale
+
+	# Weighted Draw/Holster raise curve
+	var draw_pos: Vector3 = Vector3.ZERO
+	var draw_rot: Vector3 = Vector3.ZERO
+	var legacy_dip: float = equip_dip
+	if is_drawing and not is_reloading and not _bandaging_active:
+		legacy_dip = 0.0
+		var raise_rem: float = 1.0 - _smooth01(draw_progress)
+		var weight_norm: float = clampf((weight_inertia - 0.6) / 1.0, 0.0, 1.0)
+		var drop_scale: float = lerpf(0.75, 1.25, weight_norm)
+		var settle_t: float = clampf((draw_progress - 0.72) / 0.28, 0.0, 1.0)
+		var settle_bump: float = sin(settle_t * PI) * 0.008 * weight_inertia
+		draw_pos = Vector3(
+			0.026 * raise_rem,
+			-0.175 * raise_rem * drop_scale + settle_bump,
+			0.052 * raise_rem
+		)
+		draw_rot = Vector3(
+			deg_to_rad(-28.0) * raise_rem * drop_scale,
+			deg_to_rad(14.0) * raise_rem,
+			deg_to_rad(-11.0) * raise_rem
+		)
 
 	var lean_scale: float = lerpf(1.0, 0.55, ads_weight)
 	var lean_roll: float = _lean_smooth * deg_to_rad(-10.0) * lean_scale
@@ -485,20 +625,22 @@ func update_animation(delta: float, state: Dictionary) -> Dictionary:
 
 	var ads_kick_damp: float = lerpf(1.0, 0.62, ads_weight)
 	var ads_z_damp: float = lerpf(1.0, 0.30, ads_weight)
+	var land_pos_y: float = _land_dip * lerpf(1.0, 0.35, ads_weight)
+	var land_pitch: float = _land_dip * deg_to_rad(135.0) * lerpf(1.0, 0.40, ads_weight)
 	var selector_jolt: float = sin(_selector_bump * PI) * 0.008
 
 	var pos_offset: Vector3 = Vector3(
-		breath_x + bob_x + look_sway.x * damp + lean_x + sprint_pos.x + reload_pos.x,
-		breath_y - bob_y + look_sway.y * damp + _stance_y * (1.0 - ads_weight) + sprint_pos.y + reload_pos.y - equip_dip * 0.15 - selector_jolt,
-		_recoil_z * ads_z_damp + _stance_z * (1.0 - ads_weight) + sprint_pos.z + reload_pos.z
+		breath_x + bob_x + _sway_pos.x * damp + lean_x + sprint_pos.x + reload_pos.x + draw_pos.x + inspect_pos.x,
+		breath_y - bob_y + _sway_pos.y * damp + land_pos_y + _stance_y * (1.0 - ads_weight) + sprint_pos.y + reload_pos.y + draw_pos.y + inspect_pos.y - legacy_dip * 0.15 - selector_jolt,
+		_recoil_z * ads_z_damp + _stance_z * (1.0 - ads_weight) + sprint_pos.z + reload_pos.z + draw_pos.z + inspect_pos.z
 	)
 	if actions_blocked and not _bandaging_active:
 		pos_offset.y -= 0.22
 
 	var rot_offset: Vector3 = Vector3(
-		_recoil_pitch * ads_kick_damp + sprint_rot.x + reload_rot.x - equip_dip * deg_to_rad(22.0),
-		_recoil_yaw * ads_kick_damp + sprint_rot.y + look_sway.x * 1.25 * damp + reload_rot.y,
-		_recoil_roll * ads_kick_damp + _stance_roll * (1.0 - ads_weight * 0.75) + lean_roll + sprint_rot.z + reload_rot.z + selector_jolt * 4.0
+		_recoil_pitch * ads_kick_damp + _sway_rot.x * damp + land_pitch + sprint_rot.x + reload_rot.x + draw_rot.x + inspect_rot.x - legacy_dip * deg_to_rad(22.0),
+		_recoil_yaw * ads_kick_damp + _sway_rot.y * damp + sprint_rot.y + reload_rot.y + draw_rot.y + inspect_rot.y,
+		_recoil_roll * ads_kick_damp + _strafe_roll + _stance_roll * (1.0 - ads_weight * 0.75) + lean_roll + sprint_rot.z + reload_rot.z + draw_rot.z + inspect_rot.z + selector_jolt * 4.0
 	)
 
 	return {
@@ -508,10 +650,128 @@ func update_animation(delta: float, state: Dictionary) -> Dictionary:
 
 
 # ==============================================================================
+# SECOND-ORDER SPRING PHYSICS & PER-WEAPON SPRINT POSTURES
+# ==============================================================================
+
+func _step_second_order_springs(
+	dt: float,
+	look_sway: Vector2,
+	strafe_ratio: float,
+	ads_weight: float,
+	weight_inertia: float
+) -> void:
+	if dt <= 0.00001:
+		return
+	var clamped_dt: float = minf(dt, 0.10)
+	var substeps: int = maxi(1, int(ceil(clamped_dt / 0.0167)))
+	var step_dt: float = clamped_dt / float(substeps)
+
+	var inv_sqrt_w: float = 1.0 / sqrt(maxf(weight_inertia, 0.45))
+	var omega_sway: float = 14.5 * inv_sqrt_w
+	var zeta_sway: float = 0.72
+	var omega_land: float = 13.5 * inv_sqrt_w
+	var zeta_land: float = 0.62
+	var omega_strafe: float = 13.0 * inv_sqrt_w
+	var zeta_strafe: float = 0.78
+
+	var target_pos: Vector2 = Vector2(
+		clampf(look_sway.x * weight_inertia, -0.055, 0.055),
+		clampf(look_sway.y * weight_inertia, -0.045, 0.045)
+	)
+	var target_rot: Vector2 = Vector2(
+		clampf(look_sway.y * 1.45 * weight_inertia, -0.14, 0.14),
+		clampf(look_sway.x * 1.65 * weight_inertia, -0.16, 0.16)
+	)
+	var w_norm: float = clampf((weight_inertia - 0.6) / 1.0, 0.0, 1.0)
+	var target_strafe: float = -strafe_ratio * deg_to_rad(3.8) * lerpf(0.75, 1.35, w_norm) * (1.0 - ads_weight * 0.75)
+
+	for _i in range(substeps):
+		var sx: Vector2 = _integrate_spring_1d(_sway_pos.x, _sway_vel.x, target_pos.x, omega_sway, zeta_sway, step_dt)
+		var sy: Vector2 = _integrate_spring_1d(_sway_pos.y, _sway_vel.y, target_pos.y, omega_sway, zeta_sway, step_dt)
+		_sway_pos = Vector2(clampf(sx.x, -0.07, 0.07), clampf(sy.x, -0.06, 0.06))
+		_sway_vel = Vector2(sx.y, sy.y)
+
+		var rx: Vector2 = _integrate_spring_1d(_sway_rot.x, _sway_rot_vel.x, target_rot.x, omega_sway, zeta_sway, step_dt)
+		var ry: Vector2 = _integrate_spring_1d(_sway_rot.y, _sway_rot_vel.y, target_rot.y, omega_sway, zeta_sway, step_dt)
+		_sway_rot = Vector2(clampf(rx.x, -0.20, 0.20), clampf(ry.x, -0.22, 0.22))
+		_sway_rot_vel = Vector2(rx.y, ry.y)
+
+		var ld: Vector2 = _integrate_spring_1d(_land_dip, _land_vel, 0.0, omega_land, zeta_land, step_dt)
+		_land_dip = clampf(ld.x, -0.095, 0.045)
+		_land_vel = ld.y
+
+		var sr: Vector2 = _integrate_spring_1d(_strafe_roll, _strafe_roll_vel, target_strafe, omega_strafe, zeta_strafe, step_dt)
+		_strafe_roll = clampf(sr.x, deg_to_rad(-8.0), deg_to_rad(8.0))
+		_strafe_roll_vel = sr.y
+
+
+func _integrate_spring_1d(val: float, vel: float, target: float, omega: float, zeta: float, dt: float) -> Vector2:
+	var acc: float = (target - val) * (omega * omega) - 2.0 * zeta * omega * vel
+	var new_vel: float = vel + acc * dt
+	var new_val: float = val + new_vel * dt
+	return Vector2(new_val, new_vel)
+
+
+func _default_weight_inertia(w_id: String) -> float:
+	match w_id:
+		GameConstants.WEAPON_K54:
+			return 0.62
+		GameConstants.WEAPON_M79:
+			return 1.18
+		GameConstants.WEAPON_RPD:
+			return 1.48
+		GameConstants.WEAPON_B41:
+			return 1.60
+		_:
+			return 1.00
+
+
+func _get_sprint_low_ready_pose(w_id: String) -> Dictionary:
+	match w_id:
+		GameConstants.WEAPON_K54:
+			return {
+				"pos": Vector3(-0.026, -0.042, 0.034),
+				"rot": Vector3(deg_to_rad(-22.0), deg_to_rad(16.0), deg_to_rad(8.0)),
+			}
+		GameConstants.WEAPON_RPD:
+			return {
+				"pos": Vector3(-0.048, -0.076, 0.032),
+				"rot": Vector3(deg_to_rad(-18.0), deg_to_rad(32.0), deg_to_rad(14.0)),
+			}
+		GameConstants.WEAPON_B41:
+			return {
+				"pos": Vector3(0.024, -0.048, 0.042),
+				"rot": Vector3(deg_to_rad(11.0), deg_to_rad(-14.0), deg_to_rad(-8.0)),
+			}
+		GameConstants.WEAPON_M79:
+			return {
+				"pos": Vector3(-0.032, -0.052, 0.028),
+				"rot": Vector3(deg_to_rad(-16.0), deg_to_rad(22.0), deg_to_rad(12.0)),
+			}
+		_:
+			return {
+				"pos": Vector3(-0.038, -0.058, 0.024),
+				"rot": Vector3(deg_to_rad(-14.0), deg_to_rad(26.0), deg_to_rad(11.0)),
+			}
+
+
+# ==============================================================================
 # SKELETAL ANIMATION & HAND PROP HELPERS
 # ==============================================================================
 
-func _update_skeletal_clips(is_reloading: bool, reload_progress: float, reload_duration: float, _want_sprint_low: bool) -> void:
+func _update_skeletal_clips(
+	is_reloading: bool,
+	is_tactical_reload: bool,
+	reload_progress: float,
+	reload_duration: float,
+	is_drawing: bool,
+	draw_progress: float,
+	draw_duration: float,
+	is_inspecting: bool,
+	inspect_progress: float,
+	inspect_duration: float,
+	_want_sprint_low: bool
+) -> void:
 	if not is_instance_valid(_anim_player):
 		return
 
@@ -527,7 +787,7 @@ func _update_skeletal_clips(is_reloading: bool, reload_progress: float, reload_d
 		return
 
 	if is_reloading:
-		var r_clip: String = get_reload_clip_for_weapon(_current_weapon_id)
+		var r_clip: String = get_tactical_reload_clip_for_weapon(_current_weapon_id) if is_tactical_reload else get_reload_clip_for_weapon(_current_weapon_id)
 		var r_len: float = float(_clip_lengths.get(r_clip, 1.0))
 		var r_spd: float = clampf(r_len / maxf(reload_duration, 0.4), 0.15, 2.5)
 		var target_t: float = clampf(reload_progress, 0.0, 0.999) * r_len
@@ -539,6 +799,34 @@ func _update_skeletal_clips(is_reloading: bool, reload_progress: float, reload_d
 		elif absf(_anim_player.current_animation_position - target_t) > 0.045:
 			_anim_player.seek(target_t, true)
 		return
+
+	if is_drawing:
+		var d_clip: String = get_draw_clip_for_weapon(_current_weapon_id)
+		if d_clip.begins_with("draw_"):
+			var d_len: float = float(_clip_lengths.get(d_clip, 0.55))
+			var d_spd: float = clampf(d_len / maxf(draw_duration, 0.15), 0.25, 3.0)
+			var d_target_t: float = clampf(draw_progress, 0.0, 0.999) * d_len
+			if not _was_drawing or _active_clip_key != d_clip or not _anim_player.is_playing():
+				_play_clip(d_clip, 0.04, d_spd, true)
+				if _clip_map.has(d_clip):
+					_anim_player.seek(d_target_t, true)
+			elif absf(_anim_player.current_animation_position - d_target_t) > 0.045:
+				_anim_player.seek(d_target_t, true)
+			return
+
+	if is_inspecting:
+		var i_clip: String = get_inspect_clip_for_weapon(_current_weapon_id)
+		if i_clip.begins_with("inspect_"):
+			var i_len: float = float(_clip_lengths.get(i_clip, 2.4))
+			var i_spd: float = clampf(i_len / maxf(inspect_duration, 0.5), 0.25, 2.5)
+			var i_target_t: float = clampf(inspect_progress, 0.0, 0.999) * i_len
+			if not _was_inspecting or _active_clip_key != i_clip or not _anim_player.is_playing():
+				_play_clip(i_clip, 0.08, i_spd, true)
+				if _clip_map.has(i_clip):
+					_anim_player.seek(i_target_t, true)
+			elif absf(_anim_player.current_animation_position - i_target_t) > 0.05:
+				_anim_player.seek(i_target_t, true)
+			return
 
 	# Keep per-weapon hold_<id> active across idle, fire & sprint so hands stay on
 	# the exact grip/forend while procedural offsets lower/kick ViewmodelPivot.
@@ -616,7 +904,7 @@ func _configure_cached_clip(base_key: String, anim_name: StringName) -> void:
 	_clip_lengths[base_key] = maxf(anim_res.length, 0.1)
 	if base_key.begins_with("hold_") or base_key == CLIP_IDLE or base_key == CLIP_SPRINT:
 		anim_res.loop_mode = Animation.LOOP_LINEAR
-	elif base_key.begins_with("reload_") or base_key == CLIP_FIRE or base_key == CLIP_GRENADE or base_key == CLIP_BANDAGE:
+	elif base_key.begins_with("reload_") or base_key.begins_with("draw_") or base_key.begins_with("inspect_") or base_key == CLIP_FIRE or base_key == CLIP_GRENADE or base_key == CLIP_BANDAGE:
 		anim_res.loop_mode = Animation.LOOP_NONE
 
 
@@ -786,51 +1074,126 @@ func _animate_weapon_idle_and_fire(w_id: String) -> void:
 				slide.position = sl_rp + Vector3(0.0, 0.0, 0.038 * slide_back)
 
 
-func _animate_weapon_reload(w_id: String, p: float) -> Dictionary:
+func _animate_weapon_inspect(w_id: String, p: float) -> Dictionary:
+	var env: float = _phase_trapezoid(p, 0.0, 0.16, 0.82, 1.0)
+	var left_view: float = _phase_trapezoid(p, 0.12, 0.28, 0.44, 0.56)
+	var right_view: float = _phase_trapezoid(p, 0.50, 0.64, 0.76, 0.88)
+
+	var pos: Vector3 = Vector3(
+		-0.044 * env + 0.018 * right_view,
+		0.032 * env,
+		0.038 * env
+	)
+	var rot: Vector3 = Vector3(
+		deg_to_rad(8.0) * env - deg_to_rad(4.0) * right_view,
+		deg_to_rad(24.0) * left_view - deg_to_rad(20.0) * right_view,
+		deg_to_rad(22.0) * left_view - deg_to_rad(18.0) * right_view
+	)
+
+	# Subtle chamber press-check during Phase B for AKM / K54
+	if w_id == GameConstants.WEAPON_AKM:
+		var bolt: Node3D = get_cached_part("BoltCarrier")
+		if bolt != null and _rest_pos.has("BoltCarrier"):
+			var brp: Vector3 = _rest_pos["BoltCarrier"] as Vector3
+			var press_w: float = 0.0
+			if p >= 0.58 and p <= 0.76:
+				press_w = sin(((p - 0.58) / 0.18) * PI)
+			bolt.position = brp + Vector3(0.0, 0.0, 0.026 * press_w)
+	elif w_id == GameConstants.WEAPON_K54:
+		var slide: Node3D = get_cached_part("Slide")
+		if slide != null and _rest_pos.has("Slide"):
+			var srp: Vector3 = _rest_pos["Slide"] as Vector3
+			var press_k: float = 0.0
+			if not _mag_is_empty and p >= 0.58 and p <= 0.76:
+				press_k = sin(((p - 0.58) / 0.18) * PI)
+			var slide_off: float = 0.038 if _mag_is_empty else (0.016 * press_k)
+			slide.position = srp + Vector3(0.0, 0.0, slide_off)
+
+	return {
+		"pos": pos,
+		"rot": rot,
+	}
+
+
+func _animate_weapon_reload(w_id: String, p: float, is_tactical: bool = false) -> Dictionary:
 	var pos: Vector3 = Vector3.ZERO
 	var rot: Vector3 = Vector3.ZERO
 
 	match w_id:
 		GameConstants.WEAPON_AKM:
-			# Phase 1 (0.00-0.18): Tilt rifle left; Phase 2 (0.18-0.45): Rock & drop Magazine;
-			# Phase 3 (0.45-0.72): Rock-in fresh Magazine; Phase 4 (0.75-0.92): Rack BoltCarrier; Phase 5: Return
-			var cant_w: float = _phase_trapezoid(p, 0.0, 0.16, 0.86, 1.0)
-			pos = Vector3(-0.028 * cant_w, 0.036 * cant_w, 0.015 * cant_w)
-			rot = Vector3(deg_to_rad(-8.0) * cant_w, deg_to_rad(14.0) * cant_w, deg_to_rad(28.0) * cant_w)
+			if is_tactical:
+				# Tactical Reload (+1 chambered): Tilt -> Remove partial mag -> Rock-in fresh mag -> Return (NO BoltCarrier rack)
+				var cant_t: float = _phase_trapezoid(p, 0.0, 0.16, 0.82, 1.0)
+				pos = Vector3(-0.026 * cant_t, 0.034 * cant_t, 0.014 * cant_t)
+				rot = Vector3(deg_to_rad(-7.0) * cant_t, deg_to_rad(13.0) * cant_t, deg_to_rad(26.0) * cant_t)
 
-			var mag: Node3D = get_cached_part("Magazine")
-			if mag != null and _rest_pos.has("Magazine") and _rest_rot.has("Magazine"):
-				var mrp: Vector3 = _rest_pos["Magazine"] as Vector3
-				var mrr: Vector3 = _rest_rot["Magazine"] as Vector3
-				if p >= 0.18 and p < 0.45:
-					var t_out: float = _smooth01((p - 0.18) / 0.27)
-					mag.visible = (p < 0.43)
-					mag.rotation = mrr + Vector3(deg_to_rad(24.0) * minf(t_out * 1.8, 1.0), 0.0, 0.0)
-					mag.position = mrp + Vector3(0.0, -0.24 * t_out * t_out, -0.04 * t_out)
-				elif p >= 0.45 and p < 0.74:
-					var t_in: float = _smooth01((p - 0.45) / 0.27)
-					mag.visible = (p > 0.47)
-					var inv: float = 1.0 - t_in
-					mag.rotation = mrr + Vector3(deg_to_rad(22.0) * inv, 0.0, 0.0)
-					mag.position = mrp + Vector3(0.0, -0.24 * inv, -0.03 * inv)
-				else:
-					mag.visible = true
-					mag.position = mrp
-					mag.rotation = mrr
+				var tmag: Node3D = get_cached_part("Magazine")
+				if tmag != null and _rest_pos.has("Magazine") and _rest_rot.has("Magazine"):
+					var tmrp: Vector3 = _rest_pos["Magazine"] as Vector3
+					var tmrr: Vector3 = _rest_rot["Magazine"] as Vector3
+					if p >= 0.16 and p < 0.48:
+						var tt_out: float = _smooth01((p - 0.16) / 0.32)
+						tmag.visible = (p < 0.46)
+						tmag.rotation = tmrr + Vector3(deg_to_rad(24.0) * minf(tt_out * 1.8, 1.0), 0.0, 0.0)
+						tmag.position = tmrp + Vector3(0.0, -0.24 * tt_out * tt_out, -0.04 * tt_out)
+					elif p >= 0.48 and p < 0.80:
+						var tt_in: float = _smooth01((p - 0.48) / 0.32)
+						tmag.visible = (p > 0.50)
+						var tinv: float = 1.0 - tt_in
+						tmag.rotation = tmrr + Vector3(deg_to_rad(22.0) * tinv, 0.0, 0.0)
+						tmag.position = tmrp + Vector3(0.0, -0.24 * tinv, -0.03 * tinv)
+					else:
+						tmag.visible = true
+						tmag.position = tmrp
+						tmag.rotation = tmrr
 
-			# Seating bump at mag lock
-			if p >= 0.69 and p <= 0.76:
-				pos.y += sin(((p - 0.69) / 0.07) * PI) * 0.016
+				# Crisp seating bump at magazine lock
+				if p >= 0.75 and p <= 0.83:
+					pos.y += sin(((p - 0.75) / 0.08) * PI) * 0.016
 
-			var bolt: Node3D = get_cached_part("BoltCarrier")
-			if bolt != null and _rest_pos.has("BoltCarrier"):
-				var brp: Vector3 = _rest_pos["BoltCarrier"] as Vector3
-				var rack_w: float = 0.0
-				if p >= 0.75 and p <= 0.92:
-					rack_w = sin(((p - 0.75) / 0.17) * PI)
-					pos.z += rack_w * 0.018
-					rot.z -= rack_w * deg_to_rad(8.0)
-				bolt.position = brp + Vector3(0.0, 0.0, 0.075 * rack_w)
+				# Keep BoltCarrier closed and forward (round already chambered)
+				var tbolt: Node3D = get_cached_part("BoltCarrier")
+				if tbolt != null and _rest_pos.has("BoltCarrier"):
+					tbolt.position = _rest_pos["BoltCarrier"] as Vector3
+			else:
+				# Empty Reload: Tilt rifle left -> Drop Magazine -> Rock-in fresh Magazine -> Rack BoltCarrier -> Return
+				var cant_w: float = _phase_trapezoid(p, 0.0, 0.16, 0.86, 1.0)
+				pos = Vector3(-0.028 * cant_w, 0.036 * cant_w, 0.015 * cant_w)
+				rot = Vector3(deg_to_rad(-8.0) * cant_w, deg_to_rad(14.0) * cant_w, deg_to_rad(28.0) * cant_w)
+
+				var mag: Node3D = get_cached_part("Magazine")
+				if mag != null and _rest_pos.has("Magazine") and _rest_rot.has("Magazine"):
+					var mrp: Vector3 = _rest_pos["Magazine"] as Vector3
+					var mrr: Vector3 = _rest_rot["Magazine"] as Vector3
+					if p >= 0.18 and p < 0.45:
+						var t_out: float = _smooth01((p - 0.18) / 0.27)
+						mag.visible = (p < 0.43)
+						mag.rotation = mrr + Vector3(deg_to_rad(24.0) * minf(t_out * 1.8, 1.0), 0.0, 0.0)
+						mag.position = mrp + Vector3(0.0, -0.24 * t_out * t_out, -0.04 * t_out)
+					elif p >= 0.45 and p < 0.74:
+						var t_in: float = _smooth01((p - 0.45) / 0.27)
+						mag.visible = (p > 0.47)
+						var inv: float = 1.0 - t_in
+						mag.rotation = mrr + Vector3(deg_to_rad(22.0) * inv, 0.0, 0.0)
+						mag.position = mrp + Vector3(0.0, -0.24 * inv, -0.03 * inv)
+					else:
+						mag.visible = true
+						mag.position = mrp
+						mag.rotation = mrr
+
+				# Seating bump at mag lock
+				if p >= 0.69 and p <= 0.76:
+					pos.y += sin(((p - 0.69) / 0.07) * PI) * 0.016
+
+				var bolt: Node3D = get_cached_part("BoltCarrier")
+				if bolt != null and _rest_pos.has("BoltCarrier"):
+					var brp: Vector3 = _rest_pos["BoltCarrier"] as Vector3
+					var rack_w: float = 0.0
+					if p >= 0.75 and p <= 0.92:
+						rack_w = sin(((p - 0.75) / 0.17) * PI)
+						pos.z += rack_w * 0.018
+						rot.z -= rack_w * deg_to_rad(8.0)
+					bolt.position = brp + Vector3(0.0, 0.0, 0.075 * rack_w)
 
 		GameConstants.WEAPON_RPD:
 			# Phase 1 (0.0-0.20): Open TopCover upward 58 deg; Phase 2 (0.20-0.48): Drop DrumMag;
@@ -936,35 +1299,64 @@ func _animate_weapon_reload(w_id: String, p: float) -> Dictionary:
 				rot.x += sin(((p - 0.90) / 0.08) * PI) * deg_to_rad(6.5)
 
 		GameConstants.WEAPON_K54:
-			# Phase 1 (0.0-0.38): Drop Magazine out of grip; Phase 2 (0.42-0.75): Slam fresh Magazine up;
-			# Phase 3 (0.78-0.95): Release locked Slide forward
-			var cant_k: float = _phase_trapezoid(p, 0.0, 0.16, 0.84, 1.0)
-			pos = Vector3(-0.022 * cant_k, 0.032 * cant_k, 0.012 * cant_k)
-			rot = Vector3(deg_to_rad(12.0) * cant_k, deg_to_rad(14.0) * cant_k, deg_to_rad(24.0) * cant_k)
+			if is_tactical:
+				# Tactical Reload (+1 chambered): Drop partial mag -> Slam fresh mag -> Return (Slide stays forward!)
+				var cant_kt: float = _phase_trapezoid(p, 0.0, 0.16, 0.84, 1.0)
+				pos = Vector3(-0.020 * cant_kt, 0.030 * cant_kt, 0.010 * cant_kt)
+				rot = Vector3(deg_to_rad(10.0) * cant_kt, deg_to_rad(12.0) * cant_kt, deg_to_rad(22.0) * cant_kt)
 
-			var kmag: Node3D = get_cached_part("Magazine")
-			if kmag != null and _rest_pos.has("Magazine"):
-				var kmrp: Vector3 = _rest_pos["Magazine"] as Vector3
-				if p < 0.38:
-					var tk_out: float = _smooth01(p / 0.36)
-					kmag.visible = (p < 0.36)
-					kmag.position = kmrp + Vector3(0.0, -0.17 * tk_out, 0.045 * tk_out)
-				elif p >= 0.42 and p < 0.76:
-					var tk_in: float = _smooth01((p - 0.42) / 0.33)
-					kmag.visible = (p > 0.44)
-					var kinv: float = 1.0 - tk_in
-					kmag.position = kmrp + Vector3(0.0, -0.17 * kinv, 0.045 * kinv)
-				else:
-					kmag.visible = true
-					kmag.position = kmrp
+				var ktmag: Node3D = get_cached_part("Magazine")
+				if ktmag != null and _rest_pos.has("Magazine"):
+					var ktmrp: Vector3 = _rest_pos["Magazine"] as Vector3
+					if p < 0.40:
+						var tkt_out: float = _smooth01(p / 0.38)
+						ktmag.visible = (p < 0.38)
+						ktmag.position = ktmrp + Vector3(0.0, -0.17 * tkt_out, 0.045 * tkt_out)
+					elif p >= 0.44 and p < 0.80:
+						var tkt_in: float = _smooth01((p - 0.44) / 0.35)
+						ktmag.visible = (p > 0.46)
+						var ktinv: float = 1.0 - tkt_in
+						ktmag.position = ktmrp + Vector3(0.0, -0.17 * ktinv, 0.045 * ktinv)
+					else:
+						ktmag.visible = true
+						ktmag.position = ktmrp
 
-			var kslide: Node3D = get_cached_part("Slide")
-			if kslide != null and _rest_pos.has("Slide"):
-				var ksrp: Vector3 = _rest_pos["Slide"] as Vector3
-				var slide_w: float = 1.0 if p < 0.78 else (1.0 - _smooth01((p - 0.78) / 0.14))
-				kslide.position = ksrp + Vector3(0.0, 0.0, 0.038 * slide_w)
-				if p >= 0.88 and p <= 0.96:
-					pos.z -= sin(((p - 0.88) / 0.08) * PI) * 0.012
+				if p >= 0.76 and p <= 0.84:
+					pos.y += sin(((p - 0.76) / 0.08) * PI) * 0.012
+
+				# Keep Slide fully forward (no slide-lock release needed when round is chambered)
+				var ktslide: Node3D = get_cached_part("Slide")
+				if ktslide != null and _rest_pos.has("Slide"):
+					ktslide.position = _rest_pos["Slide"] as Vector3
+			else:
+				# Empty Reload: Drop Magazine -> Slam fresh Magazine -> Release locked Slide forward
+				var cant_k: float = _phase_trapezoid(p, 0.0, 0.16, 0.84, 1.0)
+				pos = Vector3(-0.022 * cant_k, 0.032 * cant_k, 0.012 * cant_k)
+				rot = Vector3(deg_to_rad(12.0) * cant_k, deg_to_rad(14.0) * cant_k, deg_to_rad(24.0) * cant_k)
+
+				var kmag: Node3D = get_cached_part("Magazine")
+				if kmag != null and _rest_pos.has("Magazine"):
+					var kmrp: Vector3 = _rest_pos["Magazine"] as Vector3
+					if p < 0.38:
+						var tk_out: float = _smooth01(p / 0.36)
+						kmag.visible = (p < 0.36)
+						kmag.position = kmrp + Vector3(0.0, -0.17 * tk_out, 0.045 * tk_out)
+					elif p >= 0.42 and p < 0.76:
+						var tk_in: float = _smooth01((p - 0.42) / 0.33)
+						kmag.visible = (p > 0.44)
+						var kinv: float = 1.0 - tk_in
+						kmag.position = kmrp + Vector3(0.0, -0.17 * kinv, 0.045 * kinv)
+					else:
+						kmag.visible = true
+						kmag.position = kmrp
+
+				var kslide: Node3D = get_cached_part("Slide")
+				if kslide != null and _rest_pos.has("Slide"):
+					var ksrp: Vector3 = _rest_pos["Slide"] as Vector3
+					var slide_w: float = 1.0 if p < 0.78 else (1.0 - _smooth01((p - 0.78) / 0.14))
+					kslide.position = ksrp + Vector3(0.0, 0.0, 0.038 * slide_w)
+					if p >= 0.88 and p <= 0.96:
+						pos.z -= sin(((p - 0.88) / 0.08) * PI) * 0.012
 
 		_:
 			var curve: float = pow(sin(p * PI), 0.85)

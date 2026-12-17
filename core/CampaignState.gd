@@ -3,7 +3,7 @@ extends Node
 # Persistent Campaign State & Mobile Player Settings (Autoload: CampaignState)
 
 const SAVE_PATH: String = "user://cttn77_campaign_save.json"
-const SAVE_VERSION: int = 3
+const SAVE_VERSION: int = 4
 
 const HUD_CONTROL_IDS: Array = [
 	"joystick",
@@ -21,6 +21,9 @@ const HUD_CONTROL_IDS: Array = [
 	"weapon_strip",
 	"bandage",
 	"revive",
+	"lean_left",
+	"lean_right",
+	"inspect",
 ]
 
 const HUD_PRESET_NAMES: Array = [
@@ -35,22 +38,30 @@ var completed_chapters: Dictionary = {} # chapter_id -> {best_score, kills, head
 var selected_primary_weapon: String = GameConstants.WEAPON_AKM
 var selected_secondary_weapon: String = GameConstants.WEAPON_B41
 
-# Mobile-First AAA Settings
+# Mobile-First AAA Settings (Pure MilSim Realism -- ADR-0007)
 var look_sensitivity: float = 1.0
 var ads_sensitivity_scale: float = 0.62
+var firing_sensitivity_scale: float = 0.85
 var aim_assist_strength: float = 0.75
-var auto_fire_on_target: bool = false
+var gyro_mode: int = GameConstants.GyroMode.OFF
+var gyro_sensitivity: float = 1.0
 var target_fps: int = GameConstants.TARGET_FPS_HIGH
 var master_volume: float = 0.85
 var sfx_volume: float = 0.90
 var music_volume: float = 0.65
 var invert_y: bool = false
 var show_touch_controls: bool = true
-var graphics_quality: String = "high" # "balanced" or "high"
+var graphics_quality: String = GameConstants.GRAPHICS_PRESET_HIGH # "low" | "medium" | "high" | "ultra"
+var camera_fov: float = GameConstants.BASE_FOV
+var brightness: float = 1.0
+var show_fps_counter: bool = false
+var difficulty: int = GameConstants.Difficulty.CUU_BINH
 
-# V3.0 Mobile Combat & Customizable HUD Layout Persistence
+# V3.0 / V3.8.0 Mobile Combat & Customizable HUD Layout Persistence
 var ads_hold_mode: bool = false
 var show_left_fire_button: bool = true
+var show_manual_lean_buttons: bool = true
+var lean_hold_mode: bool = false
 var hud_preset_name: String = "2_finger"
 var hud_layout: Dictionary = {}
 
@@ -91,6 +102,10 @@ func ensure_input_map() -> void:
 		"weapon_2": KEY_2,
 		"weapon_3": KEY_3,
 		"weapon_4": KEY_4,
+		"lean_left": KEY_X,
+		"lean_right": KEY_E,
+		"inspect_weapon": KEY_I,
+		"range_swap_weapon": KEY_U,
 		"pause_menu": KEY_ESCAPE,
 	}
 	for action_name in key_bindings.keys():
@@ -116,8 +131,72 @@ func ensure_input_map() -> void:
 			InputMap.action_add_event(act, mev)
 
 
+func _normalize_target_fps(raw_fps: int) -> int:
+	if raw_fps <= 0:
+		return GameConstants.TARGET_FPS_HIGH
+	if GameConstants.ALLOWED_TARGET_FPS.has(raw_fps):
+		return raw_fps
+	if raw_fps < 45:
+		return GameConstants.TARGET_FPS_BALANCED
+	if raw_fps < 90:
+		return GameConstants.TARGET_FPS_HIGH
+	return GameConstants.TARGET_FPS_PROMOTION
+
+
+func get_difficulty_modifiers() -> Dictionary:
+	return GameConstants.get_difficulty_modifiers(difficulty)
+
+
+func get_graphics_profile() -> Dictionary:
+	return GameConstants.get_graphics_preset_profile(graphics_quality)
+
+
+func apply_graphics_preset(preset: String) -> void:
+	graphics_quality = GameConstants.normalize_graphics_preset(preset)
+	apply_runtime_settings()
+
+
 func apply_runtime_settings() -> void:
-	Engine.max_fps = clampi(target_fps, 30, 60)
+	look_sensitivity = clampf(look_sensitivity, 0.30, 2.50)
+	ads_sensitivity_scale = clampf(ads_sensitivity_scale, 0.25, 2.00)
+	firing_sensitivity_scale = clampf(firing_sensitivity_scale, 0.25, 2.00)
+	aim_assist_strength = clampf(aim_assist_strength, 0.0, 1.0)
+	gyro_mode = clampi(gyro_mode, GameConstants.GyroMode.OFF, GameConstants.GyroMode.ALWAYS)
+	gyro_sensitivity = clampf(gyro_sensitivity, 0.25, 2.50)
+	target_fps = _normalize_target_fps(target_fps)
+	graphics_quality = GameConstants.normalize_graphics_preset(graphics_quality)
+	camera_fov = clampf(camera_fov, GameConstants.MIN_CAMERA_FOV, GameConstants.MAX_CAMERA_FOV)
+	brightness = clampf(brightness, GameConstants.MIN_BRIGHTNESS, GameConstants.MAX_BRIGHTNESS)
+	difficulty = clampi(difficulty, GameConstants.Difficulty.CHIEN_SI, GameConstants.Difficulty.THUC_TE)
+
+	Engine.max_fps = clampi(target_fps, 30, 120)
+
+	if is_inside_tree():
+		var vp: Viewport = get_viewport()
+		if vp != null:
+			var prof: Dictionary = GameConstants.get_graphics_preset_profile(graphics_quality)
+			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+			vp.scaling_3d_scale = float(prof.get("render_scale", 1.0))
+			var msaa_idx: int = int(prof.get("msaa", 1))
+			match msaa_idx:
+				0:
+					vp.msaa_3d = Viewport.MSAA_DISABLED
+				2:
+					vp.msaa_3d = Viewport.MSAA_4X
+				_:
+					vp.msaa_3d = Viewport.MSAA_2X
+			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if bool(prof.get("fxaa", false)) else Viewport.SCREEN_SPACE_AA_DISABLED
+
+	var tree: SceneTree = get_tree()
+	if tree != null and tree.root != null:
+		var eb: Node = tree.root.get_node_or_null("EventBus")
+		if eb != null:
+			if eb.has_signal("graphics_settings_changed"):
+				eb.emit_signal("graphics_settings_changed", graphics_quality)
+			if eb.has_signal("display_settings_changed"):
+				eb.emit_signal("display_settings_changed")
+			if eb.has_signal("difficulty_changed"):
+				eb.emit_signal("difficulty_changed", difficulty)
 
 
 func is_chapter_unlocked(chapter_id: String) -> bool:
@@ -134,8 +213,11 @@ func get_default_hud_layout(preset_name: String = "2_finger") -> Dictionary:
 			return {
 				"joystick": _make_hud_cfg(0.12, 0.79, 1.00, 0.85, true),
 				"fire_left": _make_hud_cfg(0.12, 0.31, 1.20, 0.92, true),
+				"lean_left": _make_hud_cfg(0.23, 0.33, 0.92, 0.84, true),
+				"lean_right": _make_hud_cfg(0.31, 0.33, 0.92, 0.84, true),
 				"ping": _make_hud_cfg(0.06, 0.48, 0.95, 0.85, true),
 				"bandage": _make_hud_cfg(0.16, 0.53, 0.92, 0.85, true),
+				"inspect": _make_hud_cfg(0.25, 0.91, 0.88, 0.82, true),
 				"fire_mode": _make_hud_cfg(0.32, 0.91, 0.95, 0.85, true),
 				"weapon_strip": _make_hud_cfg(0.50, 0.92, 1.00, 0.90, true),
 				"revive": _make_hud_cfg(0.50, 0.72, 1.00, 0.95, true),
@@ -152,8 +234,11 @@ func get_default_hud_layout(preset_name: String = "2_finger") -> Dictionary:
 			return {
 				"joystick": _make_hud_cfg(0.12, 0.79, 1.00, 0.85, true),
 				"fire_left": _make_hud_cfg(0.12, 0.31, 1.24, 0.94, true),
+				"lean_left": _make_hud_cfg(0.23, 0.33, 0.92, 0.84, true),
+				"lean_right": _make_hud_cfg(0.31, 0.33, 0.92, 0.84, true),
 				"ping": _make_hud_cfg(0.06, 0.48, 0.95, 0.85, true),
 				"bandage": _make_hud_cfg(0.16, 0.53, 0.92, 0.85, true),
+				"inspect": _make_hud_cfg(0.25, 0.91, 0.88, 0.82, true),
 				"fire_mode": _make_hud_cfg(0.32, 0.91, 0.95, 0.85, true),
 				"weapon_strip": _make_hud_cfg(0.50, 0.92, 1.00, 0.90, true),
 				"revive": _make_hud_cfg(0.50, 0.72, 1.00, 0.95, true),
@@ -170,8 +255,11 @@ func get_default_hud_layout(preset_name: String = "2_finger") -> Dictionary:
 			return {
 				"joystick": _make_hud_cfg(0.12, 0.78, 1.00, 0.85, true),
 				"fire_left": _make_hud_cfg(0.06, 0.54, 0.95, 0.80, true),
+				"lean_left": _make_hud_cfg(0.20, 0.36, 0.92, 0.84, true),
+				"lean_right": _make_hud_cfg(0.29, 0.36, 0.92, 0.84, true),
 				"ping": _make_hud_cfg(0.06, 0.39, 0.95, 0.85, true),
 				"bandage": _make_hud_cfg(0.16, 0.54, 0.92, 0.85, true),
+				"inspect": _make_hud_cfg(0.25, 0.91, 0.88, 0.82, true),
 				"fire_mode": _make_hud_cfg(0.32, 0.91, 0.95, 0.85, true),
 				"weapon_strip": _make_hud_cfg(0.50, 0.92, 1.00, 0.90, true),
 				"revive": _make_hud_cfg(0.50, 0.72, 1.00, 0.95, true),
@@ -203,6 +291,8 @@ func get_hud_control_config(ctrl_id: String) -> Dictionary:
 
 	if ctrl_id == "fire_left" and not show_left_fire_button:
 		base_cfg["visible"] = false
+	if (ctrl_id == "lean_left" or ctrl_id == "lean_right") and not show_manual_lean_buttons:
+		base_cfg["visible"] = false
 	return base_cfg
 
 
@@ -213,6 +303,15 @@ func set_hud_control_override(ctrl_id: String, norm_pos: Vector2, scale_val: flo
 	hud_layout[ctrl_id] = cfg
 	if ctrl_id == "fire_left":
 		show_left_fire_button = vis
+	elif ctrl_id == "lean_left" or ctrl_id == "lean_right":
+		if vis:
+			show_manual_lean_buttons = true
+		else:
+			var other_id: String = "lean_right" if ctrl_id == "lean_left" else "lean_left"
+			var other_vis: bool = show_manual_lean_buttons
+			if hud_layout.has(other_id) and hud_layout[other_id] is Dictionary:
+				other_vis = bool((hud_layout[other_id] as Dictionary).get("visible", true))
+			show_manual_lean_buttons = other_vis
 	hud_preset_name = "custom"
 	_emit_hud_layout_changed()
 
@@ -226,6 +325,11 @@ func apply_hud_preset(preset_name: String) -> void:
 		show_left_fire_button = bool((fire_left_v as Dictionary).get("visible", true))
 	else:
 		show_left_fire_button = true
+	var ll_v: Variant = hud_layout.get("lean_left", {})
+	var lr_v: Variant = hud_layout.get("lean_right", {})
+	var ll_vis: bool = bool((ll_v as Dictionary).get("visible", true)) if (ll_v is Dictionary) else true
+	var lr_vis: bool = bool((lr_v as Dictionary).get("visible", true)) if (lr_v is Dictionary) else true
+	show_manual_lean_buttons = ll_vis or lr_vis
 	_emit_hud_layout_changed()
 	save_progress()
 
@@ -295,6 +399,20 @@ func record_chapter_victory(chapter_id: String, stats: Dictionary) -> void:
 func save_progress() -> bool:
 	if hud_layout.is_empty():
 		hud_layout = get_default_hud_layout(hud_preset_name)
+	look_sensitivity = clampf(look_sensitivity, 0.30, 2.50)
+	ads_sensitivity_scale = clampf(ads_sensitivity_scale, 0.25, 2.00)
+	firing_sensitivity_scale = clampf(firing_sensitivity_scale, 0.25, 2.00)
+	aim_assist_strength = clampf(aim_assist_strength, 0.0, 1.0)
+	gyro_mode = clampi(gyro_mode, GameConstants.GyroMode.OFF, GameConstants.GyroMode.ALWAYS)
+	gyro_sensitivity = clampf(gyro_sensitivity, 0.25, 2.50)
+	target_fps = _normalize_target_fps(target_fps)
+	master_volume = clampf(master_volume, 0.0, 1.0)
+	sfx_volume = clampf(sfx_volume, 0.0, 1.0)
+	music_volume = clampf(music_volume, 0.0, 1.0)
+	graphics_quality = GameConstants.normalize_graphics_preset(graphics_quality)
+	camera_fov = clampf(camera_fov, GameConstants.MIN_CAMERA_FOV, GameConstants.MAX_CAMERA_FOV)
+	brightness = clampf(brightness, GameConstants.MIN_BRIGHTNESS, GameConstants.MAX_BRIGHTNESS)
+	difficulty = clampi(difficulty, GameConstants.Difficulty.CHIEN_SI, GameConstants.Difficulty.THUC_TE)
 	var payload: Dictionary = {
 		"version": SAVE_VERSION,
 		"current_chapter_id": current_chapter_id,
@@ -305,8 +423,10 @@ func save_progress() -> bool:
 		"settings": {
 			"look_sensitivity": look_sensitivity,
 			"ads_sensitivity_scale": ads_sensitivity_scale,
+			"firing_sensitivity_scale": firing_sensitivity_scale,
 			"aim_assist_strength": aim_assist_strength,
-			"auto_fire_on_target": auto_fire_on_target,
+			"gyro_mode": gyro_mode,
+			"gyro_sensitivity": gyro_sensitivity,
 			"target_fps": target_fps,
 			"master_volume": master_volume,
 			"sfx_volume": sfx_volume,
@@ -314,8 +434,14 @@ func save_progress() -> bool:
 			"invert_y": invert_y,
 			"show_touch_controls": show_touch_controls,
 			"graphics_quality": graphics_quality,
+			"camera_fov": camera_fov,
+			"brightness": brightness,
+			"show_fps_counter": show_fps_counter,
+			"difficulty": difficulty,
 			"ads_hold_mode": ads_hold_mode,
 			"show_left_fire_button": show_left_fire_button,
+			"show_manual_lean_buttons": show_manual_lean_buttons,
+			"lean_hold_mode": lean_hold_mode,
 			"hud_preset_name": hud_preset_name,
 			"hud_layout": hud_layout,
 			"enable_hd_textures": enable_hd_textures,
@@ -360,19 +486,27 @@ func load_progress() -> bool:
 	var s: Variant = raw.get("settings", {})
 	if s is Dictionary:
 		var sd: Dictionary = s as Dictionary
-		look_sensitivity = clampf(float(sd.get("look_sensitivity", 1.0)), 0.25, 3.0)
-		ads_sensitivity_scale = clampf(float(sd.get("ads_sensitivity_scale", 0.62)), 0.25, 1.0)
+		look_sensitivity = clampf(float(sd.get("look_sensitivity", 1.0)), 0.30, 2.50)
+		ads_sensitivity_scale = clampf(float(sd.get("ads_sensitivity_scale", 0.62)), 0.25, 2.00)
+		firing_sensitivity_scale = clampf(float(sd.get("firing_sensitivity_scale", 0.85)), 0.25, 2.00)
 		aim_assist_strength = clampf(float(sd.get("aim_assist_strength", 0.75)), 0.0, 1.0)
-		auto_fire_on_target = bool(sd.get("auto_fire_on_target", false))
-		target_fps = clampi(int(sd.get("target_fps", GameConstants.TARGET_FPS_HIGH)), 30, 60)
+		gyro_mode = clampi(int(sd.get("gyro_mode", GameConstants.GyroMode.OFF)), GameConstants.GyroMode.OFF, GameConstants.GyroMode.ALWAYS)
+		gyro_sensitivity = clampf(float(sd.get("gyro_sensitivity", 1.0)), 0.25, 2.50)
+		target_fps = _normalize_target_fps(int(sd.get("target_fps", GameConstants.TARGET_FPS_HIGH)))
 		master_volume = clampf(float(sd.get("master_volume", 0.85)), 0.0, 1.0)
 		sfx_volume = clampf(float(sd.get("sfx_volume", 0.90)), 0.0, 1.0)
 		music_volume = clampf(float(sd.get("music_volume", 0.65)), 0.0, 1.0)
 		invert_y = bool(sd.get("invert_y", false))
 		show_touch_controls = bool(sd.get("show_touch_controls", true))
-		graphics_quality = str(sd.get("graphics_quality", "high"))
+		graphics_quality = GameConstants.normalize_graphics_preset(str(sd.get("graphics_quality", GameConstants.GRAPHICS_PRESET_HIGH)))
+		camera_fov = clampf(float(sd.get("camera_fov", GameConstants.BASE_FOV)), GameConstants.MIN_CAMERA_FOV, GameConstants.MAX_CAMERA_FOV)
+		brightness = clampf(float(sd.get("brightness", 1.0)), GameConstants.MIN_BRIGHTNESS, GameConstants.MAX_BRIGHTNESS)
+		show_fps_counter = bool(sd.get("show_fps_counter", false))
+		difficulty = clampi(int(sd.get("difficulty", GameConstants.Difficulty.CUU_BINH)), GameConstants.Difficulty.CHIEN_SI, GameConstants.Difficulty.THUC_TE)
 		ads_hold_mode = bool(sd.get("ads_hold_mode", false))
 		show_left_fire_button = bool(sd.get("show_left_fire_button", true))
+		show_manual_lean_buttons = bool(sd.get("show_manual_lean_buttons", true))
+		lean_hold_mode = bool(sd.get("lean_hold_mode", false))
 		var loaded_preset: String = str(sd.get("hud_preset_name", "2_finger"))
 		if HUD_PRESET_NAMES.has(loaded_preset) or loaded_preset == "custom":
 			hud_preset_name = loaded_preset

@@ -3,7 +3,7 @@
 - **Title:** Chien Truong Tay Nam 77-79: Tieu Doi Xung Kich
 - **Genre:** Single-Player Tactical Realism First-Person Shooter (Campaign + Sandbox)
 - **Platform:** iPhone (iOS 16+, SideStore unsigned `.ipa`, Native Metal, 60 FPS, 100% offline base + optional `.pck` DLC)
-- **Current Shipped Version:** `v3.7.0` (`118.38 MB` Base IPA + `8.11 MB` `pack_audio_hq.pck`)
+- **Current Shipped Version:** `v3.8.0` (Base IPA + `8.11 MB` `pack_audio_hq.pck`)
 - **Owner:** `ld-historian` (approved by Founder)
 
 ---

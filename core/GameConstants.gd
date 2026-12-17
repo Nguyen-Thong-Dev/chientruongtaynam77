@@ -128,9 +128,15 @@ const ALL_CHAPTER_IDS: Array = [
 
 # Performance & Gameplay Budgets
 const MAX_DRAW_CALLS_MOBILE: int = 400
+const TARGET_FPS_PROMOTION: int = 120
 const TARGET_FPS_HIGH: int = 60
 const TARGET_FPS_BALANCED: int = 30
+const ALLOWED_TARGET_FPS: Array[int] = [30, 60, 120]
 const BASE_FOV: float = 75.0
+const MIN_CAMERA_FOV: float = 65.0
+const MAX_CAMERA_FOV: float = 90.0
+const MIN_BRIGHTNESS: float = 0.85
+const MAX_BRIGHTNESS: float = 1.25
 const SPRINT_FOV: float = 82.0
 const SLIDE_FOV: float = 85.0
 const DRAG_REVIVE_DURATION: float = 2.6
@@ -138,6 +144,30 @@ const MORTAR_LOCK_DURATION: float = 1.6
 const MORTAR_COOLDOWN: float = 22.0
 const BANDAGE_DURATION: float = 2.5
 const PING_DURATION: float = 8.0
+
+# V3.8.0 Mobile FPS Settings: Graphics Presets, Gyro, Difficulty & Manual Lean
+const GRAPHICS_PRESET_LOW: String = "low"
+const GRAPHICS_PRESET_MEDIUM: String = "medium"
+const GRAPHICS_PRESET_HIGH: String = "high"
+const GRAPHICS_PRESET_ULTRA: String = "ultra"
+const GRAPHICS_PRESETS: Array[String] = ["low", "medium", "high", "ultra"]
+
+enum GyroMode {
+	OFF = 0,
+	ADS_ONLY = 1,
+	ALWAYS = 2,
+}
+
+enum Difficulty {
+	CHIEN_SI = 0,
+	CUU_BINH = 1,
+	THUC_TE = 2,
+}
+
+enum LeanMode {
+	TAP = 0,
+	HOLD = 1,
+}
 
 # V3.5.0 Modular In-Game DLC (.pck) Constants & Budgets
 const DLC_MANIFEST_URL: String = "https://raw.githubusercontent.com/Nguyen-Thong-Dev/chientruongtaynam77/main/dlc_manifest.json"
@@ -171,3 +201,88 @@ enum DLCPackStatus {
 	INCOMPATIBLE_ENGINE = 8,
 	FAILED = 9,
 }
+
+
+static func normalize_graphics_preset(raw: String) -> String:
+	var key: String = raw.strip_edges().to_lower()
+	if key == "balanced":
+		return GRAPHICS_PRESET_MEDIUM
+	if GRAPHICS_PRESETS.has(key):
+		return key
+	return GRAPHICS_PRESET_HIGH
+
+
+static func get_graphics_preset_profile(preset: String) -> Dictionary:
+	match normalize_graphics_preset(preset):
+		GRAPHICS_PRESET_LOW:
+			return {
+				"render_scale": 0.72,
+				"msaa": 0,
+				"fxaa": false,
+				"shadows_enabled": false,
+				"shadow_dist": 0.0,
+				"glow_enabled": false,
+				"vfx_scale": 0.45,
+				"label_vi": "THẤP",
+			}
+		GRAPHICS_PRESET_MEDIUM:
+			return {
+				"render_scale": 0.85,
+				"msaa": 0,
+				"fxaa": true,
+				"shadows_enabled": true,
+				"shadow_dist": 52.0,
+				"glow_enabled": true,
+				"vfx_scale": 0.72,
+				"label_vi": "TRUNG BÌNH",
+			}
+		GRAPHICS_PRESET_ULTRA:
+			return {
+				"render_scale": 1.00,
+				"msaa": 2,
+				"fxaa": false,
+				"shadows_enabled": true,
+				"shadow_dist": 110.0,
+				"glow_enabled": true,
+				"vfx_scale": 1.00,
+				"label_vi": "CỰC CAO",
+			}
+		_:
+			return {
+				"render_scale": 1.00,
+				"msaa": 1,
+				"fxaa": false,
+				"shadows_enabled": true,
+				"shadow_dist": 82.0,
+				"glow_enabled": true,
+				"vfx_scale": 1.00,
+				"label_vi": "CAO",
+			}
+
+
+static func get_difficulty_modifiers(diff: int) -> Dictionary:
+	match diff:
+		Difficulty.CHIEN_SI:
+			return {
+				"damage_mult": 0.85,
+				"accuracy_mult": 0.88,
+				"detect_mult": 0.90,
+				"acquire_mult": 1.15,
+				"label_vi": "CHIẾN SĨ",
+			}
+		Difficulty.THUC_TE:
+			return {
+				"damage_mult": 1.35,
+				"accuracy_mult": 1.18,
+				"detect_mult": 1.22,
+				"acquire_mult": 0.78,
+				"label_vi": "THỰC TẾ",
+			}
+		_:
+			return {
+				"damage_mult": 1.00,
+				"accuracy_mult": 1.00,
+				"detect_mult": 1.00,
+				"acquire_mult": 1.00,
+				"label_vi": "CỰU BINH",
+			}
