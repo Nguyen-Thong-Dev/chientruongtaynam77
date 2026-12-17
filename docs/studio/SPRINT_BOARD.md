@@ -1,7 +1,7 @@
 # Sprint Board — Tay Nam 77 Game Studio
 
-> **Current Shipped Version:** `v3.6.0` (commit `e26d1a4`, SideStore sync `b674462`, Base IPA **117.86 MB**, 374/374 tests PASS, 185 combat / 233 pause Draw Calls).
-> **Active Focus:** Executing **`v3.7.0` HQ Combat Audio Overhaul & Modular DLC (`pack_audio_hq.pck`)** covering all 16 tactical audio domains (3-layer AK-47/weapon engine, whiz, 9-material impacts, casings, explosions/whistle/debris, multi-surface footsteps, gear rattle, weapon handling/reloads, breathing/hurt, layered jungle, weather rain/thunder, distant war, PRC-25 radio VO, 3D squad battle chatter, 4-tier hitmarkers, heartbeat & tinnitus).
+> **Current Shipped Version:** `v3.7.0` (commit `3443717`, DLC sync `2b3c0c3`, SideStore sync `2d7fa3f`, Base IPA **118.38 MB**, `pack_audio_hq.pck` **8.11 MB**, 474/474 Headless + 214/214 Live Vulkan PASS, 172–193 combat / 237 pause Draw Calls).
+> **Active Focus:** `v3.7.0` HQ Combat Audio Engine & `pack_audio_hq.pck` shipped; ready to plan **`v4.0.0`** in a fresh workspace session.
 
 ---
 
@@ -26,17 +26,20 @@
 ---
 
 ## In Progress
-*(Empty — `TN-370` moved to `In QA`.)*
+*(Empty — `TN-370` (`v3.7.0`) shipped; ready for `v4.0.0` sprint kickoff.)*
 
 ---
 
 ## In QA
-- **`TN-370` (`v3.7.0`) — HQ Combat Audio Engine & Modular `pack_audio_hq.pck` DLC (`dlc-v3.7.0`):**
-  - Baseline passed: `static_audit.py --require-assets` (`0` errors), `build_dlc_packs.py --dry-run` (`290` asset-only files in `pack_audio_hq`, `17.31 MB`), Godot `--import` (`0` issues), Wave 1–9 Headless **463/463 PASS**, Wave 9 Live Vulkan **104/104 PASS** (`0` leaks). Awaiting dual independent QA sign-off (`qa-code-auditor` & `qa-gameplay-tester`).
+*(Empty — `0` open `P0`/`P1`/`P2` items; dual independent QA sign-off `PASS`.)*
 
 ---
 
 ## Done (Recent Releases)
+- **`v3.7.0` / `dlc-v3.7.0` (2026-12-17) — 16-Domain HQ Combat Audio Engine & Modular `pack_audio_hq.pck` DLC (`TN-370`):**
+  - **Base `.ipa` (`118.38 MB`, `124,129,170` bytes):** Upgraded **101** Base 22.05 kHz Studio DSP WAVs (`36` 3D / `14` 2D zero-alloc pools + `12` managed loop/VO players) covering all 16 tactical audio domains (3-layer AK-47/AKM hero gunfeel + RPD/K54/M79/B41/DShK 12.7mm/T-54, supersonic bullet whiz, 9-material impacts, multi-surface casings, explosions + mortar whistle + falling debris, multi-surface footsteps via `LevelBuilder.get_surface_material_at()`, gear rattle, weapon handling & 5 reloads, breathing/hurt, layered jungle + weather rain/thunder + distant war, PRC-25 radio, 3D battle chatter, 4-tier hitmarkers, low-HP heartbeat & ear-safe `<= -14 dB` blast tinnitus, pause audio freeze).
+  - **Modular DLC `pack_audio_hq.pck` (`8.11 MB`, `8,506,764` bytes, SHA-256 `c7de769c...10afb`):** Strictly Asset-Only **290** files (`137` 44.1 kHz studio WAVs incl. stereo tails & anti-repetition variants, `151` OGGs incl. 10 seamless 44.1 kHz stereo beds + `105` Vietnamese PRC-25 radio VO + `36` 3D shouted squad battle chatter clips for `HUNG-30`/`NAM-32`/`DUNG-33`), zero-restart hot-reload from both Main Menu and in-battle Pause `ResourceManagerUI` / `PauseAndSettingsUI`.
+  - **Verification:** Dual read-only QA sign-off (`qa-code-auditor`: `PASS`, `qa-gameplay-tester`: `PASS`, `0` open `P0/P1/P2`), **474/474** Headless (Wave 1–9) + **214/214** Live Vulkan (`Wave 8 88/88` + `Wave 9 115/115` + `Re-Verify 11/11`) PASS, Peak `193/350` combat / `237` pause Draw Calls, `0` leaks. CI `Headless QA [9/9]`, `Build Modular DLC Packs (dlc-v3.7.0)`, and `Build iOS Unsigned IPA (v3.7.0)` all `completed / success`; live SideStore `apps.json`, `dlc_manifest.json`, `.ipa`, and `pack_audio_hq.pck` HTTP `200` byte-verified.
 - **`TN-STD-001` (2026-12-17) — Dedicated `taynam77-studio` Workspace & Plugin:**
   - `.agents/plugins/taynam77-studio/` (8 permanent agents, 4 SOP skills, `session_start.py` & `pre_tool_guard.py` hooks, SVG logo), hierarchical `AGENTS.md` (7 files), `docs/studio/` SSOT + 4 ADRs, `tools/studio/workflows/` (`wave_dispatch.py`, `release_gate.py`), `export_presets.cfg` exclusions. Verified live via `GetAllPlugins` RPC (8/8 agents, 4/4 skills, hooks=true), 16/16 hook tests, `static_audit.py` (0 errors), Godot `--import` (0 errors), Wave 7 DLC (`68/68` PASS).
 - **`v3.6.0` (2026-12-17) — Tactical Polish, 5-Weapon Animations, Realistic PBR & Cover AI:**
