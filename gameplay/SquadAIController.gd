@@ -2177,7 +2177,7 @@ func _fire_support_round(aim_pos: Vector3, target_node: Node3D, is_suppressing: 
 		eb.emit_signal("weapon_fired", "squad_" + fire_wid, muzzle, shot_dir, false)
 	var au: Node = _audio()
 	if au != null and au.has_method("play_weapon_shot"):
-		au.call("play_weapon_shot", fire_wid, muzzle, false)
+		au.call("play_weapon_shot", fire_wid, muzzle, false, true)
 
 	var dmg: float = 15.0 if fire_wid == GameConstants.WEAPON_AKM else 13.5
 	var bullet_speed: float = 280.0 if fire_wid == GameConstants.WEAPON_RPD else 260.0
@@ -2397,7 +2397,7 @@ func _launch_b41_at(aim_pos: Vector3, _target_node: Node, emit_chatter: bool = t
 		eb.emit_signal("weapon_fired", "squad_" + GameConstants.WEAPON_B41, launch_origin, aim_dir, false)
 	var au: Node = _audio()
 	if au != null and au.has_method("play_weapon_shot"):
-		au.call("play_weapon_shot", GameConstants.WEAPON_B41, launch_origin, false)
+		au.call("play_weapon_shot", GameConstants.WEAPON_B41, launch_origin, false, true)
 	if emit_chatter:
 		_emit_battle_chatter("b41_fire")
 

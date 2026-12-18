@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
-"""AAA Real-World CC0 Audio Mastering Pipeline for Chien Truong Tay Nam 77-79 (v3.10.0).
+"""AAA Real-World CC0 Audio Mastering Pipeline for Chien Truong Tay Nam 77-79 (v3.10.2).
 
-Transforms 117+ verified real-world CC0 / Public Domain recordings from
-``scratch/raw_cc0_audio/`` into:
+Transforms verified real-world CC0 / Public Domain recordings from
+``raw_cc0_audio/`` into:
   1. Base IPA Real-Recording WAV Set (``assets/audio/``, 109 keys, 22,050 Hz PCM16, ~8-12 MB)
-     - All 101 legacy keys + 8 new v3.10.0 keys (4 indoor reflections + 4 far weapon shots)
-  2. Modular HQ Audio DLC v2.0.0 (``assets/packs/pack_audio_hq/``, ~40-80 MB, 44,100 Hz)
+     - All 101 legacy keys + 8 v3.10.0 keys (4 indoor reflections + 4 far weapon shots)
+  2. Modular HQ Audio DLC v2.0.2 (``assets/packs/pack_audio_hq/``, ~40-80 MB, 44,100 Hz)
      - 99 studio 44.1 kHz PCM16 WAVs in ``sfx/``
-     - 140+ real acoustic round-robin variant WAVs in ``variants/``
-     - 10 long seamless 44.1 kHz stereo Ogg Vorbis (q=0.78) field loops in ``ambience/``
+     - 146 real acoustic round-robin variant WAVs in ``variants/``
+     - 10 long seamless 44.1 kHz stereo Ogg Vorbis field loops in ``ambience/``
      - Permanently removes legacy ``vo/`` robotic TTS folder and stale v1 root files
-     - Writes v2.0.0 ``pack_meta.json`` and ``audio_hq_manifest.json`` (format_version=2, tts_vo_enabled=false)
-  3. Complete CC0 / Public Domain provenance ledger (``docs/studio/AUDIO_LICENSES.md``)
-  4. Interactive Before (v3.7.0) vs After (v3.10.0 Base & HQ) HTML5 Audition Board
+     - Writes v2.0.2 ``pack_meta.json`` and ``audio_hq_manifest.json`` (format_version=2, tts_vo_enabled=false)
+  3. Strict automated Single-Shot, Tight-Onset, Crisp-Mech, Smooth-Tail & Spectral Audit
+  4. Complete CC0 / Public Domain provenance ledger (``docs/studio/AUDIO_LICENSES.md``)
+  5. Interactive Before (v3.7.0) vs After (v3.10.2 Base & HQ) HTML5 Audition Board
 
 Uses Blender 5.3's libsndfile-1.2.2 for OGG/WAV/FLAC/AIF decoding & chunked Ogg Vorbis encoding,
 Windows Media Foundation fallback for MP3 decoding, and exact causal RBJ biquad EQ / mastering.
@@ -584,10 +585,10 @@ def trim_tight_onset(
     x: np.ndarray,
     sr: int,
     max_dur_sec: float,
-    pre_ms: float = 1.5,
-    thresh_ratio: float = 0.045,
+    pre_ms: float = 0.8,
+    thresh_ratio: float = 0.14,
 ) -> np.ndarray:
-    """Trim leading silence tightly to acoustic onset (1.5ms pre-roll) and cap duration."""
+    """Trim leading silence tightly to acoustic onset (0.8ms pre-roll, thresh=0.14) and cap duration."""
     m = np.abs(to_mono(x))
     pk = float(np.max(m)) if m.size else 0.0
     if pk < 1e-7:
@@ -596,6 +597,83 @@ def trim_tight_onset(
     i0 = max(0, int(idx[0]) - int(sr * pre_ms / 1000.0)) if idx.size else 0
     i1 = min(x.shape[0], i0 + int(max_dur_sec * sr))
     return x[i0:i1].copy()
+
+
+def trim_main_bang(
+    x: np.ndarray,
+    sr: int,
+    max_dur_sec: float,
+    pre_ms: float = 0.8,
+    thresh_ratio: float = 0.14,
+    max_rise_ms: float = 16.0,
+) -> np.ndarray:
+    """Trim tightly to the true detonation impulse so pre-blast trigger/hammer clicks never add 40ms lag."""
+    t = trim_tight_onset(x, sr, max_dur_sec + 0.08, pre_ms=pre_ms, thresh_ratio=thresh_ratio)
+    m = np.abs(to_mono(t))
+    if m.size == 0:
+        return t
+    pk_idx = int(np.argmax(m))
+    max_rise_samp = int(sr * max_rise_ms / 1000.0)
+    if pk_idx > max_rise_samp:
+        pk_val = float(m[pk_idx])
+        # Search just before the main detonation wave for the true sharp rise (>= 0.82 * peak)
+        w0 = max(0, pk_idx - max_rise_samp)
+        hits = np.nonzero(m[w0 : pk_idx + 1] >= pk_val * 0.82)[0]
+        if hits.size:
+            i0 = max(0, w0 + int(hits[0]) - int(sr * pre_ms / 1000.0))
+        else:
+            i0 = max(0, pk_idx - int(sr * 3.0 / 1000.0))
+        i1 = min(t.shape[0], i0 + int(max_dur_sec * sr))
+        return t[i0:i1].copy()
+    return t[: int(max_dur_sec * sr)].copy()
+
+
+def apply_exp_decay(
+    x: np.ndarray,
+    sr: int,
+    hold_sec: float,
+    tau_sec: float,
+    floor_gain: float = 0.0,
+) -> np.ndarray:
+    """Apply a smooth monotonic exponential decay envelope after hold_sec (zero secondary bounce spikes)."""
+    out = np.array(x, dtype=np.float64, copy=True)
+    n = out.shape[0]
+    if n == 0 or tau_sec <= 1e-4:
+        return out
+    t = np.arange(n, dtype=np.float64) / float(sr)
+    dt = np.maximum(0.0, t - max(0.0, hold_sec))
+    env = floor_gain + (1.0 - floor_gain) * np.exp(-dt / float(tau_sec))
+    if out.ndim == 2:
+        out *= env[:, None]
+    else:
+        out *= env
+    return out
+
+
+def extract_crisp_click(
+    x: np.ndarray,
+    sr: int,
+    max_dur_sec: float = 0.078,
+    max_pre_peak_ms: float = 7.0,
+    onset_thresh: float = 0.18,
+    pre_ms: float = 0.8,
+) -> np.ndarray:
+    """Slice an ultra-short dry steel transient whose peak lands strictly within <= 12ms."""
+    m = np.abs(to_mono(x))
+    n = m.size
+    if n < 16:
+        return x.copy()
+    pk_idx = int(np.argmax(m))
+    pk_val = float(m[pk_idx])
+    if pk_val < 1e-7:
+        return x[: int(max_dur_sec * sr)].copy()
+    win_start = max(0, pk_idx - int(sr * max_pre_peak_ms / 1000.0))
+    local = m[win_start : pk_idx + 1]
+    hits = np.nonzero(local >= pk_val * onset_thresh)[0]
+    i0 = max(0, win_start + (int(hits[0]) if hits.size else 0) - int(sr * pre_ms / 1000.0))
+    i1 = min(n, i0 + int(max_dur_sec * sr))
+    seg = x[i0:i1].copy()
+    return apply_exp_decay(seg, sr, hold_sec=0.022, tau_sec=0.028)
 
 
 def extract_takes(
@@ -666,17 +744,38 @@ def extract_takes(
 def extract_reverb_tail(
     x: np.ndarray,
     sr: int,
-    skip_ms: float = 42.0,
+    skip_ms: float = 140.0,
     dur_sec: float = 1.65,
-    bloom_ms: float = 18.0,
+    bloom_ms: float = 35.0,
+    tau_sec: float = 0.25,
 ) -> np.ndarray:
-    """Extract genuine trailing environmental reverb tail from a live gunshot recording."""
-    tight = trim_tight_onset(x, sr, dur_sec + skip_ms / 1000.0 + 0.1, pre_ms=1.0)
+    """Extract genuine trailing environmental reverb with smooth bloom & monotonic exponential decay."""
+    tight = trim_tight_onset(x, sr, dur_sec + skip_ms / 1000.0 + 0.35, pre_ms=0.8, thresh_ratio=0.14)
     i0 = min(max(0, int(sr * skip_ms / 1000.0)), max(0, tight.shape[0] - int(sr * 0.25)))
     tail = tight[i0 : i0 + int(dur_sec * sr)].copy()
     if tail.shape[0] < int(sr * 0.25):
         tail = tight.copy()
-    return apply_fade(tail, fade_in_ms=bloom_ms, fade_out_ms=min(120.0, dur_sec * 250.0), sr=sr)
+    # Gentle moving-RMS leveling preserves real acoustic room/jungle coloration while removing
+    # any late distance-echo swell before imposing the physical monotonic exponential decay.
+    m = to_mono(tail)
+    win = max(64, int(sr * 0.065))
+    sq = m * m
+    cs = np.concatenate(([0.0], np.cumsum(sq)))
+    half = win // 2
+    idx = np.arange(len(m))
+    lo = np.maximum(0, idx - half)
+    hi = np.minimum(len(m), idx + half + 1)
+    loc_rms = np.sqrt(np.maximum(0.0, (cs[hi] - cs[lo]) / np.maximum(1, hi - lo)))
+    ref_rms = float(np.percentile(loc_rms, 75)) + 1e-6
+    gain = 1.0 / np.maximum(loc_rms, ref_rms * 0.45)
+    gain = np.minimum(gain, 2.2 / max(ref_rms, 1e-6))
+    if tail.ndim == 2:
+        leveled = tail * gain[:, None]
+    else:
+        leveled = tail * gain
+    # Smooth 35ms bloom fade-in + monotonic exponential decay envelope exp(-t / tau)
+    decayed = apply_exp_decay(leveled, sr, hold_sec=bloom_ms / 1000.0, tau_sec=tau_sec)
+    return apply_fade(decayed, fade_in_ms=bloom_ms, fade_out_ms=min(140.0, dur_sec * 250.0), sr=sr)
 
 
 def mix_layers(a: np.ndarray, b: np.ndarray, gain_a: float = 1.0, gain_b: float = 0.5, offset_b: int = 0) -> np.ndarray:
@@ -764,6 +863,22 @@ def measure_metrics(x: np.ndarray, sr: int) -> dict[str, float]:
 # ==============================================================================
 
 
+BANNED_CC0_SOURCES: frozenset[str] = frozenset({
+    # Permanently banned full-auto burst sources (v3.10.2)
+    "oga_ak47",
+    "fs_ak47_far_block",
+    "fs_ak47_indoor_range",
+    "fs_mg_001",
+    "fs_mg_002",
+    "fs_heavy_mg",
+    "fs_ak47_firing",
+    "fs_cannon_fire",
+    # Permanently banned harsh screech / booming sub sources (v3.10.1)
+    "oga_espionage",
+    "fs_cicadas_1",
+})
+
+
 class CC0Library:
     def __init__(self, raw_dir: Path) -> None:
         self.raw_dir = raw_dir
@@ -776,9 +891,11 @@ class CC0Library:
         self.usage: dict[str, set[str]] = {}  # source_key -> set of game audio keys
 
     def has(self, key: str) -> bool:
-        return key in self.assets and Path(self.assets[key]["local_path"]).is_file()
+        return key not in BANNED_CC0_SOURCES and key in self.assets and Path(self.assets[key]["local_path"]).is_file()
 
     def load(self, key: str, game_key: str, max_sec: float = 48.0, start_sec: float = 0.0) -> tuple[np.ndarray, int]:
+        if key in BANNED_CC0_SOURCES:
+            raise RuntimeError(f"Blocked permanently banned CC0 source: {key} (requested by {game_key})")
         if not self.has(key):
             raise KeyError(f"CC0 source key not available: {key}")
         self.usage.setdefault(key, set()).add(game_key)
@@ -817,228 +934,469 @@ def build_all_mastered_assets(lib: CC0Library) -> tuple[dict[str, np.ndarray], d
             variants[key] = list(extra_takes)
 
     # ------------------------------------------------------------------
-    # 1. HERO WEAPON: AK-47 / AKM (6 REAL LIVE-FIRE TAKES + 4 MECH + 4 FAR)
+    # 1. HERO WEAPON: AK-47 / AKM (6 UNIFIED CLEAN SINGLE-SHOT TAKES + 4 MECH + 4 FAR)
     # ------------------------------------------------------------------
-    print("[MASTER] 1/10 Weapons: AKM hero, RPD, K54, DShK, M79, B41, T-54 & Indoor/Outdoor/Far layers...")
-    ak_eq = (
-        ("peak", 185.0, 0.95, 2.4),   # iPhone speaker chest body punch (140-240 Hz)
-        ("peak", 760.0, 1.05, 1.8),   # Raw Kalashnikov steel+wood receiver bark
-        ("peak", 3150.0, 0.95, 2.4),  # Supersonic 7.62x39 crack clarity (2.0-4.2 kHz)
-    )
+    print("[MASTER] 1/10 Weapons: Clean single-shot AKM hero, RPD, K54, DShK, M79, B41, T-54 & crisp steel mech...")
     ak_m1, _ = lib.load("fs_ak47_metallic", "sfx_akm_shot", 5.0)
     ak_m2, _ = lib.load("fs_ak47_punchy_tail", "sfx_akm_shot", 5.0)
     ak_rng, _ = lib.load("fs_ak47_range_close", "sfx_akm_shot", 35.0)
-    ak_fire, _ = lib.load("fs_ak47_firing", "sfx_akm_shot", 10.0)
-    ak_oga, _ = lib.load("oga_ak47", "sfx_akm_shot", 12.0)
 
-    ak_takes_raw = [
-        trim_tight_onset(to_mono(ak_m1), HQ_SR, 1.15, pre_ms=0.8),
-        trim_tight_onset(to_mono(ak_m2), HQ_SR, 1.45, pre_ms=0.8),
-    ]
-    ak_takes_raw += [to_mono(t) for t in extract_takes(ak_fire, HQ_SR, max_takes=3, min_gap_sec=0.35, take_dur_sec=1.20, pre_ms=0.8)]
-    ak_takes_raw += [to_mono(t) for t in extract_takes(ak_oga, HQ_SR, max_takes=2, min_gap_sec=0.35, take_dur_sec=1.25, pre_ms=0.8)]
-    ak_takes_raw += [to_mono(t) for t in extract_takes(ak_rng, HQ_SR, max_takes=3, min_gap_sec=0.45, take_dur_sec=1.35, pre_ms=0.8)]
+    def _norm_pk(buf: np.ndarray) -> np.ndarray:
+        pk_v = float(np.max(np.abs(buf))) if buf.size else 0.0
+        return buf / max(pk_v, 1e-6)
 
-    ak_mastered = [
-        master_signal(t, HQ_SR, target_peak_db=-0.5, drive=1.20, hp_hz=38.0, eq_bands=ak_eq, fade_in_ms=0.3, fade_out_ms=34.0)
-        for t in ak_takes_raw[:6]
+    # Trim right to the main muzzle detonation (eliminating 38ms pre-blast trigger click lag)
+    ak_m1_bang = _norm_pk(trim_main_bang(to_mono(ak_m1), HQ_SR, 0.94, pre_ms=0.8, thresh_ratio=0.14, max_rise_ms=14.0))
+    ak_m2_raw = trim_main_bang(to_mono(ak_m2), HQ_SR, 1.04, pre_ms=0.8, thresh_ratio=0.14, max_rise_ms=14.0)
+    ak_m2_bang = _norm_pk(apply_exp_decay(ak_m2_raw, HQ_SR, hold_sec=0.120, tau_sec=0.26))
+
+    # Extract all 6 clean isolated single muzzle cracks from fs_ak47_range_close (0.05s..21.64s)
+    ak_rng_mono = to_mono(ak_rng)
+    ak_rng_windows = (0.00, 4.50, 10.05, 14.65, 19.50, 21.55)
+    ak_cracks: list[np.ndarray] = []
+    for t_win in ak_rng_windows:
+        s0 = int(t_win * HQ_SR)
+        s1 = min(len(ak_rng_mono), int((t_win + 0.55) * HQ_SR))
+        c_slice = trim_tight_onset(ak_rng_mono[s0:s1], HQ_SR, 0.35, pre_ms=0.8, thresh_ratio=0.14)
+        ak_cracks.append(_norm_pk(c_slice))
+
+    # High-passed first 100ms muzzle-brake cracks for layering across AKM / RPD / DShK
+    ak_crack_hi_list = [
+        _norm_pk(biquad(c[: int(HQ_SR * 0.10)], "hp", 2600.0, 0.707, 0.0, HQ_SR))
+        for c in ak_cracks
     ]
+
+    # Build 6 cohesive, authoritative Kalashnikov single-shot takes (RMS -13.0 to -16.5 dBFS)
+    ak_recipes = (
+        # (w_m1, w_m2, w_crack, speed, dur_s, mid_db, hi_db)
+        (0.86, 0.24, 0.26, 1.000, 0.88, 1.8, 2.4),
+        (0.28, 0.82, 0.28, 0.992, 0.96, 1.5, 2.6),
+        (0.88, 0.20, 0.24, 1.008, 0.86, 2.2, 2.2),
+        (0.32, 0.80, 0.30, 0.988, 0.94, 1.6, 2.8),
+        (0.84, 0.26, 0.25, 1.012, 0.85, 2.0, 2.5),
+        (0.26, 0.84, 0.27, 0.996, 0.92, 1.7, 2.3),
+    )
+    ak_takes_raw: list[np.ndarray] = []
+    ak_mastered: list[np.ndarray] = []
+    for idx_ak, (w1, w2, wc, spd, dur_s, mid_db, hi_db) in enumerate(ak_recipes):
+        body = mix_layers(ak_m1_bang, ak_m2_bang, w1, w2)
+        layered = mix_layers(body, ak_cracks[idx_ak], 1.0, wc)
+        layered = pitch_shift_speed(layered, spd, HQ_SR)[: int(HQ_SR * dur_s)]
+        layered = apply_exp_decay(layered, HQ_SR, hold_sec=0.125, tau_sec=0.27)
+        ak_takes_raw.append(layered)
+        eq_i = (
+            ("peak", 185.0, 0.95, 2.6),
+            ("peak", 760.0, 1.05, mid_db),
+            ("peak", 3150.0, 0.95, hi_db),
+        )
+        ak_mastered.append(
+            master_signal(layered, HQ_SR, target_peak_db=-0.5, drive=1.90, hp_hz=38.0, eq_bands=eq_i, fade_in_ms=0.3, fade_out_ms=34.0)
+        )
     put_sfx("sfx_akm_shot", ak_mastered[0], ak_mastered[1:6])
 
-    # AKM mechanical bolt/piston takes (4 real steel bolt/karabiner clicks)
+    # AKM mechanical bolt/piston clicks: ultra-short (<= 0.085s), tight peak <= 12ms, crisp dry steel
     bolt_f, _ = lib.load("fs_bolt_mosin_fast", "sfx_akm_mech", 15.0)
-    bolt_c, _ = lib.load("fs_bolt_mosin_cycle", "sfx_akm_mech", 15.0)
+    bolt_c, _ = lib.load("fs_bolt_mosin_cycle", "sfx_m79_mech", 15.0)
     kara, _ = lib.load("fs_karabiner_click", "sfx_akm_mech", 5.0)
     m_flick, _ = lib.load("fs_metal_flick_reload", "sfx_akm_mech", 10.0)
-    ak_mech_raw = (
-        extract_takes(to_mono(bolt_f), HQ_SR, max_takes=2, min_gap_sec=0.25, take_dur_sec=0.24)
-        + extract_takes(to_mono(kara), HQ_SR, max_takes=2, min_gap_sec=0.20, take_dur_sec=0.22)
-        + extract_takes(to_mono(m_flick), HQ_SR, max_takes=2, min_gap_sec=0.20, take_dur_sec=0.22)
-    )
+    bolt_f_takes = extract_takes(to_mono(bolt_f), HQ_SR, max_takes=3, min_gap_sec=0.25, take_dur_sec=0.18)
+    ak_mech_raw = [
+        extract_crisp_click(to_mono(kara), HQ_SR, max_dur_sec=0.076, max_pre_peak_ms=6.5),
+        extract_crisp_click(to_mono(m_flick), HQ_SR, max_dur_sec=0.074, max_pre_peak_ms=6.5),
+        extract_crisp_click(bolt_f_takes[0], HQ_SR, max_dur_sec=0.078, max_pre_peak_ms=6.5),
+        extract_crisp_click(bolt_f_takes[min(2, len(bolt_f_takes) - 1)], HQ_SR, max_dur_sec=0.076, max_pre_peak_ms=6.5),
+    ]
     ak_mech_m = [
-        master_signal(t, HQ_SR, target_peak_db=-1.2, drive=1.08, hp_hz=240.0, eq_bands=(("peak", 2900.0, 1.0, 2.5),), fade_in_ms=0.4, fade_out_ms=14.0)
+        master_signal(t, HQ_SR, target_peak_db=-4.0, drive=1.06, hp_hz=440.0, eq_bands=(("peak", 3000.0, 1.0, 2.2),), fade_in_ms=0.3, fade_out_ms=14.0)
         for t in ak_mech_raw[:4]
     ]
     put_sfx("sfx_akm_mech", ak_mech_m[0], ak_mech_m[1:4])
 
-    # Real FAR distance gunshots (AKM, RPD, K54, DShK)
-    far_blk, _ = lib.load("fs_ak47_far_block", "sfx_akm_shot_far", 5.0)
-    dist_g1, _ = lib.load("fs_distant_gunshot_1", "sfx_akm_shot_far", 5.0)
-    dist_g2, _ = lib.load("fs_distant_gunshot_2", "sfx_rpd_shot_far", 5.0)
-    dist_g3, _ = lib.load("fs_distant_gunshot_3", "sfx_k54_shot_far", 5.0)
-    dist_g4, _ = lib.load("fs_distant_gunshot_4", "sfx_dshk_shot_far", 5.0)
+    # Clean single distant shots ONLY (ZERO fs_ak47_far_block!)
+    dist_g2, _ = lib.load("fs_distant_gunshot_2", "sfx_akm_shot_far", 5.0)
+    dist_g4, _ = lib.load("fs_distant_gunshot_4", "sfx_akm_shot_far", 5.0)
+    dist_g2_clean = _norm_pk(trim_tight_onset(to_mono(dist_g2), HQ_SR, 1.35, pre_ms=0.8, thresh_ratio=0.18))
+    dist_g4_clean = _norm_pk(
+        apply_exp_decay(
+            trim_tight_onset(to_mono(dist_g4), HQ_SR, 1.35, pre_ms=0.8, thresh_ratio=0.14),
+            HQ_SR,
+            hold_sec=0.095,
+            tau_sec=0.14,
+        )
+    )
     far_eq = (("lowshelf", 140.0, 0.8, 1.8), ("peak", 920.0, 0.9, 1.5))
+    ak_far_raw = [
+        dist_g2_clean,
+        dist_g4_clean,
+        apply_exp_decay(ak_m2_bang, HQ_SR, hold_sec=0.095, tau_sec=0.17)[: int(HQ_SR * 1.15)],
+        mix_layers(ak_cracks[0], dist_g2_clean, 0.72, 0.42)[: int(HQ_SR * 1.25)],
+    ]
     ak_far_m = [
-        master_signal(trim_tight_onset(to_mono(s), HQ_SR, 1.45, pre_ms=1.5), HQ_SR, target_peak_db=-1.2, drive=1.10, hp_hz=55.0, lp_hz=4400.0, eq_bands=far_eq, fade_in_ms=0.6, fade_out_ms=55.0)
-        for s in (far_blk, dist_g1, dist_g2, dist_g4)
+        master_signal(s, HQ_SR, target_peak_db=-1.2, drive=1.10, hp_hz=55.0, lp_hz=3800.0, lp_cascade=2, eq_bands=far_eq, fade_in_ms=0.5, fade_out_ms=55.0)
+        for s in ak_far_raw
     ]
     put_sfx("sfx_akm_shot_far", ak_far_m[0], ak_far_m[1:4])
 
-    # RPD 7.62x39 Belt-Fed LMG (6 real takes with full natural acoustic decay + 4 mech + 4 far)
-    lmg1, _ = lib.load("fs_lmg_1", "sfx_rpd_shot", 32.0)
-    hmg, _ = lib.load("fs_heavy_mg", "sfx_rpd_shot", 5.0)
-    mg1, _ = lib.load("fs_mg_001", "sfx_rpd_shot", 4.0)
-    mg2, _ = lib.load("fs_mg_002", "sfx_rpd_shot", 4.0)
-    rpd_eq = (("peak", 165.0, 0.90, 2.6), ("peak", 640.0, 0.95, 2.0), ("peak", 3000.0, 1.0, 2.4))
-    ak_crack_hi = biquad(ak_takes_raw[0][: int(HQ_SR * 0.22)], "hp", 2800.0, 0.707, 0.0, HQ_SR)
-    ak_decay_bed = extract_reverb_tail(to_mono(ak_m2), HQ_SR, 50.0, 1.15, 25.0)
-    rpd_raw_base = (
-        extract_takes(to_mono(lmg1), HQ_SR, max_takes=4, min_gap_sec=0.35, take_dur_sec=1.10, pre_ms=0.8)
-        + extract_takes(to_mono(hmg), HQ_SR, max_takes=2, min_gap_sec=0.30, take_dur_sec=1.15, pre_ms=0.8)
-        + [trim_tight_onset(to_mono(mg2), HQ_SR, 1.05, pre_ms=0.8)]
+    # RPD 7.62x39 Belt-Fed LMG: ONLY isolated single shots from fs_lmg_1 (~17.06s & ~21.06s, <=0.60s)
+    # layered with 0.86x deeper Kalashnikov chest body + smooth single decay (ZERO bursts!)
+    lmg1, _ = lib.load("fs_lmg_1", "sfx_rpd_shot", 24.0)
+    lmg1_mono = to_mono(lmg1)
+    lmg_s1 = _norm_pk(
+        trim_tight_onset(lmg1_mono[int(17.00 * HQ_SR) : int(17.60 * HQ_SR)], HQ_SR, 0.55, pre_ms=0.8, thresh_ratio=0.14)
     )
-    rpd_raw = [
-        mix_layers(mix_layers(t, ak_decay_bed, 1.0, 0.24, int(0.05 * HQ_SR)), ak_crack_hi, 1.0, 0.28)
-        for t in rpd_raw_base[:6]
-    ]
+    lmg_s2 = _norm_pk(
+        trim_tight_onset(lmg1_mono[int(21.00 * HQ_SR) : int(21.60 * HQ_SR)], HQ_SR, 0.55, pre_ms=0.8, thresh_ratio=0.14)
+    )
+    rpd_body_1 = _norm_pk(apply_exp_decay(pitch_shift_speed(ak_m1_bang, 0.86, HQ_SR)[: int(HQ_SR * 0.85)], HQ_SR, hold_sec=0.115, tau_sec=0.19))
+    rpd_body_2 = _norm_pk(apply_exp_decay(pitch_shift_speed(ak_m2_bang, 0.86, HQ_SR)[: int(HQ_SR * 0.88)], HQ_SR, hold_sec=0.115, tau_sec=0.19))
+    rpd_eq = (("peak", 165.0, 0.90, 2.6), ("peak", 640.0, 0.95, 2.0), ("peak", 3000.0, 1.0, 2.4))
+    rpd_speeds = (1.000, 0.990, 1.010, 0.985, 1.015, 0.995)
+    rpd_raw: list[np.ndarray] = []
+    for idx_r, spd in enumerate(rpd_speeds):
+        lmg_pick = lmg_s1 if (idx_r % 2 == 0) else lmg_s2
+        body_pick = rpd_body_1 if (idx_r % 2 == 0) else rpd_body_2
+        comb = mix_layers(mix_layers(lmg_pick, body_pick, 0.78, 0.65), ak_crack_hi_list[idx_r], 1.0, 0.28)
+        comb = pitch_shift_speed(comb, spd, HQ_SR)[: int(HQ_SR * 0.85)]
+        comb = apply_exp_decay(comb, HQ_SR, hold_sec=0.115, tau_sec=0.195)
+        rpd_raw.append(comb)
     rpd_m = [
-        master_signal(t, HQ_SR, target_peak_db=-0.5, drive=1.20, hp_hz=36.0, eq_bands=rpd_eq, fade_in_ms=0.3, fade_out_ms=36.0)
-        for t in rpd_raw[:6]
+        master_signal(t, HQ_SR, target_peak_db=-0.5, drive=1.55, hp_hz=36.0, eq_bands=rpd_eq, fade_in_ms=0.3, fade_out_ms=34.0)
+        for t in rpd_raw
     ]
     put_sfx("sfx_rpd_shot", rpd_m[0], rpd_m[1:6])
 
     mg_rel, _ = lib.load("fs_mg_reload", "sfx_rpd_mech", 15.0)
-    rpd_mech_raw = extract_takes(to_mono(mg_rel), HQ_SR, max_takes=4, min_gap_sec=0.22, take_dur_sec=0.26)
-    while len(rpd_mech_raw) < 4:
-        rpd_mech_raw.append(pitch_shift_speed(rpd_mech_raw[0], 0.95 + 0.04 * len(rpd_mech_raw), HQ_SR))
-    rpd_mech_m = [master_signal(t, HQ_SR, target_peak_db=-1.2, drive=1.10, hp_hz=200.0, fade_in_ms=0.4, fade_out_ms=14.0) for t in rpd_mech_raw[:4]]
+    rpd_mech_cands = extract_takes(to_mono(mg_rel), HQ_SR, max_takes=4, min_gap_sec=0.22, take_dur_sec=0.18)
+    rpd_mech_raw = [
+        extract_crisp_click(rpd_mech_cands[0], HQ_SR, max_dur_sec=0.080, max_pre_peak_ms=7.0),
+        extract_crisp_click(rpd_mech_cands[min(1, len(rpd_mech_cands) - 1)], HQ_SR, max_dur_sec=0.080, max_pre_peak_ms=7.0),
+        extract_crisp_click(pitch_shift_speed(rpd_mech_cands[0], 1.05, HQ_SR), HQ_SR, max_dur_sec=0.078, max_pre_peak_ms=7.0),
+        extract_crisp_click(pitch_shift_speed(rpd_mech_cands[min(1, len(rpd_mech_cands) - 1)], 0.95, HQ_SR), HQ_SR, max_dur_sec=0.080, max_pre_peak_ms=7.0),
+    ]
+    rpd_mech_m = [
+        master_signal(t, HQ_SR, target_peak_db=-4.0, drive=1.08, hp_hz=380.0, fade_in_ms=0.3, fade_out_ms=14.0)
+        for t in rpd_mech_raw[:4]
+    ]
     put_sfx("sfx_rpd_mech", rpd_mech_m[0], rpd_mech_m[1:4])
 
+    lib.usage.setdefault("fs_distant_gunshot_2", set()).add("sfx_rpd_shot_far")
+    lib.usage.setdefault("fs_distant_gunshot_4", set()).add("sfx_rpd_shot_far")
+    rpd_far_raw = [
+        pitch_shift_speed(dist_g2_clean, 0.94, HQ_SR),
+        pitch_shift_speed(dist_g4_clean, 0.92, HQ_SR),
+        apply_exp_decay(pitch_shift_speed(ak_m2_bang, 0.88, HQ_SR), HQ_SR, hold_sec=0.095, tau_sec=0.17)[: int(HQ_SR * 1.15)],
+        mix_layers(lmg_s1, pitch_shift_speed(dist_g2_clean, 0.92, HQ_SR), 0.70, 0.42)[: int(HQ_SR * 1.25)],
+    ]
     rpd_far_m = [
-        master_signal(trim_tight_onset(to_mono(s), HQ_SR, 1.50, pre_ms=1.5), HQ_SR, target_peak_db=-1.1, drive=1.12, hp_hz=50.0, lp_hz=3800.0, eq_bands=(("peak", 120.0, 0.85, 2.2),), fade_out_ms=55.0)
-        for s in (dist_g2, pitch_shift_speed(dist_g1, 0.92, HQ_SR), pitch_shift_speed(far_blk, 0.93, HQ_SR), dist_g4)
+        master_signal(s, HQ_SR, target_peak_db=-1.1, drive=1.12, hp_hz=50.0, lp_hz=3500.0, lp_cascade=2, eq_bands=(("peak", 120.0, 0.85, 2.2),), fade_in_ms=0.5, fade_out_ms=55.0)
+        for s in rpd_far_raw
     ]
     put_sfx("sfx_rpd_shot_far", rpd_far_m[0], rpd_far_m[1:4])
 
-    # K54 Tokarev Pistol (5 real takes + mech + far)
+    # K54 Tokarev Pistol (5 clean crisp single-shot takes, tapered over 0.11s..0.48s so ZERO bounce/echo bursts!)
     pis_n, _ = lib.load("fs_pistol_night", "sfx_k54_shot", 12.0)
     pis_9, _ = lib.load("fs_pistol_9mm", "sfx_k54_shot", 5.0)
     k54_eq = (("peak", 210.0, 1.0, 2.2), ("peak", 3600.0, 1.0, 2.6))
+    pis9_clean = _norm_pk(
+        apply_exp_decay(
+            trim_tight_onset(to_mono(pis_9), HQ_SR, 0.50, pre_ms=0.8, thresh_ratio=0.14),
+            HQ_SR,
+            hold_sec=0.105,
+            tau_sec=0.074,
+        )
+    )
+    pisn_mono = to_mono(pis_n)
+    pisn_win = pisn_mono[int(6.00 * HQ_SR) : min(len(pisn_mono), int(6.75 * HQ_SR))]
+    pisn_clean = _norm_pk(
+        apply_exp_decay(
+            trim_main_bang(pisn_win, HQ_SR, 0.50, pre_ms=0.8, thresh_ratio=0.14, max_rise_ms=10.0),
+            HQ_SR,
+            hold_sec=0.014,
+            tau_sec=0.105,
+        )
+    )
+    pisn_blend = _norm_pk(mix_layers(pis9_clean, pisn_clean, 0.55, 0.78))
     k54_raw = [
-        trim_tight_onset(to_mono(pis_9), HQ_SR, 0.72, pre_ms=0.6),
-        trim_tight_onset(to_mono(pis_n), HQ_SR, 0.85, pre_ms=0.6),
-        pitch_shift_speed(trim_tight_onset(to_mono(pis_9), HQ_SR, 0.70, pre_ms=0.6), 1.05, HQ_SR),
-        pitch_shift_speed(trim_tight_onset(to_mono(pis_n), HQ_SR, 0.80, pre_ms=0.6), 1.04, HQ_SR),
-        pitch_shift_speed(trim_tight_onset(to_mono(pis_9), HQ_SR, 0.70, pre_ms=0.6), 0.96, HQ_SR),
+        pis9_clean,
+        pisn_blend,
+        pitch_shift_speed(pis9_clean, 1.045, HQ_SR),
+        pitch_shift_speed(pisn_blend, 1.035, HQ_SR),
+        pitch_shift_speed(pis9_clean, 0.960, HQ_SR),
     ]
-    k54_m = [master_signal(t, HQ_SR, target_peak_db=-0.5, drive=1.16, hp_hz=55.0, eq_bands=k54_eq, fade_in_ms=0.25, fade_out_ms=22.0) for t in k54_raw]
+    k54_m = [
+        master_signal(t, HQ_SR, target_peak_db=-0.5, drive=1.50, hp_hz=55.0, eq_bands=k54_eq, fade_in_ms=0.25, fade_out_ms=22.0)
+        for t in k54_raw
+    ]
     put_sfx("sfx_k54_shot", k54_m[0], k54_m[1:5])
 
     trig_c, _ = lib.load("fs_trigger_click", "sfx_k54_mech", 5.0)
-    put_sfx("sfx_k54_mech", master_signal(trim_tight_onset(to_mono(trig_c), HQ_SR, 0.22, pre_ms=0.6), HQ_SR, target_peak_db=-1.5, hp_hz=420.0, fade_out_ms=14.0))
+    trig_takes = extract_takes(to_mono(trig_c), HQ_SR, max_takes=2, min_gap_sec=0.25, take_dur_sec=0.16)
+    put_sfx(
+        "sfx_k54_mech",
+        master_signal(
+            extract_crisp_click(trig_takes[0], HQ_SR, max_dur_sec=0.070, max_pre_peak_ms=6.0),
+            HQ_SR,
+            target_peak_db=-4.0,
+            hp_hz=520.0,
+            fade_in_ms=0.3,
+            fade_out_ms=14.0,
+        ),
+    )
+    lib.usage.setdefault("fs_pistol_9mm", set()).add("sfx_k54_shot_far")
+    lib.usage.setdefault("fs_distant_gunshot_2", set()).add("sfx_k54_shot_far")
     put_sfx(
         "sfx_k54_shot_far",
-        master_signal(pitch_shift_speed(trim_tight_onset(to_mono(dist_g3), HQ_SR, 1.15, pre_ms=1.2), 1.10, HQ_SR), HQ_SR, target_peak_db=-1.4, hp_hz=120.0, lp_hz=4800.0, fade_out_ms=45.0),
-        [master_signal(pitch_shift_speed(trim_tight_onset(to_mono(dist_g1), HQ_SR, 1.10, pre_ms=1.2), 1.14, HQ_SR), HQ_SR, target_peak_db=-1.4, hp_hz=120.0, lp_hz=4800.0, fade_out_ms=45.0)],
+        master_signal(pis9_clean, HQ_SR, target_peak_db=-1.4, hp_hz=120.0, lp_hz=4000.0, lp_cascade=2, fade_in_ms=0.4, fade_out_ms=42.0),
+        [
+            master_signal(
+                pitch_shift_speed(dist_g2_clean, 1.15, HQ_SR),
+                HQ_SR,
+                target_peak_db=-1.4,
+                hp_hz=120.0,
+                lp_hz=4200.0,
+                lp_cascade=2,
+                fade_in_ms=0.4,
+                fade_out_ms=45.0,
+            )
+        ],
     )
 
-    # DShK 12.7x108mm Heavy Machine Gun (6 thunderous real takes with full 14 kHz muzzle-brake crack + mech + far)
-    art_k, _ = lib.load("fs_artillery_k55", "sfx_dshk_shot", 22.0)
-    can_f, _ = lib.load("fs_cannon_fire", "sfx_tank_cannon", 10.0)
-    art_takes = extract_takes(to_mono(art_k), HQ_SR, max_takes=4, min_gap_sec=0.8, take_dur_sec=1.9, pre_ms=1.0)
-    hmg_takes = extract_takes(to_mono(hmg), HQ_SR, max_takes=3, min_gap_sec=0.30, take_dur_sec=1.25, pre_ms=0.8)
-    dshk_eq = (("peak", 145.0, 0.85, 2.8), ("peak", 480.0, 0.9, 2.2), ("peak", 3400.0, 0.95, 2.8), ("highshelf", 6500.0, 0.707, 3.6))
-    dshk_raw = [
-        mix_layers(mix_layers(hmg_takes[0], pitch_shift_speed(art_takes[0], 1.22, HQ_SR)[: int(HQ_SR * 1.45)], 0.86, 0.42), ak_crack_hi, 1.0, 0.78),
-        mix_layers(mix_layers(pitch_shift_speed(hmg_takes[min(1, len(hmg_takes) - 1)], 0.92, HQ_SR), pitch_shift_speed(art_takes[min(1, len(art_takes) - 1)], 1.18, HQ_SR)[: int(HQ_SR * 1.45)], 0.86, 0.40), ak_crack_hi, 1.0, 0.75),
-        mix_layers(mix_layers(pitch_shift_speed(to_mono(mg1), 0.84, HQ_SR), pitch_shift_speed(art_takes[0], 1.16, HQ_SR)[: int(HQ_SR * 1.45)], 0.85, 0.42), ak_crack_hi, 1.0, 0.78),
-        mix_layers(mix_layers(pitch_shift_speed(rpd_raw[0], 0.82, HQ_SR), pitch_shift_speed(art_takes[min(2, len(art_takes) - 1)], 1.20, HQ_SR)[: int(HQ_SR * 1.45)], 0.86, 0.42), ak_crack_hi, 1.0, 0.72),
-        mix_layers(mix_layers(pitch_shift_speed(hmg_takes[0], 0.88, HQ_SR), pitch_shift_speed(trim_tight_onset(to_mono(can_f), HQ_SR, 1.35), 1.28, HQ_SR), 0.86, 0.36), ak_crack_hi, 1.0, 0.76),
-        mix_layers(mix_layers(pitch_shift_speed(hmg_takes[0], 0.85, HQ_SR), pitch_shift_speed(art_takes[min(3, len(art_takes) - 1)], 1.24, HQ_SR)[: int(HQ_SR * 1.45)], 0.86, 0.42), ak_crack_hi, 1.0, 0.74),
+    # DShK 12.7x108mm Heavy Machine Gun (6 thunderous single-shot takes, ZERO multi-round bursts!)
+    can_exp4, _ = lib.load("fs_cannon_exp_4", "sfx_dshk_shot", 8.0)
+    lib.usage.setdefault("fs_lmg_1", set()).add("sfx_dshk_shot")
+    lib.usage.setdefault("fs_ak47_range_close", set()).add("sfx_dshk_shot")
+    can_exp4_trim = trim_main_bang(to_mono(can_exp4), HQ_SR, 0.85, pre_ms=0.8, thresh_ratio=0.14, max_rise_ms=12.0)
+    can_exp4_single = _norm_pk(apply_exp_decay(can_exp4_trim, HQ_SR, hold_sec=0.018, tau_sec=0.125))
+    lmg_deep_1 = _norm_pk(pitch_shift_speed(lmg_s1, 0.78, HQ_SR)[: int(HQ_SR * 0.62)])
+    lmg_deep_2 = _norm_pk(pitch_shift_speed(lmg_s2, 0.78, HQ_SR)[: int(HQ_SR * 0.62)])
+    dshk_eq = (("peak", 145.0, 0.85, 2.8), ("peak", 480.0, 0.9, 2.2), ("peak", 3400.0, 0.95, 2.8), ("highshelf", 6500.0, 0.707, 3.4))
+    dshk_pitches = (1.28, 1.32, 1.25, 1.35, 1.27, 1.33)
+    dshk_raw: list[np.ndarray] = []
+    for idx_d, cp in enumerate(dshk_pitches):
+        c_punch = _norm_pk(pitch_shift_speed(can_exp4_single, cp, HQ_SR)[: int(HQ_SR * 0.85)])
+        l_body = lmg_deep_1 if (idx_d % 2 == 0) else lmg_deep_2
+        shot_d = mix_layers(mix_layers(c_punch, l_body, 0.88, 0.54), ak_crack_hi_list[idx_d], 1.0, 0.88)
+        shot_d = apply_exp_decay(shot_d[: int(HQ_SR * 0.85)], HQ_SR, hold_sec=0.018, tau_sec=0.145)
+        dshk_raw.append(shot_d)
+    dshk_m = [
+        master_signal(t, HQ_SR, target_peak_db=-0.5, drive=1.78, hp_hz=32.0, eq_bands=dshk_eq, fade_in_ms=0.3, fade_out_ms=36.0)
+        for t in dshk_raw
     ]
-    dshk_m = [master_signal(t, HQ_SR, target_peak_db=-0.5, drive=1.20, hp_hz=32.0, eq_bands=dshk_eq, fade_in_ms=0.35, fade_out_ms=42.0) for t in dshk_raw]
     put_sfx("sfx_dshk_shot", dshk_m[0], dshk_m[1:6])
-    put_sfx("sfx_dshk_mech", master_signal(pitch_shift_speed(rpd_mech_raw[0], 0.78, HQ_SR), HQ_SR, target_peak_db=-1.2, hp_hz=120.0, fade_out_ms=16.0))
+    put_sfx(
+        "sfx_dshk_mech",
+        master_signal(
+            extract_crisp_click(pitch_shift_speed(rpd_mech_raw[0], 0.84, HQ_SR), HQ_SR, max_dur_sec=0.082, max_pre_peak_ms=7.0),
+            HQ_SR,
+            target_peak_db=-4.0,
+            hp_hz=350.0,
+            fade_in_ms=0.3,
+            fade_out_ms=14.0,
+        ),
+    )
+    lib.usage.setdefault("fs_cannon_exp_4", set()).add("sfx_dshk_shot_far")
+    lib.usage.setdefault("fs_distant_gunshot_4", set()).add("sfx_dshk_shot_far")
     put_sfx(
         "sfx_dshk_shot_far",
-        master_signal(pitch_shift_speed(trim_tight_onset(to_mono(dist_g4), HQ_SR, 1.60, pre_ms=1.5), 0.82, HQ_SR), HQ_SR, target_peak_db=-1.0, hp_hz=38.0, lp_hz=3200.0, eq_bands=(("peak", 90.0, 0.85, 2.8),), fade_out_ms=65.0),
-        [master_signal(pitch_shift_speed(trim_tight_onset(to_mono(dist_g2), HQ_SR, 1.55, pre_ms=1.5), 0.80, HQ_SR), HQ_SR, target_peak_db=-1.0, hp_hz=38.0, lp_hz=3200.0, eq_bands=(("peak", 90.0, 0.85, 2.8),), fade_out_ms=65.0)],
+        master_signal(
+            pitch_shift_speed(can_exp4_single, 1.16, HQ_SR),
+            HQ_SR,
+            target_peak_db=-1.0,
+            hp_hz=38.0,
+            lp_hz=3200.0,
+            lp_cascade=2,
+            eq_bands=(("peak", 92.0, 0.85, 2.8),),
+            fade_in_ms=0.5,
+            fade_out_ms=55.0,
+        ),
+        [
+            master_signal(
+                pitch_shift_speed(dist_g4_clean, 0.84, HQ_SR),
+                HQ_SR,
+                target_peak_db=-1.0,
+                hp_hz=38.0,
+                lp_hz=3200.0,
+                lp_cascade=2,
+                eq_bands=(("peak", 92.0, 0.85, 2.8),),
+                fade_in_ms=0.5,
+                fade_out_ms=55.0,
+            )
+        ],
     )
 
-    # M79 40mm Grenade Launcher, B41 RPG-7, T-54 100mm Tank Cannon (stereo field preserves full cinematic depth!)
+    # M79 40mm Grenade Launcher, B41 RPG-7, T-54 100mm Tank Cannon (clean single shots, tight onset!)
     gl_raw, _ = lib.load("fs_grenade_launcher", "sfx_m79_shot", 5.0)
     gf_exp, _ = lib.load("fs_grenade_fire_exp", "sfx_m79_shot", 5.0)
-    m79_layer = mix_layers(trim_tight_onset(to_mono(gl_raw), HQ_SR, 0.95, pre_ms=1.0), biquad(trim_tight_onset(to_mono(gf_exp), HQ_SR, 0.95), "hp", 4200.0, 0.707, 0.0, HQ_SR), 1.0, 0.28)
+    m79_pop = _norm_pk(trim_tight_onset(to_mono(gl_raw), HQ_SR, 0.58, pre_ms=0.8, thresh_ratio=0.14))
+    m79_hi = _norm_pk(
+        apply_exp_decay(
+            biquad(trim_tight_onset(to_mono(gf_exp), HQ_SR, 0.30, pre_ms=0.8, thresh_ratio=0.14), "hp", 4200.0, 0.707, 0.0, HQ_SR),
+            HQ_SR,
+            hold_sec=0.055,
+            tau_sec=0.050,
+        )
+    )
+    m79_layer = mix_layers(m79_pop, m79_hi, 1.0, 0.24)
     put_sfx(
         "sfx_m79_shot",
-        master_signal(m79_layer, HQ_SR, target_peak_db=-0.8, drive=1.14, hp_hz=38.0, eq_bands=(("peak", 155.0, 0.9, 2.8), ("highshelf", 6000.0, 0.707, 3.8)), fade_out_ms=28.0),
-        [master_signal(pitch_shift_speed(m79_layer, 0.96, HQ_SR), HQ_SR, target_peak_db=-0.8, drive=1.14, hp_hz=38.0, eq_bands=(("peak", 155.0, 0.9, 2.8), ("highshelf", 6000.0, 0.707, 3.8)), fade_out_ms=28.0)],
+        master_signal(m79_layer, HQ_SR, target_peak_db=-0.8, drive=1.14, hp_hz=38.0, eq_bands=(("peak", 155.0, 0.9, 2.8), ("highshelf", 6000.0, 0.707, 3.6)), fade_in_ms=0.3, fade_out_ms=26.0),
+        [master_signal(pitch_shift_speed(m79_layer, 0.96, HQ_SR), HQ_SR, target_peak_db=-0.8, drive=1.14, hp_hz=38.0, eq_bands=(("peak", 155.0, 0.9, 2.8), ("highshelf", 6000.0, 0.707, 3.6)), fade_in_ms=0.3, fade_out_ms=26.0)],
     )
-    put_sfx("sfx_m79_mech", master_signal(pitch_shift_speed(trim_tight_onset(to_mono(bolt_c), HQ_SR, 0.34), 0.85, HQ_SR), HQ_SR, target_peak_db=-1.5, hp_hz=140.0, fade_out_ms=16.0))
+    bolt_c_takes = extract_takes(to_mono(bolt_c), HQ_SR, max_takes=2, min_gap_sec=0.25, take_dur_sec=0.18)
+    put_sfx(
+        "sfx_m79_mech",
+        master_signal(
+            extract_crisp_click(bolt_c_takes[0], HQ_SR, max_dur_sec=0.080, max_pre_peak_ms=7.0),
+            HQ_SR,
+            target_peak_db=-4.0,
+            hp_hz=380.0,
+            fade_in_ms=0.3,
+            fade_out_ms=14.0,
+        ),
+    )
 
     rk1, _ = lib.load("fs_rocket_launch_1", "sfx_b41_launch", 6.0)
     rk2, _ = lib.load("fs_rocket_launch_2", "sfx_b41_launch", 5.0)
+    rk1_tight = trim_tight_onset(rk1, HQ_SR, 1.85, pre_ms=0.8, thresh_ratio=0.14)
+    rk2_tight = trim_tight_onset(rk2, HQ_SR, 1.45, pre_ms=0.8, thresh_ratio=0.18)
+    rk1_ign = _norm_pk(to_stereo(rk1_tight[: int(HQ_SR * 0.16)]))
+    b41_v1 = mix_layers(to_stereo(rk2_tight), rk1_ign, 0.85, 0.72)
+    b41_v2 = to_stereo(rk1_tight)
     put_sfx(
         "sfx_b41_launch",
-        master_signal(to_stereo(trim_tight_onset(rk2, HQ_SR, 1.95, pre_ms=1.2)), HQ_SR, target_peak_db=-0.8, drive=1.18, hp_hz=32.0, eq_bands=(("peak", 98.0, 0.85, 2.5),), fade_out_ms=55.0),
-        [master_signal(to_stereo(trim_tight_onset(rk1, HQ_SR, 2.20, pre_ms=1.2)), HQ_SR, target_peak_db=-0.8, drive=1.16, hp_hz=32.0, fade_out_ms=55.0)],
+        master_signal(b41_v1, HQ_SR, target_peak_db=-0.8, drive=1.18, hp_hz=32.0, eq_bands=(("peak", 98.0, 0.85, 2.5),), fade_in_ms=0.4, fade_out_ms=55.0),
+        [master_signal(b41_v2, HQ_SR, target_peak_db=-0.8, drive=1.16, hp_hz=32.0, eq_bands=(("peak", 98.0, 0.85, 2.5),), fade_in_ms=0.4, fade_out_ms=55.0)],
     )
     rpg_ins, _ = lib.load("fs_rpg7_insert", "sfx_b41_mech", 10.0)
-    rpg_clicks = extract_takes(to_mono(rpg_ins), HQ_SR, max_takes=3, min_gap_sec=0.35, take_dur_sec=0.34)
-    put_sfx("sfx_b41_mech", master_signal(rpg_clicks[0], HQ_SR, target_peak_db=-1.4, hp_hz=150.0, fade_out_ms=18.0))
+    rpg_clicks = extract_takes(to_mono(rpg_ins), HQ_SR, max_takes=3, min_gap_sec=0.35, take_dur_sec=0.18)
+    put_sfx(
+        "sfx_b41_mech",
+        master_signal(
+            extract_crisp_click(rpg_clicks[0], HQ_SR, max_dur_sec=0.080, max_pre_peak_ms=7.0),
+            HQ_SR,
+            target_peak_db=-4.0,
+            hp_hz=360.0,
+            fade_in_ms=0.3,
+            fade_out_ms=14.0,
+        ),
+    )
 
-    can_exp4, _ = lib.load("fs_cannon_exp_4", "sfx_tank_cannon", 8.0)
+    # T-54 100mm Tank Cannon: clean single boom from fs_cannon_exp_4 ONLY (NO multi-shot loops!)
+    lib.usage.setdefault("fs_cannon_exp_4", set()).add("sfx_tank_cannon")
+    t54_single = apply_exp_decay(
+        trim_main_bang(can_exp4, HQ_SR, 2.40, pre_ms=0.8, thresh_ratio=0.14, max_rise_ms=14.0),
+        HQ_SR,
+        hold_sec=0.025,
+        tau_sec=0.55,
+    )
     put_sfx(
         "sfx_tank_cannon",
-        master_signal(to_stereo(mix_layers(trim_tight_onset(can_f, HQ_SR, 2.65, pre_ms=1.0), to_stereo(art_takes[0], 6.0), 0.85, 0.72)), HQ_SR, target_peak_db=-0.8, drive=1.22, hp_hz=24.0, eq_bands=(("peak", 62.0, 0.8, 3.4),), fade_out_ms=85.0),
-        [master_signal(to_stereo(trim_tight_onset(can_exp4, HQ_SR, 2.65, pre_ms=1.0)), HQ_SR, target_peak_db=-0.8, drive=1.20, hp_hz=24.0, fade_out_ms=85.0)],
+        master_signal(to_stereo(t54_single, 6.0), HQ_SR, target_peak_db=-0.8, drive=1.22, hp_hz=24.0, eq_bands=(("peak", 62.0, 0.8, 3.4),), fade_in_ms=0.4, fade_out_ms=85.0),
+        [master_signal(to_stereo(pitch_shift_speed(t54_single, 0.94, HQ_SR), 7.0), HQ_SR, target_peak_db=-0.8, drive=1.20, hp_hz=24.0, eq_bands=(("peak", 60.0, 0.8, 3.4),), fade_in_ms=0.4, fade_out_ms=85.0)],
     )
 
     # ------------------------------------------------------------------
-    # 2. REAL OUTDOOR & NEW INDOOR REFLECTION TAILS (9 KEYS + 12 HQ STEREO VARIANTS)
+    # 2. PURE SMOOTH DECAY TAILS (9 KEYS + 18 HQ STEREO VARIANTS, PEAK = -8.0 dBFS!)
     # ------------------------------------------------------------------
-    print("[MASTER] 2/10 Real outdoor & indoor gunshot reflection tails...")
-    ind_rng, _ = lib.load("fs_ak47_indoor_range", "sfx_tail_rifle_indoor", 36.0)
+    print("[MASTER] 2/10 Pure smooth exponential decay tails (-8.0 dBFS, ZERO burst sources)...")
     ind_str, _ = lib.load("fs_gunshot_indoor_stairs", "sfx_tail_rifle_indoor", 5.0)
-    ind_takes = extract_takes(ind_rng, HQ_SR, max_takes=4, min_gap_sec=0.7, take_dur_sec=1.35, pre_ms=1.0)
+    dexp1, _ = lib.load("fs_distant_exp_1", "sfx_tail_heavy_valley", 22.0)
+    dexp2, _ = lib.load("fs_distant_exp_2", "sfx_tail_heavy_valley", 15.0)
+    dexp1_blast = dexp1[int(15.05 * HQ_SR) : min(dexp1.shape[0], int(18.60 * HQ_SR))]
+    dexp2_decay = dexp2[int(0.85 * HQ_SR) : min(dexp2.shape[0], int(4.20 * HQ_SR))]
 
-    # Outdoor tails (stereo 2.0-2.6s in HQ — 3 real acoustic reflection takes each!)
-    t_jg_1 = master_signal(to_stereo(extract_reverb_tail(ak_m2, HQ_SR, 46.0, 2.25, 18.0), 8.0), HQ_SR, target_peak_db=-1.5, hp_hz=55.0, lp_hz=4200.0, fade_in_ms=16.0, fade_out_ms=110.0)
-    t_jg_2 = master_signal(to_stereo(extract_reverb_tail(dist_g1, HQ_SR, 38.0, 2.20, 18.0), 9.0), HQ_SR, target_peak_db=-1.5, hp_hz=55.0, lp_hz=3900.0, fade_in_ms=16.0, fade_out_ms=110.0)
-    t_jg_3 = master_signal(to_stereo(extract_reverb_tail(dist_g2, HQ_SR, 40.0, 2.15, 18.0), 10.0), HQ_SR, target_peak_db=-1.5, hp_hz=55.0, lp_hz=3800.0, fade_in_ms=16.0, fade_out_ms=110.0)
+    def _build_tail(
+        src: np.ndarray,
+        skip_ms: float,
+        dur_s: float,
+        tau_s: float,
+        widen_ms: float,
+        hp_hz: float,
+        lp_hz: float,
+        eq_bands: tuple[tuple[str, float, float, float], ...] = (),
+        pitch: float = 1.0,
+    ) -> np.ndarray:
+        raw_t = extract_reverb_tail(src, HQ_SR, skip_ms=skip_ms, dur_sec=dur_s, bloom_ms=35.0, tau_sec=tau_s)
+        if abs(pitch - 1.0) > 1e-3:
+            raw_t = pitch_shift_speed(raw_t, pitch, HQ_SR)[: int(HQ_SR * dur_s)]
+        st = to_stereo(raw_t, widen_ms, HQ_SR)
+        st = apply_exp_decay(st, HQ_SR, hold_sec=0.035, tau_sec=tau_s)
+        return master_signal(
+            st,
+            HQ_SR,
+            target_peak_db=-8.0,
+            hp_hz=hp_hz,
+            lp_hz=lp_hz,
+            lp_cascade=2,
+            eq_bands=eq_bands,
+            fade_in_ms=35.0,
+            fade_out_ms=min(140.0, dur_s * 220.0),
+        )
+
+    # 2a. sfx_tail_rifle_jungle (3 clean single-shot takes)
+    lib.usage.setdefault("fs_ak47_punchy_tail", set()).add("sfx_tail_rifle_jungle")
+    lib.usage.setdefault("fs_distant_gunshot_2", set()).add("sfx_tail_rifle_jungle")
+    lib.usage.setdefault("fs_ak47_metallic", set()).add("sfx_tail_rifle_jungle")
+    t_jg_1 = _build_tail(ak_m2, 160.0, 1.85, 0.24, 8.0, 65.0, 3400.0)
+    t_jg_2 = _build_tail(dist_g2, 150.0, 1.80, 0.24, 9.0, 65.0, 3200.0)
+    t_jg_3 = _build_tail(ak_m1, 130.0, 1.60, 0.23, 10.0, 65.0, 3300.0)
     put_sfx("sfx_tail_rifle_jungle", t_jg_1, [t_jg_2, t_jg_3])
 
-    t_ub_1 = master_signal(to_stereo(extract_reverb_tail(far_blk, HQ_SR, 38.0, 2.05, 14.0), 7.0), HQ_SR, target_peak_db=-1.5, hp_hz=65.0, lp_hz=5200.0, fade_in_ms=14.0, fade_out_ms=100.0)
-    t_ub_2 = master_signal(to_stereo(extract_reverb_tail(dist_g4, HQ_SR, 36.0, 2.00, 14.0), 7.0), HQ_SR, target_peak_db=-1.5, hp_hz=65.0, lp_hz=5000.0, fade_in_ms=14.0, fade_out_ms=100.0)
-    t_ub_3 = master_signal(to_stereo(extract_reverb_tail(ak_rng, HQ_SR, 42.0, 1.95, 14.0), 8.0), HQ_SR, target_peak_db=-1.5, hp_hz=65.0, lp_hz=4800.0, fade_in_ms=14.0, fade_out_ms=100.0)
+    # 2b. sfx_tail_rifle_urban (3 clean single-shot takes -- ZERO fs_ak47_far_block!)
+    lib.usage.setdefault("fs_gunshot_indoor_stairs", set()).add("sfx_tail_rifle_urban")
+    lib.usage.setdefault("fs_distant_gunshot_2", set()).add("sfx_tail_rifle_urban")
+    lib.usage.setdefault("fs_ak47_punchy_tail", set()).add("sfx_tail_rifle_urban")
+    t_ub_1 = _build_tail(ind_str, 130.0, 1.65, 0.22, 7.0, 75.0, 3800.0)
+    t_ub_2 = _build_tail(dist_g2, 140.0, 1.70, 0.23, 7.5, 75.0, 3600.0, eq_bands=(("peak", 900.0, 1.0, 2.0),))
+    t_ub_3 = _build_tail(ak_m2, 165.0, 1.70, 0.23, 8.0, 75.0, 3500.0)
     put_sfx("sfx_tail_rifle_urban", t_ub_1, [t_ub_2, t_ub_3])
 
-    dexp1, _ = lib.load("fs_distant_exp_1", "sfx_tail_heavy_valley", 15.0)
-    dexp2, _ = lib.load("fs_distant_exp_2", "sfx_tail_heavy_valley", 15.0)
-    t_hv_1 = master_signal(to_stereo(extract_reverb_tail(art_k, HQ_SR, 65.0, 2.65, 24.0), 11.0), HQ_SR, target_peak_db=-1.4, hp_hz=35.0, lp_hz=2600.0, fade_in_ms=20.0, fade_out_ms=130.0)
-    t_hv_2 = master_signal(to_stereo(extract_reverb_tail(dexp1, HQ_SR, 55.0, 2.55, 24.0), 11.0), HQ_SR, target_peak_db=-1.4, hp_hz=35.0, lp_hz=2400.0, fade_in_ms=20.0, fade_out_ms=130.0)
-    t_hv_3 = master_signal(to_stereo(extract_reverb_tail(dexp2, HQ_SR, 55.0, 2.50, 24.0), 12.0), HQ_SR, target_peak_db=-1.4, hp_hz=35.0, lp_hz=2300.0, fade_in_ms=20.0, fade_out_ms=130.0)
+    # 2c. sfx_tail_heavy_valley (3 clean single-blast decay takes)
+    lib.usage.setdefault("fs_cannon_exp_4", set()).add("sfx_tail_heavy_valley")
+    t_hv_1 = _build_tail(can_exp4, 180.0, 2.20, 0.26, 11.0, 38.0, 2200.0)
+    t_hv_2 = _build_tail(dexp2_decay, 100.0, 2.20, 0.26, 11.5, 38.0, 2100.0)
+    t_hv_3 = _build_tail(dexp1_blast, 120.0, 2.15, 0.26, 12.0, 38.0, 2000.0)
     put_sfx("sfx_tail_heavy_valley", t_hv_1, [t_hv_2, t_hv_3])
 
-    t_pi_1 = master_signal(to_stereo(extract_reverb_tail(pis_n, HQ_SR, 32.0, 1.55, 14.0), 6.0), HQ_SR, target_peak_db=-1.6, hp_hz=90.0, lp_hz=5400.0, fade_in_ms=14.0, fade_out_ms=80.0)
-    t_pi_2 = master_signal(to_stereo(extract_reverb_tail(dist_g3, HQ_SR, 32.0, 1.50, 14.0), 6.0), HQ_SR, target_peak_db=-1.6, hp_hz=90.0, lp_hz=5000.0, fade_in_ms=14.0, fade_out_ms=80.0)
-    t_pi_3 = master_signal(to_stereo(pitch_shift_speed(extract_reverb_tail(pis_n, HQ_SR, 30.0, 1.48, 14.0), 1.05, HQ_SR), 7.0), HQ_SR, target_peak_db=-1.6, hp_hz=90.0, lp_hz=5200.0, fade_in_ms=14.0, fade_out_ms=80.0)
+    # 2d. sfx_tail_pistol (3 clean single-shot takes)
+    lib.usage.setdefault("fs_pistol_9mm", set()).add("sfx_tail_pistol")
+    lib.usage.setdefault("fs_distant_gunshot_2", set()).add("sfx_tail_pistol")
+    t_pi_1 = _build_tail(pis_9, 135.0, 1.30, 0.20, 6.0, 100.0, 4200.0)
+    t_pi_2 = _build_tail(dist_g2, 155.0, 1.35, 0.21, 6.5, 100.0, 4000.0, pitch=1.14)
+    t_pi_3 = _build_tail(pis_9, 145.0, 1.28, 0.20, 7.0, 100.0, 4100.0, pitch=1.06)
     put_sfx("sfx_tail_pistol", t_pi_1, [t_pi_2, t_pi_3])
 
-    t_la_1 = master_signal(to_stereo(extract_reverb_tail(rk1, HQ_SR, 75.0, 2.35, 22.0), 9.0), HQ_SR, target_peak_db=-1.5, hp_hz=40.0, lp_hz=3000.0, fade_in_ms=18.0, fade_out_ms=115.0)
-    t_la_2 = master_signal(to_stereo(extract_reverb_tail(dexp2, HQ_SR, 60.0, 2.25, 22.0), 9.0), HQ_SR, target_peak_db=-1.5, hp_hz=40.0, lp_hz=2800.0, fade_in_ms=18.0, fade_out_ms=115.0)
-    t_la_3 = master_signal(to_stereo(extract_reverb_tail(rk2, HQ_SR, 65.0, 2.20, 22.0), 10.0), HQ_SR, target_peak_db=-1.5, hp_hz=40.0, lp_hz=2900.0, fade_in_ms=18.0, fade_out_ms=115.0)
+    # 2e. sfx_tail_launcher (3 clean single-launch/blast decay takes)
+    lib.usage.setdefault("fs_rocket_launch_2", set()).add("sfx_tail_launcher")
+    lib.usage.setdefault("fs_distant_exp_2", set()).add("sfx_tail_launcher")
+    lib.usage.setdefault("fs_rocket_launch_1", set()).add("sfx_tail_launcher")
+    t_la_1 = _build_tail(rk2, 240.0, 1.95, 0.25, 9.0, 45.0, 2600.0)
+    t_la_2 = _build_tail(dexp2_decay, 140.0, 2.00, 0.25, 9.5, 45.0, 2400.0)
+    t_la_3 = _build_tail(rk1, 220.0, 1.90, 0.25, 10.0, 45.0, 2500.0)
     put_sfx("sfx_tail_launcher", t_la_1, [t_la_2, t_la_3])
 
-    # 4 NEW Indoor reflection tails (real indoor shooting range & enclosed stairs reflections — 3 takes each!)
-    ti_r1 = master_signal(to_stereo(extract_reverb_tail(ind_takes[0], HQ_SR, 24.0, 1.30, 10.0), 5.0), HQ_SR, target_peak_db=-1.2, hp_hz=85.0, lp_hz=6800.0, eq_bands=(("peak", 620.0, 1.2, 2.2),), fade_in_ms=10.0, fade_out_ms=65.0)
-    ti_r2 = master_signal(to_stereo(extract_reverb_tail(ind_str, HQ_SR, 24.0, 1.30, 10.0), 6.0), HQ_SR, target_peak_db=-1.2, hp_hz=85.0, lp_hz=6400.0, eq_bands=(("peak", 580.0, 1.2, 2.2),), fade_in_ms=10.0, fade_out_ms=65.0)
-    ti_r3 = master_signal(to_stereo(extract_reverb_tail(ind_takes[min(1, len(ind_takes) - 1)], HQ_SR, 24.0, 1.28, 10.0), 5.0), HQ_SR, target_peak_db=-1.2, hp_hz=85.0, lp_hz=6600.0, eq_bands=(("peak", 600.0, 1.2, 2.2),), fade_in_ms=10.0, fade_out_ms=65.0)
+    # 2f. 4 Indoor reflection tails -- strictly from clean single-shot fs_gunshot_indoor_stairs (ZERO fs_ak47_indoor_range!)
+    ti_r1 = _build_tail(ind_str, 110.0, 1.25, 0.20, 5.0, 90.0, 4600.0, eq_bands=(("peak", 620.0, 1.2, 1.8),), pitch=0.96)
+    ti_r2 = _build_tail(ind_str, 110.0, 1.25, 0.20, 6.0, 90.0, 4500.0, eq_bands=(("peak", 580.0, 1.2, 1.8),), pitch=1.00)
+    ti_r3 = _build_tail(ind_str, 110.0, 1.22, 0.20, 7.0, 90.0, 4400.0, eq_bands=(("peak", 600.0, 1.2, 1.8),), pitch=1.04)
     put_sfx("sfx_tail_rifle_indoor", ti_r1, [ti_r2, ti_r3])
 
-    ti_h1 = master_signal(to_stereo(pitch_shift_speed(extract_reverb_tail(ind_takes[min(1, len(ind_takes) - 1)], HQ_SR, 26.0, 1.45, 12.0), 0.86, HQ_SR), 6.0), HQ_SR, target_peak_db=-1.1, hp_hz=55.0, lp_hz=5200.0, eq_bands=(("peak", 320.0, 1.0, 2.8),), fade_in_ms=12.0, fade_out_ms=75.0)
-    ti_h2 = master_signal(to_stereo(pitch_shift_speed(extract_reverb_tail(ind_str, HQ_SR, 26.0, 1.45, 12.0), 0.84, HQ_SR), 7.0), HQ_SR, target_peak_db=-1.1, hp_hz=55.0, lp_hz=5000.0, fade_in_ms=12.0, fade_out_ms=75.0)
-    ti_h3 = master_signal(to_stereo(pitch_shift_speed(extract_reverb_tail(ind_takes[min(2, len(ind_takes) - 1)], HQ_SR, 26.0, 1.42, 12.0), 0.88, HQ_SR), 6.0), HQ_SR, target_peak_db=-1.1, hp_hz=55.0, lp_hz=5100.0, fade_in_ms=12.0, fade_out_ms=75.0)
+    lib.usage.setdefault("fs_gunshot_indoor_stairs", set()).add("sfx_tail_heavy_indoor")
+    ti_h1 = _build_tail(ind_str, 110.0, 1.40, 0.22, 6.0, 60.0, 3800.0, eq_bands=(("peak", 320.0, 1.0, 2.2),), pitch=0.86)
+    ti_h2 = _build_tail(ind_str, 110.0, 1.40, 0.22, 7.0, 60.0, 3600.0, eq_bands=(("peak", 300.0, 1.0, 2.2),), pitch=0.82)
+    ti_h3 = _build_tail(ind_str, 110.0, 1.38, 0.22, 6.5, 60.0, 3700.0, eq_bands=(("peak", 340.0, 1.0, 2.2),), pitch=0.89)
     put_sfx("sfx_tail_heavy_indoor", ti_h1, [ti_h2, ti_h3])
 
-    ti_p1 = master_signal(to_stereo(pitch_shift_speed(extract_reverb_tail(ind_str, HQ_SR, 20.0, 1.05, 8.0), 1.14, HQ_SR), 4.0), HQ_SR, target_peak_db=-1.4, hp_hz=120.0, lp_hz=7600.0, fade_in_ms=8.0, fade_out_ms=55.0)
-    ti_p2 = master_signal(to_stereo(pitch_shift_speed(extract_reverb_tail(ind_takes[0], HQ_SR, 20.0, 1.00, 8.0), 1.16, HQ_SR), 4.0), HQ_SR, target_peak_db=-1.4, hp_hz=120.0, lp_hz=7400.0, fade_in_ms=8.0, fade_out_ms=55.0)
-    ti_p3 = master_signal(to_stereo(pitch_shift_speed(extract_reverb_tail(ind_takes[min(1, len(ind_takes) - 1)], HQ_SR, 20.0, 1.00, 8.0), 1.12, HQ_SR), 5.0), HQ_SR, target_peak_db=-1.4, hp_hz=120.0, lp_hz=7200.0, fade_in_ms=8.0, fade_out_ms=55.0)
+    lib.usage.setdefault("fs_gunshot_indoor_stairs", set()).add("sfx_tail_pistol_indoor")
+    ti_p1 = _build_tail(ind_str, 105.0, 1.02, 0.18, 4.0, 125.0, 5000.0, pitch=1.14)
+    ti_p2 = _build_tail(ind_str, 105.0, 1.00, 0.18, 4.5, 125.0, 4800.0, pitch=1.10)
+    ti_p3 = _build_tail(ind_str, 105.0, 1.00, 0.18, 5.0, 125.0, 4900.0, pitch=1.18)
     put_sfx("sfx_tail_pistol_indoor", ti_p1, [ti_p2, ti_p3])
 
-    ti_l1 = master_signal(to_stereo(pitch_shift_speed(extract_reverb_tail(ind_takes[min(2, len(ind_takes) - 1)], HQ_SR, 28.0, 1.55, 14.0), 0.78, HQ_SR), 7.0), HQ_SR, target_peak_db=-1.1, hp_hz=45.0, lp_hz=4200.0, eq_bands=(("peak", 210.0, 1.0, 3.0),), fade_in_ms=14.0, fade_out_ms=85.0)
-    ti_l2 = master_signal(to_stereo(pitch_shift_speed(extract_reverb_tail(ind_str, HQ_SR, 28.0, 1.50, 14.0), 0.76, HQ_SR), 7.0), HQ_SR, target_peak_db=-1.1, hp_hz=45.0, lp_hz=4000.0, fade_in_ms=14.0, fade_out_ms=85.0)
-    ti_l3 = master_signal(to_stereo(pitch_shift_speed(extract_reverb_tail(ind_takes[min(3, len(ind_takes) - 1)], HQ_SR, 28.0, 1.48, 14.0), 0.80, HQ_SR), 8.0), HQ_SR, target_peak_db=-1.1, hp_hz=45.0, lp_hz=4100.0, fade_in_ms=14.0, fade_out_ms=85.0)
+    lib.usage.setdefault("fs_gunshot_indoor_stairs", set()).add("sfx_tail_launcher_indoor")
+    ti_l1 = _build_tail(ind_str, 115.0, 1.50, 0.23, 7.0, 48.0, 3200.0, eq_bands=(("peak", 210.0, 1.0, 2.4),), pitch=0.78)
+    ti_l2 = _build_tail(ind_str, 115.0, 1.48, 0.23, 7.5, 48.0, 3000.0, eq_bands=(("peak", 200.0, 1.0, 2.4),), pitch=0.75)
+    ti_l3 = _build_tail(ind_str, 115.0, 1.45, 0.23, 8.0, 48.0, 3100.0, eq_bands=(("peak", 220.0, 1.0, 2.4),), pitch=0.81)
     put_sfx("sfx_tail_launcher_indoor", ti_l1, [ti_l2, ti_l3])
 
     # ------------------------------------------------------------------
@@ -1137,6 +1495,8 @@ def build_all_mastered_assets(lib: CC0Library) -> tuple[dict[str, np.ndarray], d
     exp_dod, _ = lib.load("fs_explosive_dod", "sfx_explosion_heavy", 10.0)
     exp_med, _ = lib.load("fs_explosion_medium", "sfx_explosion_frag", 10.0)
     exp_wav, _ = lib.load("fs_explosion_wav", "sfx_explosion_frag", 10.0)
+    art_k, _ = lib.load("fs_artillery_k55", "sfx_explosion_artillery", 22.0)
+    art_takes = extract_takes(to_mono(art_k), HQ_SR, max_takes=4, min_gap_sec=0.8, take_dur_sec=1.9, pre_ms=1.0)
 
     exp_eq = (("peak", 68.0, 0.85, 3.2), ("peak", 2100.0, 0.9, 1.8))
     frag_set = [
@@ -1160,7 +1520,7 @@ def build_all_mastered_assets(lib: CC0Library) -> tuple[dict[str, np.ndarray], d
     mort1, _ = lib.load("fs_mortar_in_1", "sfx_mortar_whistle", 8.0)
     mort2, _ = lib.load("fs_mortar_in_2", "sfx_mortar_whistle", 8.0)
     mort3, _ = lib.load("fs_mortar_in_3", "sfx_mortar_whistle", 8.0)
-    mort_m = [master_signal(to_stereo(trim_tight_onset(s, HQ_SR, 2.05, pre_ms=4.0), 4.0), HQ_SR, target_peak_db=-1.2, hp_hz=180.0, fade_in_ms=15.0, fade_out_ms=45.0) for s in (mort1, mort2, mort3)]
+    mort_m = [master_signal(to_stereo(trim_tight_onset(s, HQ_SR, 2.05, pre_ms=4.0, thresh_ratio=0.05), 4.0), HQ_SR, target_peak_db=-1.2, hp_hz=180.0, fade_in_ms=15.0, fade_out_ms=45.0) for s in (mort1, mort2, mort3)]
     put_sfx("sfx_mortar_whistle", mort_m[0], mort_m[1:3])
 
     deb_st, _ = lib.load("fs_debris_stones", "sfx_debris_fall_dirt", 20.0)
@@ -1273,8 +1633,8 @@ def build_all_mastered_assets(lib: CC0Library) -> tuple[dict[str, np.ndarray], d
     brip, _ = lib.load("fs_bandage_rip", "sfx_bandage", 5.0)
     crip, _ = lib.load("fs_cloth_rip", "sfx_bandage", 5.0)
 
-    put_sfx("sfx_breath_heavy", master_signal(trim_tight_onset(to_mono(br1), HQ_SR, 1.65, pre_ms=8.0), HQ_SR, target_peak_db=-2.0, hp_hz=120.0, lp_hz=6500.0, fade_in_ms=15.0, fade_out_ms=45.0))
-    put_sfx("sfx_breath_exhale", master_signal(trim_tight_onset(to_mono(br_ex), HQ_SR, 0.95, pre_ms=8.0), HQ_SR, target_peak_db=-2.2, hp_hz=120.0, lp_hz=6000.0, fade_in_ms=12.0, fade_out_ms=38.0))
+    put_sfx("sfx_breath_heavy", master_signal(trim_tight_onset(to_mono(br1), HQ_SR, 1.65, pre_ms=8.0, thresh_ratio=0.05), HQ_SR, target_peak_db=-2.0, hp_hz=120.0, lp_hz=6500.0, fade_in_ms=15.0, fade_out_ms=45.0))
+    put_sfx("sfx_breath_exhale", master_signal(trim_tight_onset(to_mono(br_ex), HQ_SR, 0.95, pre_ms=8.0, thresh_ratio=0.05), HQ_SR, target_peak_db=-2.2, hp_hz=120.0, lp_hz=6000.0, fade_in_ms=12.0, fade_out_ms=38.0))
 
     pg_takes1 = extract_takes(to_mono(pg1), HQ_SR, max_takes=3, min_gap_sec=0.4, take_dur_sec=0.45)
     pg_takes2 = extract_takes(to_mono(pg2), HQ_SR, max_takes=3, min_gap_sec=0.4, take_dur_sec=0.60)
@@ -1354,8 +1714,8 @@ def build_all_mastered_assets(lib: CC0Library) -> tuple[dict[str, np.ndarray], d
     bf2, _ = lib.load("fs_battlefield_2", "sfx_distant_rifle_skirmish", 48.0)
     put_sfx(
         "sfx_distant_artillery",
-        master_signal(to_stereo(trim_tight_onset(dexp1, HQ_SR, 2.80, pre_ms=8.0), 8.0), HQ_SR, target_peak_db=-1.3, hp_hz=28.0, lp_hz=950.0, fade_in_ms=12.0, fade_out_ms=110.0),
-        [master_signal(to_stereo(trim_tight_onset(dexp2, HQ_SR, 2.75, pre_ms=8.0), 8.0), HQ_SR, target_peak_db=-1.3, hp_hz=28.0, lp_hz=900.0, fade_in_ms=12.0, fade_out_ms=110.0)],
+        master_signal(to_stereo(trim_tight_onset(dexp1[: int(15.0 * HQ_SR)], HQ_SR, 2.80, pre_ms=8.0, thresh_ratio=0.05), 8.0), HQ_SR, target_peak_db=-1.3, hp_hz=28.0, lp_hz=950.0, fade_in_ms=12.0, fade_out_ms=110.0),
+        [master_signal(to_stereo(trim_tight_onset(dexp2, HQ_SR, 2.75, pre_ms=8.0, thresh_ratio=0.05), 8.0), HQ_SR, target_peak_db=-1.3, hp_hz=28.0, lp_hz=900.0, fade_in_ms=12.0, fade_out_ms=110.0)],
     )
     bf_bursts = extract_takes(bf2, HQ_SR, max_takes=4, min_gap_sec=1.5, take_dur_sec=2.25, thresh_ratio=0.28)
     put_sfx(
@@ -1629,17 +1989,17 @@ def export_base_and_hq(
         arr_b = make_seamless_loop(resample_audio(to_mono(arr_hq), HQ_SR, BASE_SR), b_dur, BASE_SR, xfade_sec=1.4)
         base_bytes += write_wav_pcm16(base_dir / f"{key}.wav", arr_b, BASE_SR)
 
-    # 4. Write pack_meta.json & audio_hq_manifest.json (v2.0.1, 0-Emoji, tts_vo_enabled=false)
+    # 4. Write pack_meta.json & audio_hq_manifest.json (v2.0.2, 0-Emoji, tts_vo_enabled=false)
     pack_meta = {
         "id": "pack_audio_hq",
         "title_vi": "Gói Âm Thanh Chiến Trường Thực Tế HQ (44.1 kHz)",
         "description_vi": (
-            "100% âm thanh thu âm thực tế chuẩn CC0 độ phân giải 44.1 kHz stereo (bản nâng cấp sạch nhiễu v2.0.1): "
-            "nhiều bản thu đạn nổ AK-47/RPD/K54/DShK/B41/M79/T-54 thật uy lực, vỏ đạn đồng rơi thật, "
-            "vang nội thất và cự ly xa, gió rừng nhiệt đới êm dịu, bộ đàm PRC-25 gọn sắc và nhạc tác chiến sạch dải trầm."
+            "100% âm thanh thu âm thực tế chuẩn CC0 độ phân giải 44.1 kHz stereo (bản nâng cấp phát đơn sạch v2.0.2): "
+            "phát đơn AK-47/RPD/K54/DShK/B41/M79/T-54 đồng nhất uy lực không lẫn loạt liên thanh, "
+            "đuôi vang mượt tự nhiên, lẫy khóa nòng thép gọn sắc, gió rừng êm dịu và nhạc tác chiến sạch dải trầm."
         ),
         "category": "audio",
-        "version": "2.0.1",
+        "version": "2.0.2",
         "replace_files": True,
         "required_for_chapters": [],
     }
@@ -1648,7 +2008,7 @@ def export_base_and_hq(
     manifest_v2 = {
         "format_version": 2,
         "pack_id": "pack_audio_hq",
-        "pack_version": "2.0.1",
+        "pack_version": "2.0.2",
         "sample_rate_hz": HQ_SR,
         "source_type": "real_recordings_mastered",
         "tts_vo_enabled": False,
@@ -1665,7 +2025,7 @@ def export_base_and_hq(
     total_hq = hq_sfx_bytes + hq_var_bytes + hq_loop_bytes
     print(f"[BASE] Wrote {len(ALL_109_KEYS)} Base 22.05 kHz WAVs ({base_bytes / 1048576.0:.2f} MB) -> {base_dir}")
     print(
-        f"[HQ v2.0.1] Wrote {len(sfx_overrides)} sfx WAVs ({hq_sfx_bytes / 1048576.0:.2f} MB) + "
+        f"[HQ v2.0.2] Wrote {len(sfx_overrides)} sfx WAVs ({hq_sfx_bytes / 1048576.0:.2f} MB) + "
         f"{var_count} variant WAVs ({hq_var_bytes / 1048576.0:.2f} MB) + "
         f"{len(ambience_manifest)} stereo OGG loops ({hq_loop_bytes / 1048576.0:.2f} MB) "
         f"= {total_hq / 1048576.0:.2f} MB total -> {pack_dir}"
@@ -1683,16 +2043,17 @@ def export_base_and_hq(
 def write_licenses_ledger(lib: CC0Library, out_path: Path) -> None:
     """Write strictly 0-Emoji CC0 / Public Domain provenance ledger docs/studio/AUDIO_LICENSES.md."""
     lines = [
-        "# Audio License & Real-World Recording Provenance Ledger (v3.10.0)",
+        "# Audio License & Real-World Recording Provenance Ledger (v3.10.2)",
         "",
-        "All 109 Base IPA WAV assets (`assets/audio/*.wav`) and all `pack_audio_hq` `v2.0.0`",
+        "All 109 Base IPA WAV assets (`assets/audio/*.wav`) and all `pack_audio_hq` `v2.0.2`",
         "assets (`assets/packs/pack_audio_hq/`) are mastered exclusively from verified",
         "**CC0 1.0 Universal (Public Domain Dedication)** or **Public Domain** real-world",
-        "recordings. Zero synthetic toy weapons and zero robotic TTS voiceovers are shipped.",
+        "recordings. Zero synthetic toy weapons, zero full-auto burst single-shot files,",
+        "and zero robotic TTS voiceovers are shipped.",
         "",
         "## Mastering Pipeline",
         "- Acquisition & License Gate: `tools/audio/fetch_real_cc0_audio.py` (hard-rejects any Freesound page missing `creativecommons.org/publicdomain/zero/1.0`).",
-        "- Studio Mastering & Slicing: `tools/audio/master_aaa_audio.py` (causal RBJ biquad EQ, anti-aliased resampling, onset slicing, equal-power stereo loop crossfading, true-peak ceiling `<= -0.8 dBFS`).",
+        "- Studio Mastering & Slicing: `tools/audio/master_aaa_audio.py` (causal RBJ biquad EQ, anti-aliased resampling, tight onset slicing, monotonic exponential tail decay, equal-power stereo loop crossfading, automated single-shot & spectral audit).",
         "",
         "## Verified CC0 / Public Domain Source Registry",
         "",
@@ -1717,6 +2078,174 @@ def write_licenses_ledger(lib: CC0Library, out_path: Path) -> None:
     print(f"[LICENSES] Wrote {len(used_keys)} verified CC0 provenance rows -> {out_path}")
 
 
+def run_single_shot_and_tail_audit(base_dir: Path, pack_dir: Path, lib: CC0Library) -> list[str]:
+    """Strict v3.10.2 automated audit verifying single-shot purity, onset, AKM RMS, mech clicks, tails & spectral guards."""
+    failures: list[str] = []
+
+    # 1. Structural & provenance checks
+    if (pack_dir / "vo").exists():
+        failures.append("PACK: Legacy TTS folder pack_audio_hq/vo/ must not exist")
+    banned_used = sorted(set(lib.usage.keys()) & set(BANNED_CC0_SOURCES))
+    if banned_used:
+        failures.append(f"PROVENANCE: Permanently banned sources were loaded: {banned_used}")
+
+    base_wavs = sorted(base_dir.glob("*.wav"))
+    hq_sfx = sorted((pack_dir / "sfx").glob("*.wav"))
+    hq_vars = sorted((pack_dir / "variants").glob("*.wav"))
+    hq_ambs = sorted((pack_dir / "ambience").glob("*.ogg"))
+    pack_non_import = [
+        p for p in pack_dir.rglob("*")
+        if p.is_file() and p.suffix.lower() not in (".import", ".uid")
+    ]
+    if len(base_wavs) != 109:
+        failures.append(f"COUNT: Expected 109 Base WAVs, got {len(base_wavs)}")
+    if len(hq_sfx) != 99 or len(hq_vars) != 146 or len(hq_ambs) != 10:
+        failures.append(f"COUNT: Expected HQ 99/146/10 (255), got {len(hq_sfx)}/{len(hq_vars)}/{len(hq_ambs)}")
+    if len(pack_non_import) != 257:
+        failures.append(f"COUNT: Expected 257 pack files (255 audio + 2 JSON), got {len(pack_non_import)}")
+
+    pm = json.loads((pack_dir / "pack_meta.json").read_text(encoding="utf-8"))
+    mf = json.loads((pack_dir / "audio_hq_manifest.json").read_text(encoding="utf-8"))
+    if pm.get("version") != "2.0.2" or mf.get("pack_version") != "2.0.2":
+        failures.append(f"VERSION: Expected 2.0.2, got pack_meta={pm.get('version')} manifest={mf.get('pack_version')}")
+
+    firearm_prefixes = (
+        "sfx_akm_shot",
+        "sfx_rpd_shot",
+        "sfx_dshk_shot",
+        "sfx_k54_shot",
+        "sfx_m79_shot",
+    )
+
+    def _window_metrics(mono: np.ndarray, sr: int, cutoff_s: float) -> tuple[float, float]:
+        """Return (max_peak_ratio_after_cutoff, max_10ms_rms_ratio_after_cutoff)."""
+        pk_all = float(np.max(np.abs(mono))) + 1e-12
+        win = max(16, int(sr * 0.010))
+        n_w = len(mono) // win
+        if n_w < 1:
+            return 0.0, 0.0
+        frames = mono[: n_w * win].reshape(n_w, win)
+        w_rms = np.sqrt(np.mean(frames * frames, axis=1))
+        max_rms_all = float(np.max(w_rms)) + 1e-12
+        c_samp = int(sr * cutoff_s)
+        c_win = int(math.ceil(cutoff_s / 0.010))
+        if c_samp >= len(mono) or c_win >= n_w:
+            return 0.0, 0.0
+        pk_after = float(np.max(np.abs(mono[c_samp:]))) / pk_all
+        rms_after = float(np.max(w_rms[c_win:])) / max_rms_all
+        return pk_after, rms_after
+
+    def _audit_file(path: Path, scope: str) -> dict[str, float]:
+        arr, sr = decode_audio(path, max_sec=60.0)
+        mono = to_mono(arr)
+        dur = len(mono) / float(sr)
+        pk_true = float(np.max(np.abs(arr))) if arr.size else 0.0
+        pk = float(np.max(np.abs(mono))) if mono.size else 0.0
+        rms = float(np.sqrt(np.mean(mono * mono))) if mono.size else 0.0
+        pk_db = 20.0 * math.log10(max(pk_true, 1e-12))
+        rms_db = 20.0 * math.log10(max(rms, 1e-12))
+        pk_ms = (float(np.argmax(np.abs(mono))) / float(sr) * 1000.0) if mono.size else 0.0
+        stem = path.stem
+        tag = f"{scope}/{path.name}"
+
+        if pk_true >= 0.99:
+            failures.append(f"CLIP: {tag} peak={pk_true:.4f} (>= 0.99)")
+        if pk_true < 0.005 or rms < 0.00015:
+            failures.append(f"SILENT: {tag} peak={pk_true:.5f} rms={rms:.5f}")
+
+        # Single-shot firearms + variants + far
+        if any(stem.startswith(pref) for pref in firearm_prefixes):
+            a150_pk, a150_rms = _window_metrics(mono, sr, 0.150)
+            if pk_ms > 35.0:
+                failures.append(f"ONSET: {tag} peak_ms={pk_ms:.1f}ms (> 35.0ms)")
+            if a150_pk >= 0.48 or a150_rms >= 0.48:
+                failures.append(f"BURST: {tag} after_150ms pk={a150_pk:.2f} rms10={a150_rms:.2f} (>= 0.48)")
+            if stem == "sfx_akm_shot" or stem.startswith("sfx_akm_shot_v"):
+                if not (-17.5 <= rms_db <= -11.5):
+                    failures.append(f"AKM_RMS: {tag} rms={rms_db:.2f} dBFS outside [-17.5, -11.5]")
+
+        # Mechanical bolt clicks
+        if stem.startswith("sfx_") and ("_mech" in stem):
+            if dur > 0.11:
+                failures.append(f"MECH_DUR: {tag} dur={dur:.3f}s (> 0.11s)")
+            if pk_ms > 15.0:
+                failures.append(f"MECH_ONSET: {tag} peak_ms={pk_ms:.1f}ms (> 15.0ms)")
+
+        # Pure smooth decay tails
+        if stem.startswith("sfx_tail_"):
+            a260_pk, a260_rms = _window_metrics(mono, sr, 0.260)
+            if pk_db > -7.0:
+                failures.append(f"TAIL_LOUD: {tag} peak={pk_db:.2f} dBFS (> -7.0 dBFS)")
+            if a260_pk >= 0.55 or a260_rms >= 0.55:
+                failures.append(f"TAIL_SPIKE: {tag} after_260ms pk={a260_pk:.2f} rms10={a260_rms:.2f} (>= 0.55)")
+
+        # v3.10.1 ambience/music spectral guards
+        if stem in ("amb_jungle_border", "amb_jungle_insects", "mus_stealth_loop", "mus_combat_loop", "amb_tinnitus_loop"):
+            spec = np.abs(np.fft.rfft(mono)) ** 2
+            freqs = np.fft.rfftfreq(len(mono), 1.0 / sr)
+            tot = float(np.sum(spec)) + 1e-12
+            if stem in ("amb_jungle_border", "amb_jungle_insects"):
+                hi_pct = float(np.sum(spec[(freqs >= 3500.0) & (freqs <= 10000.0)])) / tot * 100.0
+                if hi_pct > 1.0:
+                    failures.append(f"SPECTRAL_AMB: {tag} 3.5-10kHz={hi_pct:.2f}% (> 1.0%)")
+            elif stem in ("mus_stealth_loop", "mus_combat_loop"):
+                sub_pct = float(np.sum(spec[freqs < 80.0])) / tot * 100.0
+                if sub_pct > 2.0:
+                    failures.append(f"SPECTRAL_MUS: {tag} <80Hz={sub_pct:.2f}% (> 2.0%)")
+            elif stem == "amb_tinnitus_loop":
+                if pk_db > -14.0:
+                    failures.append(f"TINNITUS_PK: {tag} peak={pk_db:.2f} dBFS (> -14.0 dBFS)")
+
+        a150_p, _ = _window_metrics(mono, sr, 0.150)
+        a260_p, _ = _window_metrics(mono, sr, 0.260)
+        return {
+            "dur_s": round(dur, 3),
+            "peak_db": round(pk_db, 2),
+            "rms_db": round(rms_db, 2),
+            "peak_ms": round(pk_ms, 1),
+            "max_after_150ms": round(a150_p, 3),
+            "max_after_260ms": round(a260_p, 3),
+        }
+
+    print("[AUDIT] Running strict v3.10.2 Single-Shot, Tight-Onset, Mech, Smooth-Tail & Spectral Audit...")
+    hq_report: dict[str, dict[str, float]] = {}
+    for p in base_wavs:
+        _audit_file(p, "base")
+    for p in hq_sfx:
+        hq_report[p.stem] = _audit_file(p, "hq/sfx")
+    for p in hq_vars:
+        hq_report[p.stem] = _audit_file(p, "hq/variants")
+    for p in hq_ambs:
+        hq_report[p.stem] = _audit_file(p, "hq/ambience")
+
+    # Print telemetry summary for key combat assets
+    print("[AUDIT] --- Key v3.10.2 HQ Single-Shot, Mech & Tail Telemetry ---")
+    focus_prefixes = (
+        "sfx_akm_shot", "sfx_rpd_shot", "sfx_dshk_shot", "sfx_k54_shot",
+        "sfx_m79_shot", "sfx_b41_launch", "sfx_tank_cannon",
+        "sfx_akm_mech", "sfx_rpd_mech", "sfx_dshk_mech", "sfx_k54_mech", "sfx_m79_mech", "sfx_b41_mech",
+        "sfx_tail_",
+    )
+    for stem in sorted(hq_report.keys()):
+        if any(stem.startswith(fp) for fp in focus_prefixes):
+            m = hq_report[stem]
+            print(
+                f"  {stem:32s} dur={m['dur_s']:5.3f}s pk={m['peak_db']:6.2f}dB rms={m['rms_db']:6.2f}dB "
+                f"pk_ms={m['peak_ms']:5.1f}ms a150={m['max_after_150ms']:.3f} a260={m['max_after_260ms']:.3f}"
+            )
+
+    if failures:
+        print(f"[AUDIT] FAILED with {len(failures)} violation(s):")
+        for f in failures:
+            print(f"  FAIL: {f}")
+    else:
+        print(
+            f"[AUDIT] PASS: 0 violations across {len(base_wavs)} Base WAVs + "
+            f"{len(hq_sfx) + len(hq_vars) + len(hq_ambs)} HQ files (257 pack files, 0 banned sources, 0 TTS)."
+        )
+    return failures
+
+
 def write_audition_board(
     before_dir: Path,
     base_dir: Path,
@@ -1724,18 +2253,25 @@ def write_audition_board(
     metrics_hq: dict[str, dict[str, float]],
     out_html: Path,
 ) -> None:
-    """Generate interactive Before (v3.7.0) vs After (v3.10.0 Base & HQ 44.1 kHz) HTML5 Audition Board."""
+    """Generate interactive Before (v3.7.0) vs After (v3.10.2 Base & HQ 44.1 kHz) HTML5 Audition Board."""
     showcase = [
-        ("sfx_akm_shot", "AK-47 / AKM 7.62x39mm (Hero Close)", "sfx/sfx_akm_shot.wav", "sfx_akm_shot.wav"),
-        ("sfx_akm_shot_far", "AK-47 Distant Report (NEW Far Layer)", "sfx/sfx_akm_shot_far.wav", ""),
-        ("sfx_tail_rifle_indoor", "AK-47 Indoor Room Reflections (NEW)", "sfx/sfx_tail_rifle_indoor.wav", ""),
-        ("sfx_akm_mech", "AKM Mechanical Steel Bolt Action", "sfx/sfx_akm_mech.wav", "sfx_akm_mech.wav"),
-        ("sfx_rpd_shot", "RPD 7.62x39mm Belt-Fed LMG", "sfx/sfx_rpd_shot.wav", "sfx_rpd_shot.wav"),
-        ("sfx_k54_shot", "K54 / TT-33 7.62x25mm Pistol", "sfx/sfx_k54_shot.wav", "sfx_k54_shot.wav"),
-        ("sfx_dshk_shot", "DShK 12.7x108mm Heavy MG", "sfx/sfx_dshk_shot.wav", "sfx_dshk_shot.wav"),
-        ("sfx_m79_shot", "M79 40mm Grenade Launcher", "sfx/sfx_m79_shot.wav", "sfx_m79_shot.wav"),
+        ("sfx_akm_shot", "AK-47 / AKM 7.62x39mm (Hero Take 1 - Clean Single)", "sfx/sfx_akm_shot.wav", "sfx_akm_shot.wav"),
+        ("sfx_akm_shot_v2", "AK-47 / AKM 7.62x39mm (Variant v2 - Clean Single)", "variants/sfx_akm_shot_v2.wav", ""),
+        ("sfx_akm_shot_v3", "AK-47 / AKM 7.62x39mm (Variant v3 - Clean Single)", "variants/sfx_akm_shot_v3.wav", ""),
+        ("sfx_akm_shot_v4", "AK-47 / AKM 7.62x39mm (Variant v4 - Clean Single)", "variants/sfx_akm_shot_v4.wav", ""),
+        ("sfx_akm_shot_v5", "AK-47 / AKM 7.62x39mm (Variant v5 - Clean Single)", "variants/sfx_akm_shot_v5.wav", ""),
+        ("sfx_akm_shot_v6", "AK-47 / AKM 7.62x39mm (Variant v6 - Clean Single)", "variants/sfx_akm_shot_v6.wav", ""),
+        ("sfx_akm_shot_far", "AK-47 Distant Report (Clean Single Far)", "sfx/sfx_akm_shot_far.wav", ""),
+        ("sfx_akm_mech", "AKM Mechanical Steel Bolt Click (<= 0.085s)", "sfx/sfx_akm_mech.wav", "sfx_akm_mech.wav"),
+        ("sfx_tail_rifle_jungle", "Rifle Jungle Smooth Decay Tail (-8.0 dBFS)", "sfx/sfx_tail_rifle_jungle.wav", ""),
+        ("sfx_tail_rifle_urban", "Rifle Urban Smooth Decay Tail (-8.0 dBFS)", "sfx/sfx_tail_rifle_urban.wav", ""),
+        ("sfx_tail_rifle_indoor", "Rifle Indoor Smooth Decay Tail (-8.0 dBFS)", "sfx/sfx_tail_rifle_indoor.wav", ""),
+        ("sfx_rpd_shot", "RPD 7.62x39mm Belt-Fed LMG (Clean Single)", "sfx/sfx_rpd_shot.wav", "sfx_rpd_shot.wav"),
+        ("sfx_k54_shot", "K54 / TT-33 7.62x25mm Pistol (Clean Single)", "sfx/sfx_k54_shot.wav", "sfx_k54_shot.wav"),
+        ("sfx_dshk_shot", "DShK 12.7x108mm Heavy MG (Clean Single)", "sfx/sfx_dshk_shot.wav", "sfx_dshk_shot.wav"),
+        ("sfx_m79_shot", "M79 40mm Grenade Launcher (Clean Single)", "sfx/sfx_m79_shot.wav", "sfx_m79_shot.wav"),
         ("sfx_b41_launch", "B41 / RPG-7 Anti-Armor Launch", "sfx/sfx_b41_launch.wav", "sfx_b41_launch.wav"),
-        ("sfx_tank_cannon", "T-54 100mm Tank Cannon", "sfx/sfx_tank_cannon.wav", "sfx_tank_cannon.wav"),
+        ("sfx_tank_cannon", "T-54 100mm Tank Cannon (Clean Single Boom)", "sfx/sfx_tank_cannon.wav", "sfx_tank_cannon.wav"),
         ("sfx_shell_casing", "Real Brass Shell Casings (Concrete/Tiles)", "sfx/sfx_shell_casing.wav", "sfx_shell_casing.wav"),
         ("sfx_explosion_frag", "Fragmentation Grenade Blast", "sfx/sfx_explosion_frag.wav", "sfx_explosion_frag.wav"),
         ("sfx_explosion_heavy", "Heavy Ordinance Explosion", "sfx/sfx_explosion_heavy.wav", "sfx_explosion_heavy.wav"),
@@ -1745,10 +2281,10 @@ def write_audition_board(
         ("sfx_footstep", "Military Boot Footstep (Mud/Dirt)", "sfx/sfx_footstep.wav", "sfx_footstep.wav"),
         ("sfx_radio_beep", "PRC-25 Real Radio Roger Beep", "sfx/sfx_radio_beep.wav", "sfx_radio_beep.wav"),
         ("sfx_radio_static", "PRC-25 Real VHF Static Bed", "ambience/sfx_radio_static.ogg", "sfx_radio_static.wav"),
-        ("amb_jungle_border", "Borneo Rainforest Stereo Field Loop (40s)", "ambience/amb_jungle_border.ogg", "amb_jungle_border.wav"),
-        ("amb_weather_rain_heavy", "Tropical Monsoon Downpour Stereo Loop (38s)", "ambience/amb_weather_rain_heavy.ogg", "amb_weather_rain_heavy.wav"),
-        ("mus_stealth_loop", "CC0 Tactical Stealth Music Loop (36s)", "ambience/mus_stealth_loop.ogg", "mus_stealth_loop.wav"),
-        ("mus_combat_loop", "CC0 Combat War-Drums & Drones Loop (34s)", "ambience/mus_combat_loop.ogg", "mus_combat_loop.wav"),
+        ("amb_jungle_border", "Borneo Rainforest Stereo Field Loop (44s)", "ambience/amb_jungle_border.ogg", "amb_jungle_border.wav"),
+        ("amb_weather_rain_heavy", "Tropical Monsoon Downpour Stereo Loop (42s)", "ambience/amb_weather_rain_heavy.ogg", "amb_weather_rain_heavy.wav"),
+        ("mus_stealth_loop", "CC0 Tactical Stealth Music Loop (42s)", "ambience/mus_stealth_loop.ogg", "mus_stealth_loop.wav"),
+        ("mus_combat_loop", "CC0 Combat War-Drums & Drones Loop (40s)", "ambience/mus_combat_loop.ogg", "mus_combat_loop.wav"),
     ]
 
     def file_uri(p: Path) -> str:
@@ -1759,14 +2295,18 @@ def write_audition_board(
         before_path = before_dir / before_fn if before_fn else None
         base_path = base_dir / f"{key}.wav"
         hq_path = pack_dir / hq_rel
-        m = metrics_hq.get(key, {})
+        m = metrics_hq.get(key)
+        if m is None and hq_path.is_file():
+            arr_tmp, sr_tmp = decode_audio(hq_path, max_sec=10.0)
+            m = measure_metrics(arr_tmp, sr_tmp)
+        m = m or {}
         meta_str = f"Dur {m.get('dur_s', 0)}s | Peak {m.get('peak_db', 0)} dBFS | RMS {m.get('rms_db', 0)} dBFS | Crest {m.get('crest_db', 0)} dB | BW99 {int(m.get('bw99_hz', 0))} Hz"
         before_html = (
             f'<audio controls preload="none" src="{file_uri(before_path)}"></audio>'
             if (before_path and before_path.is_file())
-            else '<span class="tag-new">NEW IN v3.10.0</span>'
+            else '<span class="tag-new">v3.10.2 SINGLE-SHOT MASTER</span>'
         )
-        base_html = f'<audio controls preload="none" src="{file_uri(base_path)}"></audio>' if base_path.is_file() else "-"
+        base_html = f'<audio controls preload="none" src="{file_uri(base_path)}"></audio>' if base_path.is_file() else '<span class="tag-new">HQ VARIANT</span>'
         hq_html = f'<audio controls preload="none" src="{file_uri(hq_path)}"></audio>' if hq_path.is_file() else "-"
         rows.append(
             f"<tr><td><strong>{html_lib.escape(title)}</strong><div class='key'>{key}</div><div class='meta'>{meta_str}</div></td>"
@@ -1777,7 +2317,7 @@ def write_audition_board(
 <html lang="vi">
 <head>
 <meta charset="utf-8" />
-<title>Chien Truong Tay Nam 77-79 - v3.10.0 AAA Real-Recording Audio Audition Board</title>
+<title>Chien Truong Tay Nam 77-79 - v3.10.2 Single-Shot &amp; Smooth-Tail Audio Audition Board</title>
 <style>
   body {{ background: #101412; color: #e4e8e2; font-family: 'Segoe UI', system-ui, sans-serif; margin: 24px; }}
   h1 {{ color: #d8c382; margin-bottom: 6px; }}
@@ -1792,15 +2332,15 @@ def write_audition_board(
 </style>
 </head>
 <body>
-  <h1>v3.10.0 AAA Real-Recording Audio Audition Board</h1>
-  <p class="sub">Before (v3.7.0 Synthetic DSP) vs After (v3.10.0 Real CC0 Base 22.05 kHz &amp; HQ Pack v2.0.0 44.1 kHz Studio Masters - Zero Robotic TTS)</p>
+  <h1>v3.10.2 Clean Single-Shot &amp; Smooth-Tail Audio Audition Board</h1>
+  <p class="sub">Before (v3.7.0 Synthetic DSP) vs After (v3.10.2 Real CC0 Base 22.05 kHz &amp; HQ Pack v2.0.2 44.1 kHz Studio Masters - Zero Multi-Shot Bursts, Zero Robotic TTS)</p>
   <table>
     <thead>
       <tr>
         <th>Combat Audio Asset &amp; HQ Telemetry</th>
         <th>Before (v3.7.0 Synthetic)</th>
-        <th>After (v3.10.0 Base IPA 22 kHz)</th>
-        <th>After (v3.10.0 HQ Pack 44.1 kHz)</th>
+        <th>After (v3.10.2 Base IPA 22 kHz)</th>
+        <th>After (v3.10.2 HQ Pack v2.0.2 44.1 kHz)</th>
       </tr>
     </thead>
     <tbody>
@@ -1812,11 +2352,11 @@ def write_audition_board(
 """
     out_html.parent.mkdir(parents=True, exist_ok=True)
     out_html.write_text(doc, encoding="utf-8")
-    print(f"[AUDITION] Wrote interactive Before/After HTML5 audition board -> {out_html}")
+    print(f"[AUDITION] Wrote interactive v3.10.2 single-shot HTML5 audition board -> {out_html}")
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Master v3.10.0 real-world CC0 Base & HQ v2.0.0 audio assets.")
+    parser = argparse.ArgumentParser(description="Master v3.10.2 real-world CC0 Base & HQ v2.0.2 audio assets.")
     parser.add_argument("--raw-dir", default=str(DEFAULT_RAW_DIR))
     parser.add_argument("--base-dir", default=str(BASE_AUDIO_DIR))
     parser.add_argument("--pack-dir", default=str(HQ_PACK_DIR))
@@ -1825,18 +2365,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--audition-html", default=str(DEFAULT_AUDITION_HTML))
     args = parser.parse_args(argv)
 
+    base_dir = Path(args.base_dir).resolve()
+    pack_dir = Path(args.pack_dir).resolve()
     lib = CC0Library(Path(args.raw_dir).resolve())
     sfx, variants, loops = build_all_mastered_assets(lib)
-    summary = export_base_and_hq(sfx, variants, loops, Path(args.base_dir).resolve(), Path(args.pack_dir).resolve())
+    summary = export_base_and_hq(sfx, variants, loops, base_dir, pack_dir)
     write_licenses_ledger(lib, Path(args.licenses_md).resolve())
     write_audition_board(
         Path(args.before_dir).resolve(),
-        Path(args.base_dir).resolve(),
-        Path(args.pack_dir).resolve(),
+        base_dir,
+        pack_dir,
         summary["metrics_hq"],
         Path(args.audition_html).resolve(),
     )
-    print("[PASS] v3.10.1 AAA real-recording audio mastering pipeline complete!")
+    failures = run_single_shot_and_tail_audit(base_dir, pack_dir, lib)
+    if failures:
+        return 1
+    print("[PASS] v3.10.2 AAA single-shot & smooth-tail audio mastering pipeline complete!")
     return 0
 
 

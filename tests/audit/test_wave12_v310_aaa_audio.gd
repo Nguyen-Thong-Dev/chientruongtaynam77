@@ -1,7 +1,7 @@
 extends SceneTree
 
-# Official QA Gate 12 Master Suite -- V3.10.0 AAA Real-Recording Audio Overhaul,
-# HDR Dynamic Mixing, Indoor/Outdoor Acoustics & Close/Mid/Far Distance Layers.
+# Official QA Gate 12 Master Suite -- V3.10.2 AAA Real-Recording Audio Overhaul,
+# 6-Bus Player-Priority Mix, Fused Single-Shot Acoustics, HDR (-15 dB), Indoor/Outdoor & Far Layers.
 # Runs cleanly in BOTH Headless (--headless --audio-driver Dummy) and Live Vulkan modes.
 # Strictly isolates DLC writes to user://dlc_qa_wave12/, backs up/restores save & checkpoint paths,
 # verifies 0 TTS voiceovers, 0 orphan leaks, < 350 Live Vulkan Draw Calls, and always quits cleanly.
@@ -68,7 +68,7 @@ func _wait_sim_seconds(seconds: float) -> void:
 
 func _run() -> void:
 	var is_headless: bool = DisplayServer.get_name() == "headless"
-	print("=== QA GATE 12: V3.10.1 AAA REAL-RECORDING AUDIO, 5-BUS MIX, HDR, INDOOR & FAR ACOUSTICS (headless=%s) ===" % str(is_headless))
+	print("=== QA GATE 12: V3.10.2 AAA REAL-RECORDING AUDIO, 6-BUS PLAYER-PRIORITY MIX, FUSED SHOTS, HDR (-15 dB) & ACOUSTICS (headless=%s) ===" % str(is_headless))
 
 	await _wait_frames(3)
 
@@ -130,14 +130,14 @@ func _run() -> void:
 	var main_node: Node = null
 
 	# ==========================================================================
-	# SUITE 1 (TN-3A0) -- CONTRACTS, 5-BUS ARCHITECTURE, 109 REAL BASE WAVS & LEDGER
+	# SUITE 1 (TN-3A0 / v3.10.2) -- CONTRACTS, 6-BUS ARCHITECTURE, 109 REAL BASE WAVS & LEDGER
 	# ==========================================================================
-	print("[1/5] Suite 1 (TN-3A0 / v3.10.1): Audio Contracts, 5-Bus Mix, 109 Base WAVs & CC0 Ledger...")
+	print("[1/5] Suite 1 (TN-3A0 / v3.10.2): Audio Contracts, 6-Bus Player-Priority Mix, 109 Base WAVs & CC0 Ledger...")
 
 	_assert(
 		GameConstants.AUDIO_HQ_PACK_FORMAT_VERSION == 2
 		and GameConstants.AUDIO_HQ_PACK_MIN_FORMAT_VERSION == 2
-		and absf(GameConstants.AUDIO_HDR_DUCK_MAX_DB - (-12.0)) < 0.001
+		and absf(GameConstants.AUDIO_HDR_DUCK_MAX_DB - (-15.0)) < 0.001
 		and absf(GameConstants.AUDIO_HDR_ATTACK_SEC - 0.015) < 0.0001
 		and absf(GameConstants.AUDIO_HDR_RELEASE_SEC - 0.34) < 0.001
 		and absf(GameConstants.AUDIO_WEAPON_FAR_START_M - 28.0) < 0.001
@@ -145,29 +145,56 @@ func _run() -> void:
 		and absf(GameConstants.AUDIO_INDOOR_TAIL_GAIN_DB - 1.5) < 0.001
 		and GameConstants.AUDIO_BUS_MASTER == &"Master"
 		and GameConstants.AUDIO_BUS_WEAPONS == &"Weapons"
+		and GameConstants.AUDIO_BUS_AI_WEAPONS == &"AIWeapons"
 		and GameConstants.AUDIO_BUS_SFX == &"SFX"
 		and GameConstants.AUDIO_BUS_AMBIENCE == &"Ambience"
 		and GameConstants.AUDIO_BUS_MUSIC == &"Music"
-		and absf(GameConstants.AUDIO_WEAPONS_BUS_GAIN_DB - 3.0) < 0.001
-		and absf(GameConstants.AUDIO_AMBIENCE_BUS_GAIN_DB - (-6.0)) < 0.001
+		and absf(GameConstants.AUDIO_WEAPONS_BUS_GAIN_DB - 4.0) < 0.001
+		and absf(GameConstants.AUDIO_AI_WEAPONS_BUS_GAIN_DB - (-6.0)) < 0.001
+		and absf(GameConstants.AUDIO_AMBIENCE_BUS_GAIN_DB - (-12.0)) < 0.001
 		and absf(GameConstants.AUDIO_MUSIC_BUS_GAIN_DB - (-6.0)) < 0.001
 		and absf(GameConstants.AUDIO_AMBIENCE_HPF_HZ - 85.0) < 0.001
 		and absf(GameConstants.AUDIO_MUSIC_HPF_HZ - 80.0) < 0.001
 		and absf(GameConstants.AUDIO_RADIO_PTT_CARRIER_SEC - 0.12) < 0.001
 		and absf(GameConstants.AUDIO_RADIO_PTT_STATIC_DB - (-24.0)) < 0.001,
-		"GameConstants v3.10.1 frozen audio, 5-bus, HPF & PTT constants match exact contract values"
+		"GameConstants v3.10.2 frozen audio, 6-bus, HDR (-15 dB), HPF & PTT constants match exact contract values"
 	)
 
-	# v3.10.1 5-Bus AAA Architecture, Master Limiter, Ambience/Music HPF & +9 dB Weapons Headroom
+	_assert(
+		GameConstants.AUDIO_PLAYER_MECH_DELAY_SEC > 0.0
+		and GameConstants.AUDIO_PLAYER_MECH_DELAY_SEC <= 0.010
+		and GameConstants.AUDIO_PLAYER_MECH_OFFSET_DB <= -16.0
+		and GameConstants.AUDIO_PLAYER_TAIL_DELAY_SEC > 0.0
+		and GameConstants.AUDIO_PLAYER_TAIL_DELAY_SEC <= 0.020
+		and GameConstants.AUDIO_PLAYER_TAIL_OUTDOOR_OFFSET_DB <= -14.0
+		and GameConstants.AUDIO_PLAYER_TAIL_INDOOR_OFFSET_DB <= -11.0
+		and GameConstants.AUDIO_AI_SHOT_UNIT_SIZE_M > 0.0
+		and GameConstants.AUDIO_AI_SHOT_UNIT_SIZE_M <= 7.0
+		and GameConstants.AUDIO_AI_SHOT_MAX_DB <= -3.0
+		and GameConstants.AUDIO_SQUAD_NEAR_TRIM_DB <= -2.5,
+		"GameConstants v3.10.2 Haas fusion & AI/Squad priority constants within strict MilSim budgets (mech=%.3fs/%.1fdB, tail=%.3fs/%.1fdB_out/%.1fdB_in, ai=%.1fm/%.1fdB, squad=%.1fdB)" % [
+			GameConstants.AUDIO_PLAYER_MECH_DELAY_SEC,
+			GameConstants.AUDIO_PLAYER_MECH_OFFSET_DB,
+			GameConstants.AUDIO_PLAYER_TAIL_DELAY_SEC,
+			GameConstants.AUDIO_PLAYER_TAIL_OUTDOOR_OFFSET_DB,
+			GameConstants.AUDIO_PLAYER_TAIL_INDOOR_OFFSET_DB,
+			GameConstants.AUDIO_AI_SHOT_UNIT_SIZE_M,
+			GameConstants.AUDIO_AI_SHOT_MAX_DB,
+			GameConstants.AUDIO_SQUAD_NEAR_TRIM_DB,
+		]
+	)
+
+	# v3.10.2 6-Bus Player-Priority AAA Architecture, Master Limiter, Ambience/Music HPF & +10/+16 dB Headroom
 	var bus_names: PackedStringArray = audio.call("get_audio_bus_names") as PackedStringArray
-	var has_all_5_buses: bool = (
+	var has_all_6_buses: bool = (
 		bus_names.has("Master")
 		and bus_names.has("Weapons")
+		and bus_names.has("AIWeapons")
 		and bus_names.has("SFX")
 		and bus_names.has("Ambience")
 		and bus_names.has("Music")
 	)
-	_assert(has_all_5_buses, "AudioManager initialized 5-bus mix architecture: %s" % ", ".join(bus_names))
+	_assert(has_all_6_buses, "AudioManager initialized 6-bus mix architecture: %s" % ", ".join(bus_names))
 	_assert(bool(audio.call("has_master_limiter")), "Master bus has active AudioEffectLimiter (anti-iPhone SmartAmp crush)")
 
 	var amb_bus_idx: int = AudioServer.get_bus_index(GameConstants.AUDIO_BUS_AMBIENCE)
@@ -181,11 +208,19 @@ func _run() -> void:
 	)
 
 	var weapons_bus_db: float = float(audio.call("get_bus_gain_db", GameConstants.AUDIO_BUS_WEAPONS))
+	var ai_weapons_bus_db: float = float(audio.call("get_bus_gain_db", GameConstants.AUDIO_BUS_AI_WEAPONS))
 	var ambience_bus_db: float = float(audio.call("get_bus_gain_db", GameConstants.AUDIO_BUS_AMBIENCE))
 	var music_bus_db: float = float(audio.call("get_bus_gain_db", GameConstants.AUDIO_BUS_MUSIC))
 	_assert(
-		(weapons_bus_db - ambience_bus_db) >= 8.99 and (weapons_bus_db - music_bus_db) >= 8.99,
-		"Weapons bus (+%.1f dB) exceeds Ambience (%.1f dB) & Music (%.1f dB) by >= 9.0 dB" % [weapons_bus_db, ambience_bus_db, music_bus_db]
+		(weapons_bus_db - ai_weapons_bus_db) >= 9.99
+		and (weapons_bus_db - ambience_bus_db) >= 15.99
+		and (weapons_bus_db - music_bus_db) >= 9.99,
+		"Weapons bus (+%.1f dB) exceeds AIWeapons (%.1f dB) by >= 10 dB, Ambience (%.1f dB) by >= 16 dB & Music (%.1f dB) by >= 10 dB" % [
+			weapons_bus_db,
+			ai_weapons_bus_db,
+			ambience_bus_db,
+			music_bus_db,
+		]
 	)
 
 	var asset_map_v: Variant = audio.get("AUDIO_ASSET_MAP")
@@ -235,28 +270,28 @@ func _run() -> void:
 	)
 
 	# ==========================================================================
-	# SUITE 2 (TN-3A1) -- PACK_AUDIO_HQ V2.0.1 ZERO-TTS, MULTI-TAKE, LOOPS & TOKEN GUARD
+	# SUITE 2 (TN-3A1 / v3.10.2) -- PACK_AUDIO_HQ V2.0.2 ZERO-TTS, MULTI-TAKE, LOOPS & TOKEN GUARD
 	# ==========================================================================
-	print("[2/5] Suite 2 (TN-3A1 / v3.10.1): pack_audio_hq v2.0.1 Zero-TTS, Multi-Take, Loops & QA-V310-01...")
+	print("[2/5] Suite 2 (TN-3A1 / v3.10.2): pack_audio_hq v2.0.2 Zero-TTS, 245 WAVs + 10 OGGs, Multi-Take & QA-V310-01...")
 
 	var pack_meta: Dictionary = _read_json_dict("res://assets/packs/pack_audio_hq/pack_meta.json")
 	var hq_manifest: Dictionary = _read_json_dict("res://assets/packs/pack_audio_hq/audio_hq_manifest.json")
 	var vo_dir_abs: String = ProjectSettings.globalize_path("res://assets/packs/pack_audio_hq/vo")
 
 	_assert(
-		str(pack_meta.get("id", "")) == "pack_audio_hq" and str(pack_meta.get("version", "")) == "2.0.1",
-		"pack_audio_hq/pack_meta.json locked to v2.0.1 (id='%s', ver='%s')" % [
+		str(pack_meta.get("id", "")) == "pack_audio_hq" and str(pack_meta.get("version", "")) == "2.0.2",
+		"pack_audio_hq/pack_meta.json locked to v2.0.2 (id='%s', ver='%s')" % [
 			str(pack_meta.get("id", "")),
 			str(pack_meta.get("version", "")),
 		]
 	)
 	_assert(
 		int(hq_manifest.get("format_version", 0)) == 2
-		and str(hq_manifest.get("pack_version", "")) == "2.0.1"
+		and str(hq_manifest.get("pack_version", "")) == "2.0.2"
 		and int(hq_manifest.get("sample_rate_hz", 0)) == 44100
 		and not bool(hq_manifest.get("tts_vo_enabled", true))
 		and str(hq_manifest.get("source_type", "")) == "real_recordings_mastered",
-		"audio_hq_manifest.json v2.0.1 schema exact (fmt=%d, ver='%s', sr=%d, tts=%s, src='%s')" % [
+		"audio_hq_manifest.json v2.0.2 schema exact (fmt=%d, ver='%s', sr=%d, tts=%s, src='%s')" % [
 			int(hq_manifest.get("format_version", 0)),
 			str(hq_manifest.get("pack_version", "")),
 			int(hq_manifest.get("sample_rate_hz", 0)),
@@ -269,6 +304,14 @@ func _run() -> void:
 		"Zero-TTS Gate: assets/packs/pack_audio_hq/vo/ directory does NOT exist"
 	)
 
+	var hq_disk_counts: Dictionary = _scan_pack_audio_hq_files("res://assets/packs/pack_audio_hq")
+	var hq_disk_wavs: int = int(hq_disk_counts.get("wav", 0))
+	var hq_disk_oggs: int = int(hq_disk_counts.get("ogg", 0))
+	_assert(
+		hq_disk_wavs == 245 and hq_disk_oggs == 10,
+		"pack_audio_hq v2.0.2 disk asset count exact (WAVs=%d/245, OGGs=%d/10)" % [hq_disk_wavs, hq_disk_oggs]
+	)
+
 	var pck_res: Dictionary = _install_isolated_hq_audio_pck(dlc, cs)
 	_assert(bool(pck_res.get("ok", false)), "Built & mounted isolated pack_audio_hq.pck in %s" % QA_DLC_ROOT)
 	_assert(bool(dlc.call("is_hq_audio_active")), "DLCManager.is_hq_audio_active() == true")
@@ -278,7 +321,7 @@ func _run() -> void:
 	_assert(
 		dlc_amb_route == "res://assets/packs/pack_audio_hq/ambience/amb_jungle_border.ogg"
 		and dlc_sfx_route == "res://assets/packs/pack_audio_hq/sfx/sfx_akm_shot.wav",
-		"DLCManager.resolve_audio_path resolves v2.0.1 ambience/*.ogg & sfx/*.wav subfolders cleanly"
+		"DLCManager.resolve_audio_path resolves v2.0.2 ambience/*.ogg & sfx/*.wav subfolders cleanly"
 	)
 
 	audio.call("reload_audio_streams")
@@ -290,8 +333,8 @@ func _run() -> void:
 	var hq_stream_cnt: int = int(audio.call("get_hq_stream_count"))
 	var hq_var_cnt: int = int(audio.get("_hq_variant_streams_loaded"))
 
-	_assert(hq_loaded, "AudioManager.is_hq_audio_loaded() == true after mounting pack_audio_hq v2.0.1")
-	_assert(hq_ver == "2.0.1", "AudioManager.get_audio_pack_version() == '2.0.1' (got '%s')" % hq_ver)
+	_assert(hq_loaded, "AudioManager.is_hq_audio_loaded() == true after mounting pack_audio_hq v2.0.2")
+	_assert(hq_ver == "2.0.2", "AudioManager.get_audio_pack_version() == '2.0.2' (got '%s')" % hq_ver)
 	_assert(not tts_enabled, "AudioManager.is_tts_vo_enabled() == false")
 	_assert(hq_stream_cnt >= 109, "AudioManager loaded >= 109 HQ override streams (got %d)" % hq_stream_cnt)
 	_assert(hq_var_cnt >= 140, "AudioManager loaded >= 140 HQ 44.1 kHz multi-take variant streams (got %d)" % hq_var_cnt)
@@ -364,12 +407,12 @@ func _run() -> void:
 		]
 	)
 	var chatter_ok: bool = bool(audio.call("play_battle_chatter", "enemy_spotted", "HUNG-30", Vector3.ZERO))
-	_assert(not chatter_ok, "play_battle_chatter returns false cleanly in v2.0.1 Zero-TTS mode (0 errors)")
+	_assert(not chatter_ok, "play_battle_chatter returns false cleanly in v2.0.2 Zero-TTS mode (0 errors)")
 
 	# ==========================================================================
-	# SUITE 3 (TN-3A2 / v3.10.1) -- PURE MILSIM ZERO-BATTLE-MUSIC, ZERO-SCREECH & HDR -12 dB
+	# SUITE 3 (TN-3A2 / v3.10.2) -- PURE MILSIM MIX, FUSED SHOTS, AI/SQUAD PRIORITY & HDR -15 dB
 	# ==========================================================================
-	print("[3/5] Suite 3 (TN-3A2 / v3.10.1): Zero-Battle-Music, Zero-Screech Ambience & -12 dB HDR Mix...")
+	print("[3/5] Suite 3 (TN-3A2 / v3.10.2): Zero-Battle-Music, Player Fusion, AI/Squad Separation & -15 dB HDR Mix...")
 
 	var mus_stealth_p: AudioStreamPlayer = audio.get("_mus_stealth_player") as AudioStreamPlayer
 	var mus_combat_p: AudioStreamPlayer = audio.get("_mus_combat_player") as AudioStreamPlayer
@@ -383,7 +426,7 @@ func _run() -> void:
 		and not bool(audio.call("is_battle_music_silenced"))
 		and float(audio.get("_chapter_insects_gain_db")) <= -79.0
 		and (not is_instance_valid(insects_p) or not insects_p.playing),
-		"v3.10.1 Menu audio: warm menu music active & piercing cicadas muted on 'menu'"
+		"v3.10.2 Menu audio: warm menu music active & piercing cicadas muted on 'menu'"
 	)
 
 	audio.call("start_chapter_ambience", "ch00_thao_truong")
@@ -395,7 +438,7 @@ func _run() -> void:
 		and float(audio.get("_chapter_insects_gain_db")) <= -79.0
 		and (not is_instance_valid(insects_p) or not insects_p.playing)
 		and absf(float(audio.get("_chapter_amb_pitch")) - 1.0) < 0.001,
-		"v3.10.1 ch00 Pure MilSim: battle music silenced, cicadas muted & natural 1.00x wind pitch"
+		"v3.10.2 ch00 Pure MilSim: battle music silenced, cicadas muted & natural 1.00x wind pitch"
 	)
 
 	audio.call("start_chapter_ambience", "ch01_xa_mat_1977")
@@ -404,9 +447,10 @@ func _run() -> void:
 		bool(audio.call("is_battle_music_silenced"))
 		and is_instance_valid(mus_stealth_p) and not mus_stealth_p.playing
 		and is_instance_valid(mus_combat_p) and not mus_combat_p.playing,
-		"v3.10.1 ch01 Pure MilSim: battle music strictly silenced in active combat chapter"
+		"v3.10.2 ch01 Pure MilSim: battle music strictly silenced in active combat chapter"
 	)
 
+	# AI & Squad Priority Separation Telemetry + Squadmate Zero-HDR Impulse Check
 	audio.call("stop_all_gameplay_audio")
 	audio.call("start_chapter_ambience", "ch00_thao_truong")
 	await _wait_frames(2)
@@ -414,13 +458,78 @@ func _run() -> void:
 	_assert(absf(hdr_baseline) < 0.05, "HDR ducking starts at 0.0 dB baseline (got %.2f dB)" % hdr_baseline)
 
 	var lpos_s3: Vector3 = audio.call("_get_listener_pos") as Vector3
+	audio.call("play_weapon_shot", "rpd", lpos_s3 + Vector3(6.0, 0.0, 0.0), false, true)
+	var l_squad: Dictionary = audio.call("get_last_weapon_fire_layers") as Dictionary
+	await _wait_frames(2)
+	var hdr_after_squad: float = float(audio.call("get_hdr_duck_db"))
+	_assert(
+		str(l_squad.get("shot_bus", "")) == "AIWeapons"
+		and float(l_squad.get("unit_size", 99.0)) <= 8.0
+		and float(l_squad.get("max_db", 99.0)) <= -5.0
+		and bool(l_squad.get("is_ally", false))
+		and absf(hdr_after_squad) < 0.001,
+		"Squadmate RPD shot routes to AIWeapons with ally trim & 0.0 dB HDR duck (bus='%s', unit=%.1fm, max=%.1fdB, ally=%s, hdr=%.2fdB)" % [
+			str(l_squad.get("shot_bus", "")),
+			float(l_squad.get("unit_size", 99.0)),
+			float(l_squad.get("max_db", 99.0)),
+			str(l_squad.get("is_ally", false)),
+			hdr_after_squad,
+		]
+	)
+
+	audio.call("play_weapon_shot", "akm", lpos_s3 + Vector3(8.0, 0.0, 0.0), false, false)
+	var l_enemy: Dictionary = audio.call("get_last_weapon_fire_layers") as Dictionary
+	_assert(
+		str(l_enemy.get("shot_bus", "")) == "AIWeapons"
+		and float(l_enemy.get("unit_size", 99.0)) <= 7.0
+		and float(l_enemy.get("max_db", 99.0)) <= -3.0
+		and not bool(l_enemy.get("is_ally", true)),
+		"Enemy AKM shot routes to AIWeapons with tight 3D falloff & cap (bus='%s', unit=%.1fm, max=%.1fdB, ally=%s)" % [
+			str(l_enemy.get("shot_bus", "")),
+			float(l_enemy.get("unit_size", 99.0)),
+			float(l_enemy.get("max_db", 99.0)),
+			str(l_enemy.get("is_ally", true)),
+		]
+	)
+
+	# SquadAIController.gd source guard: all squad play_weapon_shot calls pass is_ally = true (4th arg)
+	var squad_src: String = _read_text_file("res://gameplay/SquadAIController.gd")
+	_assert(
+		squad_src.contains("play_weapon_shot\", fire_wid, muzzle, false, true)")
+		and squad_src.contains("play_weapon_shot\", GameConstants.WEAPON_B41, launch_origin, false, true)"),
+		"SquadAIController.gd passes is_ally=true (4th arg) on both primary & B41 play_weapon_shot calls"
+	)
+
+	# Reset HDR baseline cleanly, then verify Player Outdoor Single-Shot Fusion & -15.0 dB HDR Mix
+	audio.call("stop_all_gameplay_audio")
+	audio.call("start_chapter_ambience", "ch00_thao_truong")
+	await _wait_frames(2)
+
 	audio.call("play_weapon_shot", "akm", lpos_s3, true)
+	var l_player_out: Dictionary = audio.call("get_last_weapon_fire_layers") as Dictionary
+	_assert(
+		str(l_player_out.get("shot_bus", "")) == "Weapons"
+		and float(l_player_out.get("mech_delay_sec", 99.0)) > 0.0
+		and float(l_player_out.get("mech_delay_sec", 99.0)) <= 0.010
+		and float(l_player_out.get("mech_offset_db", 0.0)) <= -16.0
+		and float(l_player_out.get("tail_delay_sec", 99.0)) > 0.0
+		and float(l_player_out.get("tail_delay_sec", 99.0)) <= 0.020
+		and float(l_player_out.get("tail_offset_db", 0.0)) <= -14.0,
+		"Player outdoor AKM shot Haas-fused on Weapons bus (bus='%s', mech=%.3fs/%.1fdB, tail=%.3fs/%.1fdB)" % [
+			str(l_player_out.get("shot_bus", "")),
+			float(l_player_out.get("mech_delay_sec", 99.0)),
+			float(l_player_out.get("mech_offset_db", 0.0)),
+			float(l_player_out.get("tail_delay_sec", 99.0)),
+			float(l_player_out.get("tail_offset_db", 0.0)),
+		]
+	)
+
 	audio.call("play_explosion", lpos_s3 + Vector3(0.0, 0.0, -3.5), 1.6, GameConstants.DamageType.EXPLOSIVE)
 	await _wait_frames(3)
 	var hdr_peak: float = float(audio.call("get_hdr_duck_db"))
 	_assert(
-		hdr_peak < -8.0 and hdr_peak >= GameConstants.AUDIO_HDR_DUCK_MAX_DB - 0.01,
-		"Gunfire + blast rapidly drive v3.10.1 HDR duck below -8.0 dB clamped >= -12.0 dB (got %.2f dB)" % hdr_peak
+		hdr_peak <= -14.5 and hdr_peak >= GameConstants.AUDIO_HDR_DUCK_MAX_DB - 0.01,
+		"Player gunfire + close blast drive v3.10.2 HDR duck to -15.0 dB floor (got %.2f dB)" % hdr_peak
 	)
 
 	paused = true
@@ -433,11 +542,11 @@ func _run() -> void:
 	)
 
 	paused = false
-	await _wait_sim_seconds(0.65)
+	await _wait_sim_seconds(0.75)
 	var hdr_recovered: float = float(audio.call("get_hdr_duck_db"))
 	_assert(
-		hdr_recovered > hdr_pause_after + 4.0 and hdr_recovered > -1.5,
-		"HDR ducking smoothly releases back toward 0.0 dB after unpause (recovered=%.2f dB)" % hdr_recovered
+		hdr_recovered > hdr_pause_after + 6.0 and hdr_recovered > -0.5,
+		"HDR ducking smoothly releases back to 0.0 dB after unpause (recovered=%.2f dB)" % hdr_recovered
 	)
 
 	# ==========================================================================
@@ -489,14 +598,21 @@ func _run() -> void:
 		_assert(bool(audio.call("is_position_indoor", bunker_in_pos)), "is_position_indoor == true inside ch00_bunker_aframe_01")
 		_assert(bool(audio.call("is_position_indoor", stilt_in_pos)), "is_position_indoor == true on elevated floor of ch00_stilt_enter_01")
 
-		# Test all 4 indoor reflection tail families: rifle, pistol, heavy, launcher
+		# Test all 4 indoor reflection tail families + v3.10.2 indoor single-shot fusion telemetry
 		audio.call("play_weapon_shot", "akm", bunker_in_pos, true)
 		var l_akm_in: Dictionary = audio.call("get_last_weapon_fire_layers") as Dictionary
 		_assert(
-			bool(audio.call("get_last_shot_indoor")) and str(l_akm_in.get("tail", "")) == "sfx_tail_rifle_indoor",
-			"Indoor AKM shot inside bunker routes to sfx_tail_rifle_indoor (indoor=%s, tail='%s')" % [
-				str(audio.call("get_last_shot_indoor")),
+			bool(audio.call("get_last_shot_indoor"))
+			and str(l_akm_in.get("tail", "")) == "sfx_tail_rifle_indoor"
+			and str(l_akm_in.get("shot_bus", "")) == "Weapons"
+			and float(l_akm_in.get("mech_delay_sec", 99.0)) <= 0.010
+			and float(l_akm_in.get("mech_offset_db", 0.0)) <= -16.0
+			and float(l_akm_in.get("tail_delay_sec", 99.0)) <= 0.020
+			and float(l_akm_in.get("tail_offset_db", 0.0)) <= -11.0,
+			"Indoor AKM shot inside bunker fuses on Weapons bus -> sfx_tail_rifle_indoor (bus='%s', tail='%s', tail_db=%.1f)" % [
+				str(l_akm_in.get("shot_bus", "")),
 				str(l_akm_in.get("tail", "")),
+				float(l_akm_in.get("tail_offset_db", 0.0)),
 			]
 		)
 
@@ -527,10 +643,14 @@ func _run() -> void:
 	audio.call("play_weapon_shot", "akm", outdoor_pos, true)
 	var l_akm_out: Dictionary = audio.call("get_last_weapon_fire_layers") as Dictionary
 	_assert(
-		not bool(audio.call("get_last_shot_indoor")) and str(l_akm_out.get("tail", "")) == "sfx_tail_rifle_jungle",
-		"Outdoor AKM shot routes to sfx_tail_rifle_jungle (indoor=%s, tail='%s')" % [
+		not bool(audio.call("get_last_shot_indoor"))
+		and str(l_akm_out.get("tail", "")) == "sfx_tail_rifle_jungle"
+		and str(l_akm_out.get("shot_bus", "")) == "Weapons"
+		and float(l_akm_out.get("tail_offset_db", 0.0)) <= -14.0,
+		"Outdoor AKM shot fuses on Weapons bus -> sfx_tail_rifle_jungle (indoor=%s, tail='%s', tail_db=%.1f)" % [
 			str(audio.call("get_last_shot_indoor")),
 			str(l_akm_out.get("tail", "")),
+			float(l_akm_out.get("tail_offset_db", 0.0)),
 		]
 	)
 
@@ -579,7 +699,7 @@ func _run() -> void:
 		var dc_live: int = int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 		_assert(
 			dc_live > 0 and dc_live < 350,
-			"[ch00_thao_truong v3.10.1] Live Vulkan Draw Calls = %d (< 350 budget)" % dc_live
+			"[ch00_thao_truong v3.10.2] Live Vulkan Draw Calls = %d (< 350 budget)" % dc_live
 		)
 
 	# ==========================================================================
@@ -603,7 +723,7 @@ func _run() -> void:
 	_assert(
 		bool(audio.call("is_hq_audio_loaded"))
 		and int(audio.call("get_hq_stream_count")) >= 109,
-		"Live toggle HQ Audio ON restores pack_audio_hq v2.0.1 cleanly"
+		"Live toggle HQ Audio ON restores pack_audio_hq v2.0.2 cleanly"
 	)
 
 	if is_instance_valid(main_node) and main_node.has_method("return_to_menu"):
@@ -716,7 +836,7 @@ func _finish_and_quit(
 	_finished = true
 	print("=== QA GATE 12 SUMMARY: PASSED=%d FAILED=%d ===" % [_passed, _failed])
 	if _failed == 0:
-		print("[PASS] QA GATE 12 (V3.10.0 AAA REAL-RECORDING AUDIO & DYNAMIC ACOUSTICS) PASSED!")
+		print("[PASS] QA GATE 12 (V3.10.2 AAA 6-BUS PLAYER-PRIORITY AUDIO & FUSED SINGLE-SHOT ACOUSTICS) PASSED!")
 	else:
 		printerr("[FAIL] QA GATE 12 FAILED WITH %d ERROR(S)!" % _failed)
 	quit(0 if _failed == 0 else 1)
@@ -756,6 +876,31 @@ func _scan_base_wav_budget() -> Dictionary:
 	return {"count": count, "bytes": total_bytes}
 
 
+func _scan_pack_audio_hq_files(dir_path: String) -> Dictionary:
+	var counts: Dictionary = {"wav": 0, "ogg": 0}
+	var d: DirAccess = DirAccess.open(dir_path)
+	if d == null:
+		return counts
+	d.list_dir_begin()
+	var fn: String = d.get_next()
+	while not fn.is_empty():
+		if fn != "." and fn != "..":
+			var child: String = dir_path.rstrip("/\\") + "/" + fn
+			if d.current_is_dir():
+				var sub: Dictionary = _scan_pack_audio_hq_files(child)
+				counts["wav"] = int(counts["wav"]) + int(sub.get("wav", 0))
+				counts["ogg"] = int(counts["ogg"]) + int(sub.get("ogg", 0))
+			else:
+				var low: String = fn.to_lower()
+				if low.ends_with(".wav"):
+					counts["wav"] = int(counts["wav"]) + 1
+				elif low.ends_with(".ogg"):
+					counts["ogg"] = int(counts["ogg"]) + 1
+		fn = d.get_next()
+	d.list_dir_end()
+	return counts
+
+
 func _install_isolated_hq_audio_pck(dlc: Node, cs: Node) -> Dictionary:
 	DirAccess.make_dir_recursive_absolute(QA_DLC_ROOT)
 	var marker_src: String = QA_DLC_ROOT + "/qa_wave12_marker_src.json"
@@ -786,7 +931,7 @@ func _install_isolated_hq_audio_pck(dlc: Node, cs: Node) -> Dictionary:
 		"state_version": 1,
 		"installed": {
 			GameConstants.DLC_PACK_AUDIO_HQ: {
-				"version": "2.0.1",
+				"version": "2.0.2",
 				"engine_version": eng_ver,
 				"size_bytes": pck_bytes.size(),
 				"sha256": sha_hex,
@@ -794,7 +939,7 @@ func _install_isolated_hq_audio_pck(dlc: Node, cs: Node) -> Dictionary:
 				"replace_files": false,
 				"required_for_chapters": [],
 				"optional_for_chapters": [],
-				"installed_at": "2026-12-17T00:00:00Z",
+				"installed_at": "2026-12-18T00:00:00Z",
 			}
 		}
 	}
@@ -807,21 +952,21 @@ func _install_isolated_hq_audio_pck(dlc: Node, cs: Node) -> Dictionary:
 
 	var mock_manifest: Dictionary = {
 		"manifest_version": 1,
-		"updated_at": "2026-12-17T00:00:00Z",
+		"updated_at": "2026-12-18T00:00:00Z",
 		"engine_version": eng_ver,
 		"min_app_version": "3.5.0",
-		"release_tag": "dlc-v3.10.1",
+		"release_tag": "dlc-v3.10.2",
 		"packs": [
 			{
 				"id": GameConstants.DLC_PACK_AUDIO_HQ,
 				"title_vi": "Gói Âm Thanh Chiến Trường AAA (Bản Thu Thật 44.1 kHz)",
-				"description_vi": "QA Gate 12 isolated pack_audio_hq v2.0.1 mount fixture.",
+				"description_vi": "QA Gate 12 isolated pack_audio_hq v2.0.2 mount fixture.",
 				"category": "audio",
-				"version": "2.0.1",
+				"version": "2.0.2",
 				"engine_version": eng_ver,
 				"size_bytes": pck_bytes.size(),
 				"sha256": sha_hex,
-				"download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v3.10.1/pack_audio_hq.pck",
+				"download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v3.10.2/pack_audio_hq.pck",
 				"replace_files": false,
 				"required_for_chapters": [],
 				"coming_soon": false,

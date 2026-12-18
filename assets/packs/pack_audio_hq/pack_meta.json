@@ -1,9 +1,9 @@
 {
   "id": "pack_audio_hq",
   "title_vi": "Gói Âm Thanh Chiến Trường Thực Tế HQ (44.1 kHz)",
-  "description_vi": "100% âm thanh thu âm thực tế chuẩn CC0 độ phân giải 44.1 kHz stereo (bản nâng cấp sạch nhiễu v2.0.1): nhiều bản thu đạn nổ AK-47/RPD/K54/DShK/B41/M79/T-54 thật uy lực, vỏ đạn đồng rơi thật, vang nội thất và cự ly xa, gió rừng nhiệt đới êm dịu, bộ đàm PRC-25 gọn sắc và nhạc tác chiến sạch dải trầm.",
+  "description_vi": "100% âm thanh thu âm thực tế chuẩn CC0 độ phân giải 44.1 kHz stereo (bản nâng cấp phát đơn sạch v2.0.2): phát đơn AK-47/RPD/K54/DShK/B41/M79/T-54 đồng nhất uy lực không lẫn loạt liên thanh, đuôi vang mượt tự nhiên, lẫy khóa nòng thép gọn sắc, gió rừng êm dịu và nhạc tác chiến sạch dải trầm.",
   "category": "audio",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "replace_files": true,
   "required_for_chapters": []
 }

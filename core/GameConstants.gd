@@ -196,10 +196,10 @@ const ENTERABLE_STILT_HOUSE_GLB: String = "res://assets/models/env/indochina_sti
 const ENTERABLE_COLONNADE_GLB: String = "res://assets/models/env/indochina_colonnade_enterable.glb"
 const ENTERABLE_BUNKER_AFRAME_GLB: String = "res://assets/models/env/indochina_bunker_aframe_enterable.glb"
 
-# V3.10.0 / V3.10.1 AAA Real-Recording Audio, 5-Bus Mix & Dynamic Acoustic Engine Constants
+# V3.10.0 / V3.10.2 AAA Real-Recording Audio, 6-Bus Player-Priority Mix & Fused Single-Shot Constants
 const AUDIO_HQ_PACK_FORMAT_VERSION: int = 2
 const AUDIO_HQ_PACK_MIN_FORMAT_VERSION: int = 2
-const AUDIO_HDR_DUCK_MAX_DB: float = -12.0
+const AUDIO_HDR_DUCK_MAX_DB: float = -15.0
 const AUDIO_HDR_ATTACK_SEC: float = 0.015
 const AUDIO_HDR_RELEASE_SEC: float = 0.34
 const AUDIO_WEAPON_FAR_START_M: float = 28.0
@@ -207,16 +207,26 @@ const AUDIO_WEAPON_FAR_FULL_M: float = 75.0
 const AUDIO_INDOOR_TAIL_GAIN_DB: float = 1.5
 const AUDIO_BUS_MASTER: StringName = &"Master"
 const AUDIO_BUS_WEAPONS: StringName = &"Weapons"
+const AUDIO_BUS_AI_WEAPONS: StringName = &"AIWeapons"
 const AUDIO_BUS_SFX: StringName = &"SFX"
 const AUDIO_BUS_AMBIENCE: StringName = &"Ambience"
 const AUDIO_BUS_MUSIC: StringName = &"Music"
-const AUDIO_WEAPONS_BUS_GAIN_DB: float = 3.0
-const AUDIO_AMBIENCE_BUS_GAIN_DB: float = -6.0
+const AUDIO_WEAPONS_BUS_GAIN_DB: float = 4.0
+const AUDIO_AI_WEAPONS_BUS_GAIN_DB: float = -6.0
+const AUDIO_AMBIENCE_BUS_GAIN_DB: float = -12.0
 const AUDIO_MUSIC_BUS_GAIN_DB: float = -6.0
 const AUDIO_AMBIENCE_HPF_HZ: float = 85.0
 const AUDIO_MUSIC_HPF_HZ: float = 80.0
 const AUDIO_RADIO_PTT_CARRIER_SEC: float = 0.12
 const AUDIO_RADIO_PTT_STATIC_DB: float = -24.0
+const AUDIO_PLAYER_MECH_DELAY_SEC: float = 0.008
+const AUDIO_PLAYER_MECH_OFFSET_DB: float = -18.0
+const AUDIO_PLAYER_TAIL_DELAY_SEC: float = 0.015
+const AUDIO_PLAYER_TAIL_OUTDOOR_OFFSET_DB: float = -15.0
+const AUDIO_PLAYER_TAIL_INDOOR_OFFSET_DB: float = -12.0
+const AUDIO_AI_SHOT_UNIT_SIZE_M: float = 6.0
+const AUDIO_AI_SHOT_MAX_DB: float = -3.0
+const AUDIO_SQUAD_NEAR_TRIM_DB: float = -3.0
 
 enum DLCPackStatus {
 	NOT_INSTALLED = 0,

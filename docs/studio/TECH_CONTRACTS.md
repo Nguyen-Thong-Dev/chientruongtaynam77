@@ -75,14 +75,17 @@ Frozen masks:
   - `ENTERABLE_STILT_HOUSE_GLB = "res://assets/models/env/indochina_stilt_house_enterable.glb"`
   - `ENTERABLE_COLONNADE_GLB = "res://assets/models/env/indochina_colonnade_enterable.glb"`
   - `ENTERABLE_BUNKER_AFRAME_GLB = "res://assets/models/env/indochina_bunker_aframe_enterable.glb"`
-- **v3.10.0 / v3.10.1 AAA Real-Recording Audio, 5-Bus Mix & Dynamic Acoustic Engine Constants (`GameConstants.gd`):**
+- **v3.10.0 / v3.10.2 AAA Real-Recording Audio, 6-Bus Player-Priority Mix & Fused Single-Shot Constants (`GameConstants.gd`):**
   - `AUDIO_HQ_PACK_FORMAT_VERSION = 2` (`AUDIO_HQ_PACK_MIN_FORMAT_VERSION = 2`)
-  - `AUDIO_HDR_DUCK_MAX_DB = -12.0`, `AUDIO_HDR_ATTACK_SEC = 0.015`, `AUDIO_HDR_RELEASE_SEC = 0.34`
+  - `AUDIO_HDR_DUCK_MAX_DB = -15.0`, `AUDIO_HDR_ATTACK_SEC = 0.015`, `AUDIO_HDR_RELEASE_SEC = 0.34`
   - `AUDIO_WEAPON_FAR_START_M = 28.0`, `AUDIO_WEAPON_FAR_FULL_M = 75.0`, `AUDIO_INDOOR_TAIL_GAIN_DB = 1.5`
-  - `AUDIO_BUS_MASTER = &"Master"`, `AUDIO_BUS_WEAPONS = &"Weapons"`, `AUDIO_BUS_SFX = &"SFX"`, `AUDIO_BUS_AMBIENCE = &"Ambience"`, `AUDIO_BUS_MUSIC = &"Music"`
-  - `AUDIO_WEAPONS_BUS_GAIN_DB = 3.0`, `AUDIO_AMBIENCE_BUS_GAIN_DB = -6.0`, `AUDIO_MUSIC_BUS_GAIN_DB = -6.0`
+  - `AUDIO_BUS_MASTER = &"Master"`, `AUDIO_BUS_WEAPONS = &"Weapons"`, `AUDIO_BUS_AI_WEAPONS = &"AIWeapons"`, `AUDIO_BUS_SFX = &"SFX"`, `AUDIO_BUS_AMBIENCE = &"Ambience"`, `AUDIO_BUS_MUSIC = &"Music"`
+  - `AUDIO_WEAPONS_BUS_GAIN_DB = 4.0`, `AUDIO_AI_WEAPONS_BUS_GAIN_DB = -6.0`, `AUDIO_AMBIENCE_BUS_GAIN_DB = -12.0`, `AUDIO_MUSIC_BUS_GAIN_DB = -6.0`
   - `AUDIO_AMBIENCE_HPF_HZ = 85.0`, `AUDIO_MUSIC_HPF_HZ = 80.0`
   - `AUDIO_RADIO_PTT_CARRIER_SEC = 0.12`, `AUDIO_RADIO_PTT_STATIC_DB = -24.0`
+  - `AUDIO_PLAYER_MECH_DELAY_SEC = 0.008`, `AUDIO_PLAYER_MECH_OFFSET_DB = -18.0`
+  - `AUDIO_PLAYER_TAIL_DELAY_SEC = 0.015`, `AUDIO_PLAYER_TAIL_OUTDOOR_OFFSET_DB = -15.0`, `AUDIO_PLAYER_TAIL_INDOOR_OFFSET_DB = -12.0`
+  - `AUDIO_AI_SHOT_UNIT_SIZE_M = 6.0`, `AUDIO_AI_SHOT_MAX_DB = -3.0`, `AUDIO_SQUAD_NEAR_TRIM_DB = -3.0`
 
 ---
 
@@ -155,33 +158,40 @@ Frozen masks:
 12. **v3.9.0 `SetpieceDirector` JSON Schema:**
     - Chapter JSON `setpieces[]` array entries use the frozen schema: `id` (`String`), `trigger_type` (`String`), `trigger_value` (`Variant`), `zone_pos` (`[x, y, z]`), `zone_radius` (`float`), `once` (`bool`), `actions[]` (`Array[Dictionary]`).
     - AI 2.0 grenade evasion consumes `EventBus.grenade_threat_active(grenade_id, world_pos, blast_radius, faction, fuse_remaining)` and `EventBus.grenade_threat_cleared(grenade_id)`.
-13. **Section 13: v3.10.0 AAA Real-Recording Audio & Dynamic Acoustic Engine Contracts:**
+13. **Section 13: v3.10.0 / v3.10.2 AAA Real-Recording Audio, 6-Bus Player-Priority Mix & Dynamic Acoustic Engine Contracts:**
     - **Base IPA Real-Recording WAV Set (`assets/audio/`, 109 keys, ~8-12 MB, Base `.ipa < 130 MB`):**
       - 100% real-world CC0 / Public Domain / Royalty-Free recordings mastered via Python studio pipeline (zero synthetic math waveforms).
       - Preserves all `101` legacy WAV keys and adds `8` new acoustic keys (`total = 109`):
         - Indoor reflections (`4`): `sfx_tail_rifle_indoor`, `sfx_tail_heavy_indoor`, `sfx_tail_pistol_indoor`, `sfx_tail_launcher_indoor`.
         - Distance-layered far weapon cracks (`4`): `sfx_akm_shot_far`, `sfx_rpd_shot_far`, `sfx_k54_shot_far`, `sfx_dshk_shot_far`.
-    - **`pack_audio_hq.pck` `v2.0.1` (`dlc-v3.10.1`, ~40-80 MB, 44.1 kHz, strictly Asset-Only):**
+    - **`pack_audio_hq.pck` `v2.0.2` (`dlc-v3.10.2`, ~40-80 MB, 44.1 kHz, strictly Asset-Only):**
       - `audio_hq_manifest.json` schema fields: `format_version: 2`, `tts_vo_enabled: false`, `source_type: "real_recordings_mastered"`, `radio_vo_by_id: {}`, `battle_chatter_by_category: {}`.
       - All robotic Vietnamese TTS voiceovers (`vo/radio/` and `vo/chatter/`) are permanently removed (`0` TTS voice files); empty optional schema maps are preserved so real human voice acting can plug in cleanly in Stage B.
       - Provides `4-6` round-robin real weapon takes per firearm, `30-45s` stereo field ambience loops, real PRC-25 military radio static/squelch recordings, and clean warm atmospheric Menu/Briefing music, with `0` Asset-Only Gate violations.
-    - **v3.10.1 5-Bus AAA Audio Architecture (Anti-iPhone-SmartAmp-Crush):**
-      - `Master`: `AudioEffectLimiter` prevents clipping and stabilizes iPhone speaker loudness.
-      - `Weapons` (`+3.0 dB` via `AUDIO_WEAPONS_BUS_GAIN_DB`): dedicated loud firearm/explosion headroom so shots always dominate the battlefield mix.
+    - **v3.10.2 6-Bus Player-Priority AudioServer Architecture (Anti-iPhone-SmartAmp-Crush):**
+      - `Master`: `AudioEffectLimiter` (`ceiling_db = -0.5 dB`) prevents clipping and stabilizes iPhone speaker loudness.
+      - `Weapons` (`+4.0 dB` via `AUDIO_WEAPONS_BUS_GAIN_DB`): Player-Exclusive 1st-person firearm authority so the player's own gunshots always command the battlefield mix.
+      - `AIWeapons` (`-6.0 dB` via `AUDIO_AI_WEAPONS_BUS_GAIN_DB`): teammate & enemy AI gunfire cleanly `-10 dB` below player weapons before 3D distance falloff, bounded by `AUDIO_AI_SHOT_UNIT_SIZE_M = 6.0m`, `AUDIO_AI_SHOT_MAX_DB = -3.0 dB` proximity cap, and `AUDIO_SQUAD_NEAR_TRIM_DB = -3.0 dB` extra friendliness trim for allied squadmates (`is_ally = true`).
       - `SFX` (`0.0 dB`): tactical foley, impacts, footsteps, reloads, UI, and short PRC-25 PTT squelch (`AUDIO_RADIO_PTT_CARRIER_SEC = 0.12s`, `AUDIO_RADIO_PTT_STATIC_DB = -24.0 dB`).
-      - `Ambience` (`-6.0 dB` via `AUDIO_AMBIENCE_BUS_GAIN_DB` + High-Pass Filter `85.0 Hz` via `AUDIO_AMBIENCE_HPF_HZ`): removes sub-bass rumble that triggers mobile AGC; dynamically ducked up to `AUDIO_HDR_DUCK_MAX_DB = -12.0 dB` during gunfire/explosions.
-      - `Music` (`-6.0 dB` via `AUDIO_MUSIC_BUS_GAIN_DB` + High-Pass Filter `80.0 Hz` via `AUDIO_MUSIC_HPF_HZ`): dynamically ducked up to `-12.0 dB` during loud events.
-    - **v3.10.1 Pure MilSim Zero-Battle-Music & Clean De-Screeched Ambience:**
+      - `Ambience` (`-12.0 dB` via `AUDIO_AMBIENCE_BUS_GAIN_DB` + High-Pass Filter `85.0 Hz` via `AUDIO_AMBIENCE_HPF_HZ`): quiet atmospheric bed (`-16 dB` below player weapons) that removes sub-bass rumble triggering mobile AGC; dynamically ducked up to `AUDIO_HDR_DUCK_MAX_DB = -15.0 dB` during player gunshots/explosions.
+      - `Music` (`-6.0 dB` via `AUDIO_MUSIC_BUS_GAIN_DB` + High-Pass Filter `80.0 Hz` via `AUDIO_MUSIC_HPF_HZ`): dynamically ducked up to `AUDIO_HDR_DUCK_MAX_DB = -15.0 dB` during loud events.
+    - **v3.10.2 Fused Single-Shot Acoustic Invariant:**
+      - Zero multi-round bursts or stray secondary transients inside any single-shot weapon file or decay tail.
+      - Attack onset `< 3 ms` so every trigger pull locks immediately to muzzle flash and recoil.
+      - Mechanical action click fused inside the Haas fusion window (`AUDIO_PLAYER_MECH_DELAY_SEC = 0.008s <= 10 ms` at `AUDIO_PLAYER_MECH_OFFSET_DB = -18.0 dB`) as subtle steel texture, never a separate 2nd sound.
+      - Environment tail fused seamlessly (`AUDIO_PLAYER_TAIL_DELAY_SEC = 0.015s` at `AUDIO_PLAYER_TAIL_OUTDOOR_OFFSET_DB = -15.0 dB` outdoor and `AUDIO_PLAYER_TAIL_INDOOR_OFFSET_DB = -12.0 dB` indoor room reflection glue), never a separate 3rd sound.
+    - **v3.10.1+ Pure MilSim Zero-Battle-Music & Clean De-Screeched Ambience:**
       - **Zero-Battle-Music:** Clean warm atmospheric music plays ONLY on Menu / Briefing (`"menu"`); music is strictly silenced during active combat chapters (`ch00..ch05`) so authentic gunfire, footsteps, and distant combat own the mix.
       - **Clean De-Screeched Ambience:** `amb_jungle_insects` is muted on `"menu"` and `"ch00_thao_truong"` (no `4.3 kHz` screeching cicada buzz on entry); `amb_jungle_border` uses warm wind/foliage recordings with `< 12%` spectral energy in `3.5-10 kHz` and natural `1.0x` playback pitch.
     - **`AudioManager.gd` Dynamic Acoustic Engine Public API & QA Getters:**
+      - `play_weapon_shot(weapon_id, world_pos, is_player = true, is_ally = false)` — optional 4th arg `is_ally` distinguishes allied squadmate fire (routed to `AIWeapons` with `AUDIO_SQUAD_NEAR_TRIM_DB = -3.0 dB`) from enemy AI fire (`AIWeapons`, `unit_size = 6.0m`, `max_db = -3.0 dB`) and exclusive player 1st-person shots (`Weapons` `+4.0 dB`).
       - `set_level_builder(lb)` — binds active `LevelBuilder` so indoor vs outdoor acoustics query `LevelBuilder.is_point_inside_enterable(world_pos)`.
-      - `get_hdr_duck_db() -> float` — live HDR dynamic mix bus attenuation (bounded by `AUDIO_HDR_DUCK_MAX_DB = -12.0 dB`, `AUDIO_HDR_ATTACK_SEC = 0.015s`, `AUDIO_HDR_RELEASE_SEC = 0.34s`).
-      - `is_position_indoor(world_pos: Vector3) -> bool` — evaluates interior acoustics for weapon reflections (`AUDIO_INDOOR_TAIL_GAIN_DB = +1.5 dB`).
+      - `get_hdr_duck_db() -> float` — live HDR dynamic mix bus attenuation (bounded by `AUDIO_HDR_DUCK_MAX_DB = -15.0 dB`, `AUDIO_HDR_ATTACK_SEC = 0.015s`, `AUDIO_HDR_RELEASE_SEC = 0.34s`).
+      - `is_position_indoor(world_pos: Vector3) -> bool` — evaluates interior acoustics for weapon reflections (routes indoor tails at `AUDIO_PLAYER_TAIL_INDOOR_OFFSET_DB = -12.0 dB` vs outdoor `AUDIO_PLAYER_TAIL_OUTDOOR_OFFSET_DB = -15.0 dB`; legacy `AUDIO_INDOOR_TAIL_GAIN_DB = 1.5` kept frozen).
       - `get_last_shot_indoor() -> bool` — returns whether the most recent shot triggered indoor tail reflections.
       - `get_last_shot_distance_band() -> String` — returns `"close"`, `"mid"`, or `"far"` using `AUDIO_WEAPON_FAR_START_M = 28.0m` and `AUDIO_WEAPON_FAR_FULL_M = 75.0m`.
       - `is_tts_vo_enabled() -> bool` — reflects manifest `tts_vo_enabled` (`false` in `v2.0.x`).
-      - `get_audio_pack_version() -> String` — returns mounted `pack_audio_hq` semantic version (e.g. `"2.0.1"`, or `"base"` when unmounted).
-      - `get_audio_bus_names() -> PackedStringArray` — returns active Godot `AudioServer` bus names (`["Master", "Weapons", "SFX", "Ambience", "Music"]`).
+      - `get_audio_pack_version() -> String` — returns mounted `pack_audio_hq` semantic version (e.g. `"2.0.2"`, or `"base"` when unmounted).
+      - `get_audio_bus_names() -> PackedStringArray` — returns active Godot `AudioServer` bus names (`["Master", "Weapons", "AIWeapons", "SFX", "Ambience", "Music"]`).
       - `has_master_limiter() -> bool` — returns `true` when `AudioEffectLimiter` is active on `Master`.
       - `is_battle_music_silenced() -> bool` — returns `true` whenever active chapter is a combat chapter (`ch00..ch05`) and battle music stems are silenced.

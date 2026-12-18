@@ -1,10 +1,10 @@
 extends Node
 
-# Full v3.10.1 AAA 5-Bus Multi-Layer Dynamic Acoustic Engine (Autoload: AudioManager)
-# 5-Bus Limiter/HPF Mixing (Master/Weapons/SFX/Ambience/Music) + Pure MilSim Zero-Battle-Music
-# + Zero-allocation pooled 3D/2D voices + HDR Dynamic Mixing (-12 dB) + Indoor/Outdoor reflections
-# + Close/Mid/Far distance-layered weapon acoustics + 9-material surface ballistics
-# + clean layered jungle/weather/distant-war soundscapes + crisp zero-TTS PRC-25 radio PTT
+# Full v3.10.2 AAA 6-Bus Player-Priority Dynamic Acoustic Engine (Autoload: AudioManager)
+# 6-Bus Limiter/HPF Mixing (Master/Weapons/AIWeapons/SFX/Ambience/Music) + Pure MilSim Zero-Battle-Music
+# + Fused Single-Shot Haas Layering + Zero-allocation pooled 3D/2D voices + HDR Dynamic Mixing (-15 dB)
+# + Indoor/Outdoor reflections + Close/Mid/Far distance-layered weapon acoustics + 9-material surface ballistics
+# + quiet atmospheric jungle/weather/distant-war soundscapes + crisp zero-TTS PRC-25 radio PTT
 # + instant pack_audio_hq.pck hot-reload + suppression/tinnitus ducking for 60 FPS iOS Metal.
 
 const POOL_3D_SIZE: int = 36
@@ -12,6 +12,7 @@ const POOL_2D_SIZE: int = 14
 const DEFAULT_UNIT_SIZE_3D: float = 14.0
 const DEFAULT_MAX_DISTANCE_3D: float = 140.0
 const SILENT_DB: float = -80.0
+const DISTANT_WAR_BED_TRIM_DB: float = -4.5
 const MAX_DELAYED_CUES: int = 48
 const MAX_VO_CACHE_SIZE: int = 24
 const HQ_PACK_PREFIX: String = "res://assets/packs/pack_audio_hq/"
@@ -275,6 +276,7 @@ var _last_chatter_msec: int = -10000
 var _last_chatter_sig: String = ""
 var _last_explosion_msec: int = -1000
 var _last_explosion_pos: Vector3 = Vector3(99999.0, 99999.0, 99999.0)
+var _last_ai_shot_msec: int = -1000
 
 # QA Telemetry counters
 var _weapon_shots_played: int = 0
@@ -366,6 +368,7 @@ func _shutdown_all_audio() -> void:
 	_last_radio_text = ""
 	_last_chatter_msec = -10000
 	_last_chatter_sig = ""
+	_last_ai_shot_msec = -1000
 	_delayed_cues.clear()
 
 	_disconnect_event_bus()
@@ -769,7 +772,7 @@ func _get_vo_stream(rel_or_res_path: String) -> AudioStream:
 
 
 # ==============================================================================
-# AAA 5-BUS AUDIO ARCHITECTURE, VOICE POOLS & DEDICATED PLAYERS INITIALIZATION
+# AAA 6-BUS AUDIO ARCHITECTURE, VOICE POOLS & DEDICATED PLAYERS INITIALIZATION
 # ==============================================================================
 
 func _setup_audio_buses() -> void:
@@ -796,17 +799,20 @@ func _setup_audio_buses() -> void:
 		limiter.soft_clip_ratio = 8.0
 		AudioServer.add_bus_effect(0, limiter)
 
-	# Priority #1 combat authority bus (+3.0 dB -> Master)
+	# Bus 1: Weapons (+4.0 dB -> Master) -- EXCLUSIVE to Player 1st-person gunshots & very close explosions
 	_ensure_audio_bus(GameConstants.AUDIO_BUS_WEAPONS, GameConstants.AUDIO_BUS_MASTER, GameConstants.AUDIO_WEAPONS_BUS_GAIN_DB)
 
-	# General tactical SFX, footsteps, foley, radio & UI bus (0.0 dB -> Master)
+	# Bus 2: AIWeapons (-6.0 dB -> Master) -- ALL teammate & enemy AI gunshots and distant blasts
+	_ensure_audio_bus(GameConstants.AUDIO_BUS_AI_WEAPONS, GameConstants.AUDIO_BUS_MASTER, GameConstants.AUDIO_AI_WEAPONS_BUS_GAIN_DB)
+
+	# Bus 3: General tactical SFX, footsteps, foley, impacts, whiz, casings, hitmarkers, radio & UI (0.0 dB -> Master)
 	_ensure_audio_bus(GameConstants.AUDIO_BUS_SFX, GameConstants.AUDIO_BUS_MASTER, 0.0)
 
-	# Environmental ambience bus (-6.0 dB + 85 Hz HPF so low rumble never steals speaker headroom from weapons)
+	# Bus 4: Environmental ambience (-12.0 dB + 85 Hz HPF so low rumble never steals speaker headroom from weapons)
 	var amb_idx: int = _ensure_audio_bus(GameConstants.AUDIO_BUS_AMBIENCE, GameConstants.AUDIO_BUS_MASTER, GameConstants.AUDIO_AMBIENCE_BUS_GAIN_DB)
 	_ensure_bus_hpf(amb_idx, GameConstants.AUDIO_AMBIENCE_HPF_HZ, 0.5)
 
-	# Menu music bus (-6.0 dB + 80 Hz HPF; silenced in combat chapters under Pure MilSim doctrine)
+	# Bus 5: Menu music (-6.0 dB + 80 Hz HPF; strictly silenced in combat chapters under Pure MilSim doctrine)
 	var mus_idx: int = _ensure_audio_bus(GameConstants.AUDIO_BUS_MUSIC, GameConstants.AUDIO_BUS_MASTER, GameConstants.AUDIO_MUSIC_BUS_GAIN_DB)
 	_ensure_bus_hpf(mus_idx, GameConstants.AUDIO_MUSIC_HPF_HZ, 0.5)
 
@@ -854,7 +860,7 @@ func _init_voice_pools() -> void:
 			p3d.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 			p3d.unit_size = DEFAULT_UNIT_SIZE_3D
 			p3d.max_distance = DEFAULT_MAX_DISTANCE_3D
-			p3d.max_db = 4.0
+			p3d.max_db = 2.0
 			p3d.panning_strength = 1.0
 			p3d.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
 			p3d.bus = default_sfx_bus
@@ -1163,7 +1169,8 @@ func _execute_delayed_cue(cue: Dictionary) -> void:
 				float(cue.get("pitch", 1.0)),
 				float(cue.get("unit_sz", DEFAULT_UNIT_SIZE_3D)),
 				float(cue.get("max_dist", DEFAULT_MAX_DISTANCE_3D)),
-				bus_3d
+				bus_3d,
+				float(cue.get("max_db", 2.0))
 			)
 		"debris_fall":
 			play_debris_fall(cue.get("pos", Vector3.ZERO) as Vector3, str(cue.get("material", "dirt")))
@@ -1181,60 +1188,68 @@ func _process_environment_schedulers(delta: float) -> void:
 
 	var listener: Vector3 = _get_listener_pos()
 
-	# 1. 3D Jungle Wildlife (softened birds & bamboo creaks on Ambience bus — silenced when gunfire/blasts scare them)
+	# 1. 3D Jungle Wildlife (quiet atmospheric birds & bamboo creaks on -12 dB Ambience bus -- silenced when gunfire scares them)
 	if _chapter_wildlife_enabled and _wildlife_scared_timer <= 0.0:
 		_wildlife_timer -= delta
 		if _wildlife_timer <= 0.0:
 			_wildlife_timer = randf_range(_chapter_wildlife_interval.x, _chapter_wildlife_interval.y)
 			var roll: float = randf()
 			var w_key: String = "sfx_bird_call_01"
-			var w_gain: float = -18.0
+			var w_gain: float = -21.0
 			if roll < 0.42:
 				w_key = "sfx_bird_call_01"
-				w_gain = -18.0
+				w_gain = -21.0
 			elif roll < 0.78:
 				w_key = "sfx_bird_call_02"
-				w_gain = -18.0
+				w_gain = -21.0
 			else:
 				w_key = "sfx_bamboo_creak"
-				w_gain = -19.0
+				w_gain = -22.0
 			var az: float = randf() * TAU
 			var rad: float = randf_range(18.0, 40.0)
 			var elev: float = randf_range(3.5, 11.0) if w_key != "sfx_bamboo_creak" else randf_range(0.5, 3.0)
 			var w_pos: Vector3 = listener + Vector3(cos(az) * rad, elev, sin(az) * rad)
-			_play_3d_sfx(w_key, w_pos, w_gain, randf_range(0.92, 1.08), 16.0, 75.0, GameConstants.AUDIO_BUS_AMBIENCE)
+			_play_3d_sfx(w_key, w_pos, w_gain, randf_range(0.92, 1.08), 12.0, 75.0, GameConstants.AUDIO_BUS_AMBIENCE, -12.0)
 
-	# 2. Periodic 3D Monsoon Thunder (Ambience bus)
+	# 2. Periodic 3D Monsoon Thunder (quiet atmospheric Ambience bus)
 	if _chapter_thunder_enabled:
 		_thunder_timer -= delta
 		if _thunder_timer <= 0.0:
 			_thunder_timer = randf_range(_chapter_thunder_interval.x, _chapter_thunder_interval.y)
 			var is_close: bool = randf() < _chapter_thunder_close_chance
 			var t_key: String = "sfx_thunder_close" if is_close else "sfx_thunder_distant"
-			var t_gain: float = -3.0 if is_close else -7.5
+			var t_gain: float = -11.0 if is_close else -15.0
+			var t_unit_sz: float = 32.0 if is_close else 34.0
+			var t_max_db: float = -6.0 if is_close else -10.0
 			var az: float = randf() * TAU
 			var rad: float = randf_range(50.0, 105.0)
 			var t_pos: Vector3 = listener + Vector3(cos(az) * rad, 32.0, sin(az) * rad)
-			_play_3d_sfx(t_key, t_pos, t_gain, randf_range(0.90, 1.06), 65.0, 260.0, GameConstants.AUDIO_BUS_AMBIENCE)
+			_play_3d_sfx(t_key, t_pos, t_gain, randf_range(0.90, 1.06), t_unit_sz, 260.0, GameConstants.AUDIO_BUS_AMBIENCE, t_max_db)
 
-	# 3. 3D Horizon Distant War Events (artillery, MG bursts, rifle skirmishes on Ambience bus)
+	# 3. 3D Horizon Distant War Events (artillery, MG bursts, rifle skirmishes on quiet Ambience bus)
 	if _chapter_distant_war_events_enabled:
 		_distant_war_timer -= delta
 		if _distant_war_timer <= 0.0:
 			_distant_war_timer = randf_range(_chapter_distant_war_interval.x, _chapter_distant_war_interval.y)
 			var roll: float = randf()
 			var dw_key: String = "sfx_distant_rifle_skirmish"
-			var dw_gain: float = -10.5
+			var dw_gain: float = -18.5
+			var dw_unit_sz: float = 28.0
+			var dw_max_db: float = -12.0
 			if roll < _chapter_distant_war_heavy_weight * 0.65:
 				dw_key = "sfx_distant_artillery"
-				dw_gain = -7.5
+				dw_gain = -15.5
+				dw_unit_sz = 30.0
+				dw_max_db = -9.0
 			elif roll < _chapter_distant_war_heavy_weight + 0.30:
 				dw_key = "sfx_distant_mg_burst"
-				dw_gain = -9.5
+				dw_gain = -17.5
+				dw_unit_sz = 28.0
+				dw_max_db = -11.0
 			var az: float = randf() * TAU
 			var rad: float = randf_range(65.0, 120.0)
 			var dw_pos: Vector3 = listener + Vector3(cos(az) * rad, randf_range(2.0, 6.0), sin(az) * rad)
-			_play_3d_sfx(dw_key, dw_pos, dw_gain, randf_range(0.92, 1.08), 58.0, 280.0, GameConstants.AUDIO_BUS_AMBIENCE)
+			_play_3d_sfx(dw_key, dw_pos, dw_gain, randf_range(0.92, 1.08), dw_unit_sz, 280.0, GameConstants.AUDIO_BUS_AMBIENCE, dw_max_db)
 
 
 func _update_loop_track_mix() -> void:
@@ -1273,7 +1288,11 @@ func _update_loop_track_mix() -> void:
 	if is_instance_valid(_amb_distant_war_player):
 		if _ambience_active and _chapter_distant_war_gain_db > SILENT_DB + 1.0:
 			var dw_lin: float = clampf(_sfx_volume * 0.50 * master_scale, 0.0, 1.5)
-			_amb_distant_war_player.volume_db = clampf(_linear_to_safe_db(dw_lin) + _chapter_distant_war_gain_db + amb_duck_db, SILENT_DB, 0.0)
+			_amb_distant_war_player.volume_db = clampf(
+				_linear_to_safe_db(dw_lin) + _chapter_distant_war_gain_db + DISTANT_WAR_BED_TRIM_DB + amb_duck_db,
+				SILENT_DB,
+				0.0
+			)
 		else:
 			_amb_distant_war_player.volume_db = SILENT_DB
 
@@ -1462,9 +1481,10 @@ func is_position_indoor(world_pos: Vector3) -> bool:
 	return false
 
 
-# Domain 1: 3-Layer Dynamic Weapon Fire (Close/Mid/Far + Mechanical Bolt + Indoor/Outdoor Tail + HDR Mix)
-func play_weapon_shot(weapon_id: String, world_pos: Vector3, is_player: bool = true) -> void:
+# Domain 1: Fused 3-Layer Dynamic Weapon Fire (Player Priority Weapons Bus vs Quiet AIWeapons Bus + HDR Mix)
+func play_weapon_shot(weapon_id: String, world_pos: Vector3, is_player: bool = true, is_ally: bool = false) -> void:
 	var norm_id: String = weapon_id.strip_edges().to_lower()
+	var effective_ally: bool = (not is_player) and (is_ally or norm_id.begins_with("squad_"))
 	var is_urban: bool = (_current_chapter_id == "ch03_ba_chuc_1978" or _current_chapter_id == "ch05_phnom_penh_1979")
 
 	var stream_key: String = "sfx_akm_shot"
@@ -1473,10 +1493,10 @@ func play_weapon_shot(weapon_id: String, world_pos: Vector3, is_player: bool = t
 	var outdoor_tail_key: String = "sfx_tail_rifle_urban" if is_urban else "sfx_tail_rifle_jungle"
 	var indoor_tail_key: String = "sfx_tail_rifle_indoor"
 	var base_pitch: float = 1.0
-	var gain_db: float = 0.8
-	var unit_sz: float = 15.0
+	var gain_db: float = 1.2
+	var ai_unit_sz: float = GameConstants.AUDIO_AI_SHOT_UNIT_SIZE_M
 	var max_dist: float = 150.0
-	var hdr_intensity: float = 0.78
+	var hdr_intensity: float = 0.85
 
 	if norm_id.contains("rpd") or norm_id.contains("lmg"):
 		stream_key = "sfx_rpd_shot"
@@ -1484,20 +1504,20 @@ func play_weapon_shot(weapon_id: String, world_pos: Vector3, is_player: bool = t
 		mech_key = "sfx_rpd_mech"
 		outdoor_tail_key = "sfx_tail_heavy_valley"
 		indoor_tail_key = "sfx_tail_heavy_indoor"
-		gain_db = 1.0
-		unit_sz = 18.0
+		gain_db = 1.2
+		ai_unit_sz = 7.5
 		max_dist = 165.0
-		hdr_intensity = 0.85
+		hdr_intensity = 0.90
 	elif norm_id.contains("dshk") or norm_id.contains("50cal") or norm_id.contains("apc") or norm_id.contains("m113"):
 		stream_key = "sfx_dshk_shot"
 		far_key = "sfx_dshk_shot_far"
 		mech_key = "sfx_dshk_mech"
 		outdoor_tail_key = "sfx_tail_heavy_valley"
 		indoor_tail_key = "sfx_tail_heavy_indoor"
-		gain_db = 1.5
-		unit_sz = 24.0
+		gain_db = 1.6
+		ai_unit_sz = 7.5
 		max_dist = 185.0
-		hdr_intensity = 0.90
+		hdr_intensity = 0.95
 	elif norm_id.contains("b41") or norm_id.contains("rpg"):
 		stream_key = "sfx_b41_launch"
 		far_key = ""
@@ -1505,29 +1525,29 @@ func play_weapon_shot(weapon_id: String, world_pos: Vector3, is_player: bool = t
 		outdoor_tail_key = "sfx_tail_launcher"
 		indoor_tail_key = "sfx_tail_launcher_indoor"
 		gain_db = 1.6
-		unit_sz = 22.0
+		ai_unit_sz = 7.5
 		max_dist = 175.0
-		hdr_intensity = 0.96
+		hdr_intensity = 0.98
 	elif norm_id.contains("m79") or norm_id.contains("grenade"):
 		stream_key = "sfx_m79_shot"
 		far_key = ""
 		mech_key = "sfx_m79_mech"
 		outdoor_tail_key = "sfx_tail_launcher"
 		indoor_tail_key = "sfx_tail_launcher_indoor"
-		gain_db = 0.6
-		unit_sz = 16.0
+		gain_db = 0.8
+		ai_unit_sz = GameConstants.AUDIO_AI_SHOT_UNIT_SIZE_M
 		max_dist = 150.0
-		hdr_intensity = 0.88
+		hdr_intensity = 0.90
 	elif norm_id.contains("k54") or norm_id.contains("pistol"):
 		stream_key = "sfx_k54_shot"
 		far_key = "sfx_k54_shot_far"
 		mech_key = "sfx_k54_mech"
 		outdoor_tail_key = "sfx_tail_pistol"
 		indoor_tail_key = "sfx_tail_pistol_indoor"
-		gain_db = 0.0
-		unit_sz = 11.0
+		gain_db = 0.4
+		ai_unit_sz = 5.0
 		max_dist = 120.0
-		hdr_intensity = 0.72
+		hdr_intensity = 0.76
 	elif norm_id.contains("tank") or norm_id.contains("cannon") or norm_id.contains("t54") or norm_id.contains("100mm"):
 		stream_key = "sfx_tank_cannon"
 		far_key = ""
@@ -1535,7 +1555,7 @@ func play_weapon_shot(weapon_id: String, world_pos: Vector3, is_player: bool = t
 		outdoor_tail_key = "sfx_tail_heavy_valley"
 		indoor_tail_key = "sfx_tail_heavy_indoor"
 		gain_db = 2.2
-		unit_sz = 34.0
+		ai_unit_sz = 7.5
 		max_dist = 220.0
 		hdr_intensity = 1.00
 
@@ -1553,103 +1573,152 @@ func play_weapon_shot(weapon_id: String, world_pos: Vector3, is_player: bool = t
 	_last_shot_distance_band = dist_band
 
 	var tail_key: String = outdoor_tail_key
-	var tail_boost_db: float = 0.0
 	if indoor and dist_band != "far":
 		if not indoor_tail_key.is_empty() and _streams.has(indoor_tail_key):
 			tail_key = indoor_tail_key
-		tail_boost_db = GameConstants.AUDIO_INDOOR_TAIL_GAIN_DB
 
 	var has_far_stream: bool = not far_key.is_empty() and _streams.has(far_key)
 	var pitch: float = base_pitch * randf_range(0.95, 1.05)
 
-	# HDR Dynamic Mixing impulse (full punch for player & close heavy fire, distance-attenuated for AI)
-	var hdr_scale: float = 1.0 if is_player else clampf(1.0 - dist_m / 90.0, 0.0, 1.0)
+	# Lightweight anti-pileup voice throttle for rapid overlapping AI infantry bursts (never throttles player, single shots, or heavy ordnance)
+	var is_heavy_ordnance: bool = (
+		stream_key == "sfx_tank_cannon"
+		or stream_key == "sfx_b41_launch"
+		or stream_key == "sfx_m79_shot"
+	)
+	var ai_throttled: bool = false
+	if not is_player and not is_heavy_ordnance:
+		var ai_bus_resolved: StringName = _resolve_valid_bus(GameConstants.AUDIO_BUS_AI_WEAPONS)
+		var active_ai_voices: int = 0
+		for p3d in _pool_3d:
+			if is_instance_valid(p3d) and p3d.playing and p3d.bus == ai_bus_resolved:
+				active_ai_voices += 1
+		var now_msec: int = Time.get_ticks_msec()
+		if active_ai_voices >= 5 and (now_msec - _last_ai_shot_msec) < 30:
+			ai_throttled = true
+		else:
+			_last_ai_shot_msec = now_msec
+
+	# HDR Dynamic Mixing impulse: full -15 dB punch for player, 0 for friendly squadmates, mild <= 0.30 for close enemies
+	var hdr_scale: float = 0.0
+	if is_player:
+		hdr_scale = 1.0
+	elif not effective_ally and not ai_throttled:
+		hdr_scale = clampf(1.0 - dist_m / 36.0, 0.0, 0.30)
 	if hdr_intensity * hdr_scale > 0.08:
 		_impulse_hdr_duck(hdr_intensity * hdr_scale, 0.07)
 
-	# Layer 1: Primary Blast (Distance-Layered Close / Mid Crossfade / Pure Far on Priority Weapons Bus)
+	# Layer 1: Primary Blast (Player -> Priority Weapons +4 dB; AI -> Dedicated Quiet AIWeapons -6 dB)
+	var shot_bus: StringName = GameConstants.AUDIO_BUS_WEAPONS if is_player else GameConstants.AUDIO_BUS_AI_WEAPONS
 	var played_shot_key: String = stream_key
 	var used_hq_var: bool = false
 	var layers_fired: int = 1
+	var shot_unit_sz: float = 0.0
+	var shot_max_db: float = 4.0
+
+	var ai_max_db: float = -5.0 if effective_ally else GameConstants.AUDIO_AI_SHOT_MAX_DB
+	var ai_gain_db: float = gain_db - 4.0 + (GameConstants.AUDIO_SQUAD_NEAR_TRIM_DB if effective_ally else 0.0)
 
 	if is_player:
 		_play_2d_sfx(stream_key, gain_db, pitch, false, GameConstants.AUDIO_BUS_WEAPONS)
 		used_hq_var = _last_pick_used_hq_variant
 	elif dist_band == "far":
+		shot_unit_sz = maxf(ai_unit_sz * 1.8, 14.0)
+		shot_max_db = -6.0
 		if has_far_stream:
 			played_shot_key = far_key
-			_play_3d_sfx(far_key, world_pos, gain_db - 0.6, pitch, maxf(unit_sz * 1.6, 28.0), 280.0, GameConstants.AUDIO_BUS_WEAPONS)
-			used_hq_var = _last_pick_used_hq_variant
+			if not ai_throttled:
+				_play_3d_sfx(far_key, world_pos, ai_gain_db - 1.0, pitch, shot_unit_sz, 240.0, GameConstants.AUDIO_BUS_AI_WEAPONS, shot_max_db)
+				used_hq_var = _last_pick_used_hq_variant
 		else:
-			_play_3d_sfx(stream_key, world_pos, gain_db - 5.5, pitch, maxf(unit_sz * 1.4, 24.0), 260.0, GameConstants.AUDIO_BUS_WEAPONS)
-			used_hq_var = _last_pick_used_hq_variant
+			if not ai_throttled:
+				_play_3d_sfx(stream_key, world_pos, ai_gain_db - 4.5, pitch, shot_unit_sz, 240.0, GameConstants.AUDIO_BUS_AI_WEAPONS, shot_max_db)
+				used_hq_var = _last_pick_used_hq_variant
 	elif dist_band == "mid":
-		var t_mid: float = clampf((dist_m - far_start_m) / maxf(1.0, far_full_m - far_start_m), 0.0, 1.0)
-		var close_fade_db: float = lerpf(0.0, -7.5, t_mid)
-		_play_3d_sfx(stream_key, world_pos, gain_db - 1.2 + close_fade_db, pitch, unit_sz, max_dist, GameConstants.AUDIO_BUS_WEAPONS)
-		used_hq_var = _last_pick_used_hq_variant
-		if has_far_stream:
-			var far_fade_db: float = lerpf(-9.0, 0.0, t_mid)
-			_play_3d_sfx(far_key, world_pos, gain_db - 1.2 + far_fade_db, pitch, maxf(unit_sz * 1.4, 24.0), maxf(max_dist, 240.0), GameConstants.AUDIO_BUS_WEAPONS)
-			used_hq_var = used_hq_var or _last_pick_used_hq_variant
+		shot_unit_sz = ai_unit_sz
+		shot_max_db = ai_max_db
+		if not ai_throttled:
+			var t_mid: float = clampf((dist_m - far_start_m) / maxf(1.0, far_full_m - far_start_m), 0.0, 1.0)
+			var close_fade_db: float = lerpf(0.0, -7.5, t_mid)
+			_play_3d_sfx(stream_key, world_pos, ai_gain_db + close_fade_db, pitch, ai_unit_sz, max_dist, GameConstants.AUDIO_BUS_AI_WEAPONS, ai_max_db)
+			used_hq_var = _last_pick_used_hq_variant
+			if has_far_stream:
+				var far_fade_db: float = lerpf(-9.0, 0.0, t_mid)
+				_play_3d_sfx(far_key, world_pos, ai_gain_db + far_fade_db, pitch, maxf(ai_unit_sz * 1.5, 11.0), maxf(max_dist, 220.0), GameConstants.AUDIO_BUS_AI_WEAPONS, minf(ai_max_db, -5.0))
+				used_hq_var = used_hq_var or _last_pick_used_hq_variant
 	else:
-		_play_3d_sfx(stream_key, world_pos, gain_db - 1.2, pitch, unit_sz, max_dist, GameConstants.AUDIO_BUS_WEAPONS)
-		used_hq_var = _last_pick_used_hq_variant
+		shot_unit_sz = ai_unit_sz
+		shot_max_db = ai_max_db
+		if not ai_throttled:
+			_play_3d_sfx(stream_key, world_pos, ai_gain_db, pitch, ai_unit_sz, max_dist, GameConstants.AUDIO_BUS_AI_WEAPONS, ai_max_db)
+			used_hq_var = _last_pick_used_hq_variant
 
-	# Layer 2: Mechanical Bolt/Action (full in close, -6 dB in mid, omitted in far; Weapons bus)
+	# Layer 2: Fused Mechanical Bolt/Action (Haas-fused 8ms / -18 dB for player; ultra-quiet 10ms / -22 dB for close/mid AI)
 	var played_mech_key: String = ""
+	var mech_delay_sec: float = 0.0
+	var mech_offset_db: float = 0.0
 	if not mech_key.is_empty() and dist_band != "far":
 		played_mech_key = mech_key
 		if is_player:
-			_schedule_delayed_cue(0.028, {
+			mech_delay_sec = GameConstants.AUDIO_PLAYER_MECH_DELAY_SEC
+			mech_offset_db = GameConstants.AUDIO_PLAYER_MECH_OFFSET_DB
+			_schedule_delayed_cue(mech_delay_sec, {
 				"kind": "sfx_2d",
 				"key": mech_key,
-				"gain_db": gain_db - 7.5,
+				"gain_db": gain_db + mech_offset_db,
 				"pitch": randf_range(0.96, 1.04),
 				"duck": false,
 				"bus": GameConstants.AUDIO_BUS_WEAPONS,
 			})
 		else:
-			var mech_dist_trim: float = -6.0 if dist_band == "mid" else 0.0
-			_schedule_delayed_cue(0.032, {
-				"kind": "sfx_3d",
-				"key": mech_key,
-				"pos": world_pos,
-				"gain_db": gain_db - 9.5 + mech_dist_trim,
-				"pitch": randf_range(0.95, 1.05),
-				"unit_sz": 7.5,
-				"max_dist": 65.0 if dist_band == "mid" else 28.0,
-				"bus": GameConstants.AUDIO_BUS_WEAPONS,
-			})
+			mech_delay_sec = 0.010
+			mech_offset_db = -22.0
+			if not ai_throttled:
+				_schedule_delayed_cue(mech_delay_sec, {
+					"kind": "sfx_3d",
+					"key": mech_key,
+					"pos": world_pos,
+					"gain_db": ai_gain_db + mech_offset_db,
+					"pitch": randf_range(0.95, 1.05),
+					"unit_sz": 3.5,
+					"max_dist": 18.0,
+					"bus": GameConstants.AUDIO_BUS_AI_WEAPONS,
+					"max_db": -14.0,
+				})
 		layers_fired += 1
 
-	# Layer 3: Indoor Room Slapback / Outdoor Valley Reflection Tail (Weapons bus)
+	# Layer 3: Fused Spatial Reflection Tail (15ms / -12 dB indoor or -15 dB outdoor for player; quiet AIWeapons tail for AI)
 	var played_tail_key: String = ""
+	var tail_delay_sec: float = 0.0
+	var tail_offset_db: float = 0.0
 	if not tail_key.is_empty():
 		played_tail_key = tail_key
 		if is_player:
-			var tail_delay_p: float = 0.020 if indoor else 0.025
-			_schedule_delayed_cue(tail_delay_p, {
+			tail_delay_sec = GameConstants.AUDIO_PLAYER_TAIL_DELAY_SEC
+			tail_offset_db = GameConstants.AUDIO_PLAYER_TAIL_INDOOR_OFFSET_DB if indoor else GameConstants.AUDIO_PLAYER_TAIL_OUTDOOR_OFFSET_DB
+			_schedule_delayed_cue(tail_delay_sec, {
 				"kind": "sfx_2d",
 				"key": tail_key,
-				"gain_db": gain_db - 5.2 + tail_boost_db,
+				"gain_db": gain_db + tail_offset_db,
 				"pitch": randf_range(0.96, 1.04),
 				"duck": true,
 				"bus": GameConstants.AUDIO_BUS_WEAPONS,
 			})
 		else:
-			var tail_delay_ai: float = 0.020 if (indoor and dist_band != "far") else 0.035
-			var tail_gain: float = gain_db - (2.4 if dist_band == "far" else (3.2 if dist_m > 25.0 else 5.8)) + tail_boost_db
-			_schedule_delayed_cue(tail_delay_ai, {
-				"kind": "sfx_3d",
-				"key": tail_key,
-				"pos": world_pos,
-				"gain_db": tail_gain,
-				"pitch": randf_range(0.94, 1.04),
-				"unit_sz": maxf(unit_sz * (1.7 if dist_band == "far" else 1.45), 30.0 if dist_band == "far" else 24.0),
-				"max_dist": 280.0 if dist_band == "far" else 240.0,
-				"bus": GameConstants.AUDIO_BUS_WEAPONS,
-			})
+			tail_delay_sec = 0.018
+			tail_offset_db = -12.0 if dist_band == "far" else -16.0
+			if not ai_throttled:
+				_schedule_delayed_cue(tail_delay_sec, {
+					"kind": "sfx_3d",
+					"key": tail_key,
+					"pos": world_pos,
+					"gain_db": ai_gain_db + tail_offset_db,
+					"pitch": randf_range(0.94, 1.04),
+					"unit_sz": 16.0 if dist_band == "far" else 10.0,
+					"max_dist": 180.0,
+					"bus": GameConstants.AUDIO_BUS_AI_WEAPONS,
+					"max_db": -9.0,
+				})
 		layers_fired += 1
 
 	# Loud gunfire quiets jungle birds & cicadas temporarily
@@ -1663,6 +1732,14 @@ func play_weapon_shot(weapon_id: String, world_pos: Vector3, is_player: bool = t
 		"shot_key": played_shot_key,
 		"mech_key": played_mech_key,
 		"tail_key": played_tail_key,
+		"shot_bus": str(shot_bus),
+		"mech_delay_sec": mech_delay_sec,
+		"mech_offset_db": mech_offset_db,
+		"tail_delay_sec": tail_delay_sec,
+		"tail_offset_db": tail_offset_db,
+		"unit_size": shot_unit_sz,
+		"max_db": shot_max_db,
+		"is_ally": effective_ally,
 		"distance_band": dist_band,
 		"distance_m": dist_m,
 		"indoor": indoor,
@@ -1736,10 +1813,12 @@ func play_explosion(world_pos: Vector3, intensity: float = 1.0, damage_type: int
 	var pitch: float = clampf(1.06 - clamped_int * 0.10, 0.82, 1.08) * randf_range(0.95, 1.05)
 	var unit_sz: float = clampf(20.0 * clamped_int, 15.0, 42.0)
 	var max_dist: float = clampf(155.0 * maxf(clamped_int, 1.0), 155.0, 240.0)
-	_play_3d_sfx(stream_key, world_pos, gain_db, pitch, unit_sz, max_dist, GameConstants.AUDIO_BUS_WEAPONS)
-
 	var listener: Vector3 = _get_listener_pos()
 	var dist: float = world_pos.distance_to(listener)
+	var is_close_blast: bool = dist < 22.0
+	var exp_bus: StringName = GameConstants.AUDIO_BUS_WEAPONS if is_close_blast else GameConstants.AUDIO_BUS_AI_WEAPONS
+	var exp_max_db: float = 3.0 if is_close_blast else 0.0
+	_play_3d_sfx(stream_key, world_pos, gain_db, pitch, unit_sz, max_dist, exp_bus, exp_max_db)
 
 	# HDR Dynamic Mixing impulse for concussive blast headroom
 	var hdr_exp_range: float = maxf(48.0, clamped_int * 42.0)
@@ -1749,7 +1828,7 @@ func play_explosion(world_pos: Vector3, intensity: float = 1.0, damage_type: int
 	if exp_hdr > 0.08:
 		_impulse_hdr_duck(exp_hdr, 0.12)
 
-	# Schedule shrapnel whiz + falling debris rain (Weapons bus)
+	# Schedule shrapnel whiz + falling debris rain (SFX bus so Weapons stays exclusive to player shots & close blasts)
 	if dist < 26.0:
 		var mid_pos: Vector3 = world_pos.lerp(listener, 0.45)
 		_schedule_delayed_cue(0.18, {
@@ -1760,7 +1839,8 @@ func play_explosion(world_pos: Vector3, intensity: float = 1.0, damage_type: int
 			"pitch": randf_range(0.92, 1.10),
 			"unit_sz": 14.0,
 			"max_dist": 45.0,
-			"bus": GameConstants.AUDIO_BUS_WEAPONS,
+			"bus": GameConstants.AUDIO_BUS_SFX,
+			"max_db": 0.0,
 		})
 
 	_schedule_delayed_cue(0.35, {
@@ -1790,7 +1870,7 @@ func play_debris_fall(world_pos: Vector3, material_kind: String = "dirt") -> voi
 	var key: String = "sfx_debris_fall_dirt"
 	if norm.contains("wood") or norm.contains("brick") or norm.contains("stone") or norm.contains("urban"):
 		key = "sfx_debris_fall_wood_brick"
-	_play_3d_sfx(key, world_pos, -4.8, randf_range(0.90, 1.10), 14.0, 85.0, GameConstants.AUDIO_BUS_WEAPONS)
+	_play_3d_sfx(key, world_pos, -4.8, randf_range(0.90, 1.10), 14.0, 85.0, GameConstants.AUDIO_BUS_SFX, -2.0)
 
 
 # Domain 3: Distinct 9-Material Surface Impacts
@@ -1866,7 +1946,7 @@ func play_impact(world_pos: Vector3, surface_material: int) -> void:
 			gain_db = -4.8
 			pitch = randf_range(0.92, 1.10)
 
-	_play_3d_sfx(stream_key, world_pos, gain_db, pitch, unit_sz, max_dist, GameConstants.AUDIO_BUS_WEAPONS)
+	_play_3d_sfx(stream_key, world_pos, gain_db, pitch, unit_sz, max_dist, GameConstants.AUDIO_BUS_SFX, 0.0)
 
 
 # Domain 13: 4-Tier Hitmarker (Body / Armor / Kill / Headshot)
@@ -1903,7 +1983,7 @@ func play_bullet_whiz(world_pos: Vector3, is_close_snap: bool = false) -> void:
 	var key: String = "sfx_bullet_whiz_crack" if close else "sfx_bullet_whiz"
 	var gain: float = -0.4 if close else -1.5
 	var unit_sz: float = 14.0 if close else 12.0
-	_play_3d_sfx(key, world_pos, gain, randf_range(0.92, 1.12), unit_sz, 52.0, GameConstants.AUDIO_BUS_WEAPONS)
+	_play_3d_sfx(key, world_pos, gain, randf_range(0.92, 1.12), unit_sz, 52.0, GameConstants.AUDIO_BUS_SFX, 1.0)
 
 
 func play_ui_click() -> void:
@@ -2263,7 +2343,7 @@ func play_shell_casing(world_pos: Vector3, surface_material: int = 0, weapon_id:
 	elif norm_w.contains("dshk"):
 		w_pitch = 0.82
 
-	_play_3d_sfx(stream_key, world_pos, -9.2, w_pitch * randf_range(0.92, 1.12), 5.0, 22.0, GameConstants.AUDIO_BUS_WEAPONS)
+	_play_3d_sfx(stream_key, world_pos, -9.2, w_pitch * randf_range(0.92, 1.12), 5.0, 22.0, GameConstants.AUDIO_BUS_SFX, -6.0)
 
 
 # Domain 9: Breathing, Exertion & Player Injury
@@ -2369,7 +2449,7 @@ func play_ping() -> void:
 
 
 func play_mortar_whistle(world_pos: Vector3) -> void:
-	_play_3d_sfx("sfx_mortar_whistle", world_pos, 0.5, randf_range(0.94, 1.06), 24.0, 175.0, GameConstants.AUDIO_BUS_WEAPONS)
+	_play_3d_sfx("sfx_mortar_whistle", world_pos, 0.5, randf_range(0.94, 1.06), 24.0, 175.0, GameConstants.AUDIO_BUS_SFX, 1.0)
 
 
 func play_revive_sound(completed: bool) -> void:
@@ -2398,9 +2478,9 @@ func start_chapter_ambience(chapter_id: String) -> void:
 	_music_active = is_menu_music
 	_wildlife_scared_timer = 0.0
 
-	# Clean non-fatiguing default profile (zero insect screech)
+	# Clean non-fatiguing quiet default profile (zero insect screech; DISTANT_WAR_BED_TRIM_DB = -4.5 dB applied in mix)
 	_chapter_amb_pitch = 1.00
-	_chapter_amb_gain_db = -14.0
+	_chapter_amb_gain_db = -16.0
 	_chapter_insects_gain_db = SILENT_DB
 	_chapter_rain_key = ""
 	_chapter_rain_gain_db = SILENT_DB
@@ -2417,27 +2497,27 @@ func start_chapter_ambience(chapter_id: String) -> void:
 	match chapter_id:
 		"menu":
 			_chapter_amb_pitch = 1.00
-			_chapter_amb_gain_db = -14.0
+			_chapter_amb_gain_db = -16.0
 			_chapter_insects_gain_db = SILENT_DB
 		"ch00_thao_truong":
-			# Bright daytime training range: clean wind, softened birds/bamboo, zero cicada screech, light range fire
+			# Bright daytime training range: clean wind, softened birds/bamboo, zero cicada screech, whisper range fire (-28.0 dB eff.)
 			_chapter_amb_pitch = 1.00
-			_chapter_amb_gain_db = -14.0
+			_chapter_amb_gain_db = -16.0
 			_chapter_insects_gain_db = SILENT_DB
-			_chapter_distant_war_gain_db = -26.0
+			_chapter_distant_war_gain_db = -23.5
 			_chapter_wildlife_enabled = true
 			_chapter_wildlife_interval = Vector2(8.0, 16.0)
 			_chapter_distant_war_events_enabled = true
 			_chapter_distant_war_interval = Vector2(18.0, 30.0)
 			_chapter_distant_war_heavy_weight = 0.15
 		"ch01_xa_mat_1977":
-			# Monsoon border night: heavy rain, periodic 3D thunder, ultra-subtle de-screeched night crickets, border skirmish
+			# Monsoon border night: quiet rain (-16.0), periodic 3D thunder, subtle night crickets (-24.0), border skirmish (-23.0 dB eff.)
 			_chapter_amb_pitch = 1.00
-			_chapter_amb_gain_db = -15.0
-			_chapter_insects_gain_db = -22.0
+			_chapter_amb_gain_db = -16.0
+			_chapter_insects_gain_db = -24.0
 			_chapter_rain_key = "amb_weather_rain_heavy"
-			_chapter_rain_gain_db = -12.0
-			_chapter_distant_war_gain_db = -19.0
+			_chapter_rain_gain_db = -16.0
+			_chapter_distant_war_gain_db = -18.5
 			_chapter_wildlife_enabled = true
 			_chapter_wildlife_interval = Vector2(16.0, 28.0)
 			_chapter_thunder_enabled = true
@@ -2447,24 +2527,24 @@ func start_chapter_ambience(chapter_id: String) -> void:
 			_chapter_distant_war_interval = Vector2(11.0, 20.0)
 			_chapter_distant_war_heavy_weight = 0.35
 		"ch02_lo_go_1977":
-			# Dawn dipterocarp jungle: clean foliage wind, subtle de-screeched insects, 3D birds & bamboo, frontline rumble
+			# Dawn dipterocarp jungle: clean foliage wind (-15.5), subtle insects (-24.0), 3D birds & bamboo, frontline rumble (-22.5 dB eff.)
 			_chapter_amb_pitch = 0.96
-			_chapter_amb_gain_db = -13.5
-			_chapter_insects_gain_db = -22.0
-			_chapter_distant_war_gain_db = -18.5
+			_chapter_amb_gain_db = -15.5
+			_chapter_insects_gain_db = -24.0
+			_chapter_distant_war_gain_db = -18.0
 			_chapter_wildlife_enabled = true
 			_chapter_wildlife_interval = Vector2(9.0, 17.0)
 			_chapter_distant_war_events_enabled = true
 			_chapter_distant_war_interval = Vector2(10.0, 18.0)
 			_chapter_distant_war_heavy_weight = 0.45
 		"ch03_ba_chuc_1978":
-			# Overcast misty morning: light drizzle, distant thunder, urban echoes, zero insects, tense distant war
+			# Overcast misty morning: light drizzle (-17.5), distant thunder, urban echoes, zero insects, distant war (-22.0 dB eff.)
 			_chapter_amb_pitch = 0.92
-			_chapter_amb_gain_db = -15.0
+			_chapter_amb_gain_db = -16.5
 			_chapter_insects_gain_db = SILENT_DB
 			_chapter_rain_key = "amb_weather_rain_light"
-			_chapter_rain_gain_db = -14.5
-			_chapter_distant_war_gain_db = -18.0
+			_chapter_rain_gain_db = -17.5
+			_chapter_distant_war_gain_db = -17.5
 			_chapter_thunder_enabled = true
 			_chapter_thunder_interval = Vector2(24.0, 42.0)
 			_chapter_thunder_close_chance = 0.15
@@ -2472,10 +2552,10 @@ func start_chapter_ambience(chapter_id: String) -> void:
 			_chapter_distant_war_interval = Vector2(10.0, 19.0)
 			_chapter_distant_war_heavy_weight = 0.45
 		"ch04_ben_soi_1978":
-			# River crossing sunset: breezy foliage + whisper-quiet insects, heavy distant armored/artillery war
+			# River crossing sunset: breezy foliage (-15.5) + whisper insects (-25.0), distant armored/artillery war (-20.5 dB eff.)
 			_chapter_amb_pitch = 0.94
-			_chapter_amb_gain_db = -13.5
-			_chapter_insects_gain_db = -24.0
+			_chapter_amb_gain_db = -15.5
+			_chapter_insects_gain_db = -25.0
 			_chapter_distant_war_gain_db = -16.0
 			_chapter_wildlife_enabled = true
 			_chapter_wildlife_interval = Vector2(14.0, 24.0)
@@ -2483,11 +2563,11 @@ func start_chapter_ambience(chapter_id: String) -> void:
 			_chapter_distant_war_interval = Vector2(6.0, 13.0)
 			_chapter_distant_war_heavy_weight = 0.65
 		"ch05_phnom_penh_1979":
-			# Urban offensive climax: dry wind, urban echoes, zero insects, intense distant artillery & firefights
+			# Urban offensive climax: dry wind (-16.0), urban echoes, zero insects, distant artillery & firefights (-20.0 dB eff.)
 			_chapter_amb_pitch = 0.88
-			_chapter_amb_gain_db = -14.5
+			_chapter_amb_gain_db = -16.0
 			_chapter_insects_gain_db = SILENT_DB
-			_chapter_distant_war_gain_db = -15.0
+			_chapter_distant_war_gain_db = -15.5
 			_chapter_distant_war_events_enabled = true
 			_chapter_distant_war_interval = Vector2(5.0, 11.0)
 			_chapter_distant_war_heavy_weight = 0.72
@@ -2586,6 +2666,7 @@ func stop_all_gameplay_audio() -> void:
 	_last_radio_text = ""
 	_last_chatter_msec = -10000
 	_last_chatter_sig = ""
+	_last_ai_shot_msec = -1000
 
 	var dedicated_2d: Array[AudioStreamPlayer] = [
 		_amb_player,
@@ -2692,7 +2773,8 @@ func _play_3d_sfx(
 	pitch: float,
 	unit_sz: float = DEFAULT_UNIT_SIZE_3D,
 	max_dist: float = DEFAULT_MAX_DISTANCE_3D,
-	bus_name: StringName = GameConstants.AUDIO_BUS_SFX
+	bus_name: StringName = GameConstants.AUDIO_BUS_SFX,
+	max_db: float = 2.0
 ) -> void:
 	if _is_shutting_down or _sfx_volume <= 0.001 or _master_volume <= 0.001:
 		return
@@ -2713,6 +2795,7 @@ func _play_3d_sfx(
 	player.stream = stream_res
 	player.unit_size = unit_sz
 	player.max_distance = max_dist
+	player.max_db = max_db
 	player.pitch_scale = clampf(pitch, 0.5, 2.0)
 	player.volume_db = clampf(base_db + gain_db, SILENT_DB, 4.0)
 	if player.is_inside_tree():
