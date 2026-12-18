@@ -93,6 +93,7 @@ var _blast_query: PhysicsShapeQueryParameters3D = null
 
 var _cached_eb: Node = null
 var _cached_audio: Node = null
+var _cached_vfx: Node = null
 var _audio_argc_cache: Dictionary = {}
 
 
@@ -114,6 +115,41 @@ func _audio() -> Node:
 		if tree != null and tree.root != null:
 			_cached_audio = tree.root.get_node_or_null("AudioManager")
 	return _cached_audio
+
+
+func _vfx() -> Node:
+	if is_instance_valid(_cached_vfx):
+		return _cached_vfx
+	if not is_inside_tree():
+		return null
+	var tree: SceneTree = get_tree()
+	if tree == null:
+		return null
+	for grp in ["vfx_manager", "combat_vfx"]:
+		var gnodes: Array[Node] = tree.get_nodes_in_group(grp)
+		for gn in gnodes:
+			if is_instance_valid(gn):
+				_cached_vfx = gn
+				return _cached_vfx
+	if tree.root != null:
+		var found: Node = tree.root.find_child("CombatVFXManager", true, false)
+		if is_instance_valid(found):
+			_cached_vfx = found
+			return _cached_vfx
+	return null
+
+
+func _get_caliber_weight(weapon_id: String, weapon_name: String) -> float:
+	var key: String = (weapon_id + " " + weapon_name).strip_edges().to_lower()
+	if key.contains("k54") or key.contains("pistol") or key.contains("tt"):
+		return 0.75
+	if key.contains("dshk") or key.contains("12.7") or key.contains("heavy") or key.contains("tank") or key.contains("t54") or key.contains("b41") or key.contains("m79"):
+		return 1.45
+	if key.contains("rpd") or key.contains("lmg") or key.contains("pk"):
+		return 1.15
+	if key.contains("akm") or key.contains("ak") or key.contains("rifle"):
+		return 1.0
+	return 1.0
 
 
 func _ready() -> void:
@@ -146,6 +182,7 @@ func _exit_tree() -> void:
 	_tracer_mat = null
 	_cached_eb = null
 	_cached_audio = null
+	_cached_vfx = null
 	_audio_argc_cache.clear()
 
 
@@ -424,7 +461,9 @@ func fire_hitscan_bullet(
 		shooter_faction,
 		shooter_name,
 		weapon_name if weapon_name != "" else weapon_id.to_upper(),
-		is_player
+		is_player,
+		norm_dir,
+		weapon_id
 	)
 	dmg_res["hit"] = true
 	dmg_res["position"] = hit_pos
@@ -833,7 +872,9 @@ func _step_single_bullet_substep(
 			slot.shooter_faction,
 			slot.shooter_name,
 			slot.weapon_name,
-			slot.is_player
+			slot.is_player,
+			slot.vel.normalized(),
+			slot.weapon_id
 		)
 		return true
 
@@ -921,7 +962,9 @@ func _resolve_bullet_solid_impact(
 	shooter_faction: String,
 	shooter_name: String,
 	weapon_name: String,
-	is_player: bool
+	is_player: bool,
+	shot_dir: Vector3 = Vector3.ZERO,
+	weapon_id: String = ""
 ) -> Dictionary:
 	var eb: Node = _eb()
 	var au: Node = _audio()
@@ -936,8 +979,9 @@ func _resolve_bullet_solid_impact(
 	var col_node: Node = col_obj as Node
 	var root_target: Node = _resolve_target_node(col_node)
 	var surf_mat: int = _detect_surface_material(col_node, root_target)
+	var defer_flesh_impact_emit: bool = (surf_mat == GameConstants.SurfaceMaterial.FLESH)
 
-	if eb != null:
+	if not defer_flesh_impact_emit and eb != null:
 		eb.emit_signal("bullet_impact", hit_pos, hit_normal, surf_mat, false)
 	if au != null:
 		au.call("play_impact", hit_pos, surf_mat)
@@ -949,6 +993,8 @@ func _resolve_bullet_solid_impact(
 	if comp != null:
 		# Friendly-fire guard: never let VN bullets damage allied VN squadmates (or self)
 		if shooter_faction != "" and comp.faction != "" and comp.faction == shooter_faction:
+			if defer_flesh_impact_emit and eb != null:
+				eb.emit_signal("bullet_impact", hit_pos, hit_normal, surf_mat, false)
 			return {"applied": 0.0, "killed": false, "headshot": false, "surface_material": surf_mat}
 
 		var hit_zone: int = _detect_hit_zone(col_node, root_target, hit_pos, hit_normal)
@@ -969,6 +1015,19 @@ func _resolve_bullet_solid_impact(
 		var armor_hit: bool = bool(res.get("armor_hit", false))
 		var killed: bool = bool(res.get("killed", false))
 		var is_hs: bool = bool(res.get("headshot", false))
+		if applied > 0.0 or killed:
+			var dir_norm: Vector3 = shot_dir.normalized() if shot_dir.length_squared() > 0.0001 else (hit_pos - origin_pos).normalized()
+			if dir_norm.length_squared() < 0.0001:
+				dir_norm = (-hit_normal).normalized() if hit_normal.length_squared() > 0.0001 else Vector3.FORWARD
+			var caliber_weight: float = _get_caliber_weight(weapon_id, weapon_name)
+			if root_target != null and root_target.has_method("apply_bullet_stopping_impulse"):
+				root_target.call("apply_bullet_stopping_impulse", dir_norm, caliber_weight, is_hs, killed)
+			if surf_mat == GameConstants.SurfaceMaterial.FLESH:
+				var vfx_n: Node = _vfx()
+				if is_instance_valid(vfx_n) and vfx_n.has_method("spawn_flesh_impact_visceral"):
+					vfx_n.call("spawn_flesh_impact_visceral", hit_pos, dir_norm, is_hs, killed, caliber_weight)
+		if defer_flesh_impact_emit and eb != null:
+			eb.emit_signal("bullet_impact", hit_pos, hit_normal, surf_mat, false)
 		if is_player and (applied > 0.0 or armor_hit):
 			if eb != null:
 				eb.emit_signal("hit_confirmed", killed, is_hs, armor_hit, applied, hit_pos)
@@ -979,6 +1038,9 @@ func _resolve_bullet_solid_impact(
 					au.call("play_hitmarker", killed, is_hs)
 		res["surface_material"] = surf_mat
 		return res
+
+	if defer_flesh_impact_emit and eb != null:
+		eb.emit_signal("bullet_impact", hit_pos, hit_normal, surf_mat, false)
 
 	if root_target != null and (root_target.is_in_group("destructible") or root_target.has_method("apply_damage")):
 		_invoke_destructible_damage(
@@ -1191,6 +1253,8 @@ func _handle_m79_dud_impact(p: Dictionary, col_obj: Object, hit_pos: Vector3, hi
 	var weapon_name: String = str(p.get("weapon_name", "M79 40mm"))
 	var start_pos: Vector3 = p.get("start_pos", hit_pos) as Vector3
 	var is_player_shot: bool = (owner_faction == GameConstants.FACTION_VN and owner_name == "QUAN-31")
+	var dud_vel: Vector3 = p.get("vel", Vector3.ZERO) as Vector3
+	var dud_dir: Vector3 = dud_vel.normalized() if dud_vel.length_squared() > 0.0001 else (hit_pos - start_pos).normalized()
 	_resolve_bullet_solid_impact(
 		col_obj,
 		hit_pos,
@@ -1202,7 +1266,9 @@ func _handle_m79_dud_impact(p: Dictionary, col_obj: Object, hit_pos: Vector3, hi
 		owner_faction,
 		owner_name,
 		weapon_name,
-		is_player_shot
+		is_player_shot,
+		dud_dir,
+		GameConstants.WEAPON_M79
 	)
 
 

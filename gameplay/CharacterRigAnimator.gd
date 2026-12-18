@@ -37,6 +37,9 @@ const DEFAULT_BLEND_SEC: float = 0.14
 const CRISP_BLEND_SEC: float = 0.06
 const FLINCH_SPRING_OMEGA: float = 16.5
 const FLINCH_SPRING_ZETA: float = 0.78
+const SLUMP_SPRING_OMEGA: float = 15.0
+const SLUMP_SPRING_ZETA: float = 0.82
+const DEATH_JOLT_DURATION: float = 0.22
 
 var is_dead: bool = false
 
@@ -58,12 +61,18 @@ var _weapon_glb_path: String = ""
 var _geometry_nodes: Array[GeometryInstance3D] = []
 
 var _base_weapon_pos: Vector3 = Vector3.ZERO
+var _base_body_pos: Vector3 = Vector3.ZERO
 var _recoil_kick: float = 0.0
 
-# Directional procedural upper-body/root hit-flinch damped spring
+# Directional procedural upper-body/root hit-flinch damped spring, knee-buckle slump & death-snap jolt
 var _flinch_spring_rot: Vector3 = Vector3.ZERO
 var _flinch_spring_vel: Vector3 = Vector3.ZERO
+var _flinch_slump_y: float = 0.0
+var _flinch_slump_vel: float = 0.0
 var _flinch_impulse_strength: float = 0.0
+var _death_jolt_start_rot: Vector3 = Vector3.ZERO
+var _death_jolt_timer: float = 0.0
+var _death_jolt_duration: float = DEATH_JOLT_DURATION
 
 
 func _process(delta: float) -> void:
@@ -75,28 +84,63 @@ func _process(delta: float) -> void:
 			_weapon_node.position = _base_weapon_pos + Vector3(0.0, _recoil_kick * 0.14, _recoil_kick * 0.65)
 
 	if is_dead:
-		if _flinch_spring_rot != Vector3.ZERO or _flinch_spring_vel != Vector3.ZERO or _flinch_impulse_strength > 0.0:
+		if (
+			_flinch_spring_rot != Vector3.ZERO
+			or _flinch_spring_vel != Vector3.ZERO
+			or absf(_flinch_slump_y) > 0.0001
+			or absf(_flinch_slump_vel) > 0.0001
+			or _flinch_impulse_strength > 0.0
+		):
 			_reset_flinch_spring()
+		if _death_jolt_timer > 0.0:
+			_death_jolt_timer = maxf(_death_jolt_timer - delta, 0.0)
+			var t: float = clampf(_death_jolt_timer / maxf(_death_jolt_duration, 0.001), 0.0, 1.0)
+			var ease_t: float = t * t
+			if is_instance_valid(_body_root):
+				_body_root.rotation = _death_jolt_start_rot * ease_t
+			if _death_jolt_timer <= 0.0:
+				_death_jolt_start_rot = Vector3.ZERO
+				if is_instance_valid(_body_root):
+					_body_root.rotation = Vector3.ZERO
+		elif is_instance_valid(_body_root) and _body_root.rotation != Vector3.ZERO:
+			_body_root.rotation = Vector3.ZERO
 		return
 
-	if _flinch_spring_rot.length_squared() > 0.000001 or _flinch_spring_vel.length_squared() > 0.000001:
+	var has_rot_spring: bool = _flinch_spring_rot.length_squared() > 0.000001 or _flinch_spring_vel.length_squared() > 0.000001
+	var has_slump_spring: bool = absf(_flinch_slump_y) > 0.0001 or absf(_flinch_slump_vel) > 0.0005
+	if has_rot_spring or has_slump_spring:
 		var clamped_dt: float = clampf(delta, 0.0, 0.10)
 		if clamped_dt > 0.00001:
 			var substeps: int = maxi(1, int(ceil(clamped_dt / 0.0167)))
 			var step_dt: float = clamped_dt / float(substeps)
-			var omega_sq: float = FLINCH_SPRING_OMEGA * FLINCH_SPRING_OMEGA
-			var damp_k: float = 2.0 * FLINCH_SPRING_ZETA * FLINCH_SPRING_OMEGA
-			for _i in range(substeps):
-				var acc: Vector3 = -_flinch_spring_rot * omega_sq - _flinch_spring_vel * damp_k
-				_flinch_spring_vel += acc * step_dt
-				_flinch_spring_rot += _flinch_spring_vel * step_dt
-			if _flinch_spring_rot.length_squared() < 0.00000025 and _flinch_spring_vel.length_squared() < 0.00001:
-				_flinch_spring_rot = Vector3.ZERO
-				_flinch_spring_vel = Vector3.ZERO
+			if has_rot_spring:
+				var omega_sq: float = FLINCH_SPRING_OMEGA * FLINCH_SPRING_OMEGA
+				var damp_k: float = 2.0 * FLINCH_SPRING_ZETA * FLINCH_SPRING_OMEGA
+				for _i in range(substeps):
+					var acc: Vector3 = -_flinch_spring_rot * omega_sq - _flinch_spring_vel * damp_k
+					_flinch_spring_vel += acc * step_dt
+					_flinch_spring_rot += _flinch_spring_vel * step_dt
+				if _flinch_spring_rot.length_squared() < 0.00000025 and _flinch_spring_vel.length_squared() < 0.00001:
+					_flinch_spring_rot = Vector3.ZERO
+					_flinch_spring_vel = Vector3.ZERO
+			if has_slump_spring:
+				var s_omega_sq: float = SLUMP_SPRING_OMEGA * SLUMP_SPRING_OMEGA
+				var s_damp_k: float = 2.0 * SLUMP_SPRING_ZETA * SLUMP_SPRING_OMEGA
+				for _i in range(substeps):
+					var s_acc: float = -_flinch_slump_y * s_omega_sq - _flinch_slump_vel * s_damp_k
+					_flinch_slump_vel += s_acc * step_dt
+					_flinch_slump_y = clampf(_flinch_slump_y + _flinch_slump_vel * step_dt, -0.095, 0.015)
+				if absf(_flinch_slump_y) < 0.0004 and absf(_flinch_slump_vel) < 0.002:
+					_flinch_slump_y = 0.0
+					_flinch_slump_vel = 0.0
 			if is_instance_valid(_body_root):
 				_body_root.rotation = _flinch_spring_rot
-	elif is_instance_valid(_body_root) and _body_root.rotation != Vector3.ZERO:
-		_body_root.rotation = Vector3.ZERO
+				_body_root.position = Vector3(_base_body_pos.x, _base_body_pos.y + _flinch_slump_y, _base_body_pos.z)
+	elif is_instance_valid(_body_root):
+		if _body_root.rotation != Vector3.ZERO:
+			_body_root.rotation = Vector3.ZERO
+		if _body_root.position != _base_body_pos:
+			_body_root.position = _base_body_pos
 
 	if _flinch_impulse_strength > 0.0:
 		_flinch_impulse_strength = maxf(_flinch_impulse_strength - delta * 3.2, 0.0)
@@ -105,6 +149,7 @@ func _process(delta: float) -> void:
 func _exit_tree() -> void:
 	if is_instance_valid(_anim_player):
 		_anim_player.stop()
+	_reset_death_jolt()
 	_reset_flinch_spring()
 	_geometry_nodes.clear()
 	_anim_name_map.clear()
@@ -117,9 +162,15 @@ func setup(body_glb_path: String, weapon_glb_path: String = "") -> bool:
 	_body_glb_path = body_glb_path
 	_weapon_glb_path = ""
 	_recoil_kick = 0.0
+	_base_body_pos = Vector3.ZERO
 	_flinch_spring_rot = Vector3.ZERO
 	_flinch_spring_vel = Vector3.ZERO
+	_flinch_slump_y = 0.0
+	_flinch_slump_vel = 0.0
 	_flinch_impulse_strength = 0.0
+	_death_jolt_start_rot = Vector3.ZERO
+	_death_jolt_timer = 0.0
+	_death_jolt_duration = DEATH_JOLT_DURATION
 
 	var loaded_scene: PackedScene = null
 	if body_glb_path != "" and ResourceLoader.exists(body_glb_path):
@@ -134,6 +185,7 @@ func setup(body_glb_path: String, weapon_glb_path: String = "") -> bool:
 		_body_root = _build_fallback_body()
 
 	_body_root.name = "RigBody"
+	_base_body_pos = _body_root.position
 	add_child(_body_root)
 
 	_skeleton = _find_skeleton_recursive(_body_root)
@@ -306,10 +358,7 @@ func play_state(anim_name: String, blend_sec: float = -1.0, force_restart: bool 
 	_current_anim = anim_name
 
 
-func trigger_hit_flinch(hit_from_world: Vector3 = Vector3.ZERO, is_headshot: bool = false) -> void:
-	if is_dead:
-		return
-
+func _world_hit_to_local_from(hit_from_world: Vector3) -> Vector3:
 	var local_from: Vector3 = Vector3(0.0, 0.0, -1.0)
 	if hit_from_world != Vector3.ZERO and is_inside_tree():
 		var world_vec: Vector3 = hit_from_world - global_position
@@ -319,13 +368,50 @@ func trigger_hit_flinch(hit_from_world: Vector3 = Vector3.ZERO, is_headshot: boo
 			inv_dir.y = 0.0
 			if inv_dir.length_squared() > 0.0001:
 				local_from = inv_dir.normalized()
+	return local_from
 
-	_inject_flinch_impulse(local_from, is_headshot)
+
+func trigger_hit_flinch(
+	hit_from_world: Vector3 = Vector3.ZERO,
+	is_headshot: bool = false,
+	intensity_mult: float = 1.0
+) -> void:
+	if is_dead:
+		return
+
+	var local_from: Vector3 = _world_hit_to_local_from(hit_from_world)
+	_inject_flinch_impulse(local_from, is_headshot, intensity_mult)
 	play_state("hit_flinch", CRISP_BLEND_SEC, true)
 
 
-func play_hit_flinch(hit_from_world: Vector3 = Vector3.ZERO, is_headshot: bool = false) -> void:
-	trigger_hit_flinch(hit_from_world, is_headshot)
+func play_hit_flinch(
+	hit_from_world: Vector3 = Vector3.ZERO,
+	is_headshot: bool = false,
+	intensity_mult: float = 1.0
+) -> void:
+	trigger_hit_flinch(hit_from_world, is_headshot, intensity_mult)
+
+
+func trigger_death_jolt(hit_from_world: Vector3 = Vector3.ZERO, is_headshot: bool = false) -> void:
+	var local_from: Vector3 = _world_hit_to_local_from(hit_from_world)
+	var lat_x: float = local_from.x
+	if absf(lat_x) < 0.12:
+		lat_x = 0.25 if ((get_instance_id() & 1) == 0) else -0.25
+
+	var pitch_mag: float = deg_to_rad(30.0 if is_headshot else 19.0)
+	var yaw_mag: float = deg_to_rad(18.0 if is_headshot else 13.0)
+	var roll_mag: float = deg_to_rad(14.0 if is_headshot else 10.0)
+
+	# Front hit (-Z) violently snaps upper body backward (+X pitch); headshot adds sharp backward whip
+	_death_jolt_start_rot = Vector3(
+		clampf(-local_from.z * pitch_mag + (deg_to_rad(6.0) if is_headshot else 0.0), deg_to_rad(-34.0), deg_to_rad(38.0)),
+		clampf(-lat_x * yaw_mag, deg_to_rad(-26.0), deg_to_rad(26.0)),
+		clampf(lat_x * roll_mag, deg_to_rad(-22.0), deg_to_rad(22.0))
+	)
+	_death_jolt_duration = DEATH_JOLT_DURATION
+	_death_jolt_timer = DEATH_JOLT_DURATION
+	if is_instance_valid(_body_root):
+		_body_root.rotation = _death_jolt_start_rot
 
 
 func get_flinch_impulse_strength() -> float:
@@ -335,40 +421,65 @@ func get_flinch_impulse_strength() -> float:
 	return clampf(maxf(_flinch_impulse_strength, spring_ratio), 0.0, 1.0)
 
 
-func _inject_flinch_impulse(local_from: Vector3, is_headshot: bool) -> void:
+func _inject_flinch_impulse(local_from: Vector3, is_headshot: bool, intensity_mult: float = 1.0) -> void:
 	# local_from points from character toward attacker in character local space (-Z = front, +X = right)
-	var pitch_mag: float = deg_to_rad(20.0 if is_headshot else 12.5)
-	var yaw_mag: float = deg_to_rad(13.0 if is_headshot else 11.0)
-	var roll_mag: float = deg_to_rad(9.5 if is_headshot else 8.0)
+	var mult: float = clampf(intensity_mult, 0.7, 1.5)
+	var pitch_mag: float = deg_to_rad((26.0 if is_headshot else 17.5) * mult)
+	var yaw_mag: float = deg_to_rad(16.0 * mult)
+	var roll_mag: float = deg_to_rad(12.0 * mult)
+
+	var lat_x: float = local_from.x
+	if absf(lat_x) < 0.08:
+		lat_x = 0.22 if ((Time.get_ticks_usec() & 1) == 0) else -0.22
 
 	# Front hit (-Z) snaps torso backward (+X pitch); right hit (+X) twists right shoulder back (-Y yaw) & leans left (+Z roll)
 	var impulse_rot: Vector3 = Vector3(
-		-local_from.z * pitch_mag + (deg_to_rad(5.0) if is_headshot else 0.0),
-		-local_from.x * yaw_mag,
-		local_from.x * roll_mag
+		-local_from.z * pitch_mag + (deg_to_rad(6.0 * mult) if is_headshot else 0.0),
+		-lat_x * yaw_mag,
+		lat_x * roll_mag
 	)
 	_flinch_spring_rot = Vector3(
-		clampf(_flinch_spring_rot.x + impulse_rot.x * 0.55, deg_to_rad(-24.0), deg_to_rad(28.0)),
-		clampf(_flinch_spring_rot.y + impulse_rot.y * 0.55, deg_to_rad(-20.0), deg_to_rad(20.0)),
-		clampf(_flinch_spring_rot.z + impulse_rot.z * 0.55, deg_to_rad(-18.0), deg_to_rad(18.0))
+		clampf(_flinch_spring_rot.x + impulse_rot.x * 0.62, deg_to_rad(-34.0), deg_to_rad(38.0)),
+		clampf(_flinch_spring_rot.y + impulse_rot.y * 0.62, deg_to_rad(-28.0), deg_to_rad(28.0)),
+		clampf(_flinch_spring_rot.z + impulse_rot.z * 0.62, deg_to_rad(-22.0), deg_to_rad(22.0))
 	)
-	var vel_scale: float = 11.0 if is_headshot else 7.5
+	var vel_scale: float = (13.0 if is_headshot else 9.0) * mult
 	_flinch_spring_vel += impulse_rot * vel_scale
-	_flinch_impulse_strength = clampf(maxf(_flinch_impulse_strength, 1.0 if is_headshot else 0.65), 0.0, 1.0)
+
+	# Downward knee-buckle slump (0.05..0.09m) on _body_root.position.y that springs smoothly back to 0.0
+	var slump_mag: float = clampf((0.085 if is_headshot else 0.058) * mult, 0.05, 0.09)
+	_flinch_slump_y = clampf(_flinch_slump_y - slump_mag * 0.65, -0.09, 0.0)
+	_flinch_slump_vel = clampf(_flinch_slump_vel - slump_mag * 8.5, -1.6, 0.5)
+
+	_flinch_impulse_strength = clampf(maxf(_flinch_impulse_strength, (1.0 if is_headshot else 0.72) * mult), 0.0, 1.0)
 	if is_instance_valid(_body_root):
 		_body_root.rotation = _flinch_spring_rot
+		_body_root.position = Vector3(_base_body_pos.x, _base_body_pos.y + _flinch_slump_y, _base_body_pos.z)
 
 
 func _reset_flinch_spring() -> void:
 	_flinch_spring_rot = Vector3.ZERO
 	_flinch_spring_vel = Vector3.ZERO
+	_flinch_slump_y = 0.0
+	_flinch_slump_vel = 0.0
 	_flinch_impulse_strength = 0.0
+	if is_instance_valid(_body_root):
+		if _death_jolt_timer <= 0.0:
+			_body_root.rotation = Vector3.ZERO
+		_body_root.position = _base_body_pos
+
+
+func _reset_death_jolt() -> void:
+	_death_jolt_start_rot = Vector3.ZERO
+	_death_jolt_timer = 0.0
+	_death_jolt_duration = DEATH_JOLT_DURATION
 	if is_instance_valid(_body_root):
 		_body_root.rotation = Vector3.ZERO
 
 
 func reset_dead_lock() -> void:
 	is_dead = false
+	_reset_death_jolt()
 	_reset_flinch_spring()
 
 

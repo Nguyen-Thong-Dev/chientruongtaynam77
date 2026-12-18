@@ -284,6 +284,8 @@ var _last_weapon_layers_fired: Dictionary = {}
 var _tinnitus_triggers: int = 0
 var _radio_vo_played_count: int = 0
 var _battle_chatter_played_count: int = 0
+var _ui_click_played_count: int = 0
+var _last_hitmarker_stream_key: String = ""
 
 var _signals_connected: bool = false
 var _is_shutting_down: bool = false
@@ -1919,10 +1921,10 @@ func play_impact(world_pos: Vector3, surface_material: int) -> void:
 			max_dist = 65.0
 		GameConstants.SurfaceMaterial.FLESH:
 			stream_key = "sfx_impact_flesh"
-			gain_db = -4.4
-			pitch = randf_range(0.92, 1.08)
-			unit_sz = 8.5
-			max_dist = 48.0
+			gain_db = -2.6
+			pitch = randf_range(0.86, 1.02)
+			unit_sz = 13.0
+			max_dist = 68.0
 		GameConstants.SurfaceMaterial.WATER:
 			stream_key = "sfx_impact_water"
 			gain_db = -4.2
@@ -1949,7 +1951,7 @@ func play_impact(world_pos: Vector3, surface_material: int) -> void:
 	_play_3d_sfx(stream_key, world_pos, gain_db, pitch, unit_sz, max_dist, GameConstants.AUDIO_BUS_SFX, 0.0)
 
 
-# Domain 13: 4-Tier Hitmarker (Body / Armor / Kill / Headshot)
+# Domain 13: Visceral Ballistic Hit Confirmation (Flesh Thud / Bone Crunch / Armor Clank)
 func play_hitmarker(is_kill: bool, is_headshot: bool, is_armor: bool = false) -> void:
 	var tier: int = 4 if is_headshot else (3 if is_kill else (2 if is_armor else 1))
 	var now_msec: int = Time.get_ticks_msec()
@@ -1959,18 +1961,20 @@ func play_hitmarker(is_kill: bool, is_headshot: bool, is_armor: bool = false) ->
 	_last_hitmarker_msec = now_msec
 	_last_hitmarker_tier = tier
 
-	var stream_key: String = "sfx_hitmarker"
-	var gain_db: float = -2.5
 	if is_headshot:
-		stream_key = "sfx_hitmarker_headshot"
-		gain_db = -1.0
-	elif is_kill:
-		stream_key = "sfx_hitmarker_kill"
-		gain_db = -1.5
+		_last_hitmarker_stream_key = "sfx_hitmarker_headshot"
+		_play_2d_sfx("sfx_impact_flesh", -2.2, randf_range(0.80, 0.88), false, GameConstants.AUDIO_BUS_SFX)
+		_play_2d_sfx("sfx_hitmarker_headshot", -0.8, randf_range(0.88, 0.96), false, GameConstants.AUDIO_BUS_SFX)
 	elif is_armor:
-		stream_key = "sfx_hitmarker_armor"
-		gain_db = -1.8
-	_play_2d_sfx(stream_key, gain_db, randf_range(0.98, 1.03), false)
+		_last_hitmarker_stream_key = "sfx_hitmarker_armor"
+		_play_2d_sfx("sfx_hitmarker_armor", -2.0, randf_range(0.94, 1.04), false, GameConstants.AUDIO_BUS_SFX)
+	elif is_kill:
+		_last_hitmarker_stream_key = "sfx_impact_flesh"
+		_play_2d_sfx("sfx_impact_flesh", -1.0, randf_range(0.76, 0.86), false, GameConstants.AUDIO_BUS_SFX)
+		_play_2d_sfx("sfx_hitmarker_kill", -6.5, randf_range(0.72, 0.80), false, GameConstants.AUDIO_BUS_SFX)
+	else:
+		_last_hitmarker_stream_key = "sfx_impact_flesh"
+		_play_2d_sfx("sfx_impact_flesh", -2.4, randf_range(0.86, 0.98), false, GameConstants.AUDIO_BUS_SFX)
 
 
 # Domain 2: Bullet Whiz & Close Supersonic Crack
@@ -1987,6 +1991,9 @@ func play_bullet_whiz(world_pos: Vector3, is_close_snap: bool = false) -> void:
 
 
 func play_ui_click() -> void:
+	if not GameConstants.UI_BUTTON_CLICK_AUDIO_ENABLED:
+		return
+	_ui_click_played_count += 1
 	_play_2d_sfx("sfx_ui_click", -3.0, randf_range(0.97, 1.03), false)
 
 
@@ -2256,9 +2263,9 @@ func play_footstep(world_pos: Vector3, surface_material: int, is_sprinting: bool
 			stream_key = "sfx_footstep"
 			base_pitch = 1.0
 
-	var gain_db: float = -7.2 if is_sprinting else -10.2
+	var gain_db: float = GameConstants.FOOTSTEP_SPRINT_GAIN_DB if is_sprinting else GameConstants.FOOTSTEP_WALK_GAIN_DB
 	var pitch: float = (base_pitch + (0.06 if is_sprinting else 0.0)) * randf_range(0.93, 1.07)
-	_play_3d_sfx(stream_key, world_pos, gain_db, pitch, 7.5, 38.0)
+	_play_3d_sfx(stream_key, world_pos, gain_db, pitch, 5.8, 32.0)
 
 	if surface_material == SURFACE_FOLIAGE_ID:
 		play_foliage_rustle(world_pos, false)
@@ -2277,11 +2284,11 @@ func play_gear_rattle(world_pos: Vector3, kind: String = "step", is_player: bool
 	_last_gear_msec = now_msec
 
 	var key: String = "sfx_gear_rattle_step"
-	var gain_db: float = -16.0
+	var gain_db: float = -18.5
 	match norm:
 		"sprint":
 			key = "sfx_gear_rattle_sprint"
-			gain_db = -13.2
+			gain_db = -15.7
 		"stance":
 			key = "sfx_gear_stance_change"
 			gain_db = -8.5
@@ -2296,7 +2303,7 @@ func play_gear_rattle(world_pos: Vector3, kind: String = "step", is_player: bool
 			gain_db = -10.5
 		_:
 			key = "sfx_gear_rattle_step"
-			gain_db = -16.0
+			gain_db = -18.5
 
 	if is_player:
 		_play_2d_sfx(key, gain_db, randf_range(0.95, 1.05), true)
@@ -2929,6 +2936,18 @@ func get_last_weapon_fire_layers() -> Dictionary:
 	return _last_weapon_layers_fired.duplicate(true)
 
 
+func get_ui_click_played_count() -> int:
+	return _ui_click_played_count
+
+
+func get_footstep_gains_db() -> Vector2:
+	return Vector2(GameConstants.FOOTSTEP_WALK_GAIN_DB, GameConstants.FOOTSTEP_SPRINT_GAIN_DB)
+
+
+func get_last_hitmarker_stream_key() -> String:
+	return _last_hitmarker_stream_key
+
+
 func is_tts_vo_enabled() -> bool:
 	if not _hq_audio_active:
 		return false
@@ -3007,5 +3026,8 @@ func get_audio_feature_telemetry() -> Dictionary:
 		"wildlife_scared_timer": _wildlife_scared_timer,
 		"radio_vo_played": _radio_vo_played_count,
 		"battle_chatter_played": _battle_chatter_played_count,
+		"ui_click_played": _ui_click_played_count,
+		"last_hitmarker_stream_key": _last_hitmarker_stream_key,
+		"footstep_gains_db": get_footstep_gains_db(),
 		"rain_track": _chapter_rain_key,
 	}

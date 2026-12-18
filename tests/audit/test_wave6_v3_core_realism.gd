@@ -386,7 +386,11 @@ func _test_group2_weapons_and_ballistics() -> void:
 	_assert(warhead != null and warhead.visible, "[B41] PG7_Warhead present and visible while loaded")
 	vfx.clear_all_vfx()
 	ws.set_firing(true)
-	await _wait_frames(3)
+	for _bf in range(40):
+		await physics_frame
+		await process_frame
+		if int(ws.get_ammo_state().get("mag", 1)) == 0:
+			break
 	ws.set_firing(false)
 	await _wait_frames(2)
 	var b41_vfx_counts: Dictionary = vfx.get_active_counts()
@@ -416,9 +420,15 @@ func _test_group2_weapons_and_ballistics() -> void:
 		await physics_frame
 	_assert(_explosion_count >= 1, "[M79] Detonated cleanly past 6m safe arming distance (explosions=%d)" % _explosion_count)
 
-	# 2e. K54 Slide locks back on empty magazine
+	# 2e. K54 Slide locks back on empty magazine (raise ADS first under v3.10.4 ADS-gated fire)
 	ws.equip_slot(2)
 	await _wait_frames(2)
+	ws.set_ads(true)
+	for _ka in range(25):
+		await physics_frame
+		await process_frame
+		if ws.is_ads_fire_ready():
+			break
 	var k54_slide: Node3D = fpa.get_cached_part("Slide")
 	_assert(k54_slide != null, "[K54] Cached sub-part Slide present")
 	var slide_rest_z: float = k54_slide.position.z if k54_slide != null else 0.0
@@ -429,9 +439,12 @@ func _test_group2_weapons_and_ballistics() -> void:
 		await physics_frame
 		await physics_frame
 		ws.set_firing(false)
+		if int(ws.get_ammo_state().get("mag", 0)) == 0:
+			break
 		for _cd in range(12):
 			await physics_frame
-	await _wait_frames(3)
+	ws.set_ads(false)
+	await _wait_frames(2)
 	var k54_mag_after: int = int(ws.get_ammo_state().get("mag", -1))
 	var slide_empty_z: float = k54_slide.position.z if k54_slide != null else 0.0
 	_assert(
@@ -468,12 +481,16 @@ func _test_group2_weapons_and_ballistics() -> void:
 	)
 	_assert(vfx.get_active_decal_count() >= 1, "[VFX] Persistent bullet decals spawned (count=%d)" % vfx.get_active_decal_count())
 
-	# Fire live AKM shots to confirm brass shell casing ejection
+	# Fire live AKM shots to confirm brass shell casing ejection (allow ADS-gated fire align)
 	ws.configure_loadout(GameConstants.WEAPON_AKM, GameConstants.WEAPON_B41)
 	ws.equip_slot(0)
 	await _wait_frames(2)
 	ws.set_firing(true)
-	await _wait_frames(8)
+	for _sf in range(30):
+		await physics_frame
+		await process_frame
+		if vfx.get_active_shell_count() >= 1:
+			break
 	ws.set_firing(false)
 	await _wait_frames(2)
 	_assert(vfx.get_active_shell_count() >= 1, "[VFX] Ejected brass shell casings active (count=%d)" % vfx.get_active_shell_count())

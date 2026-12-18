@@ -91,6 +91,11 @@ Frozen masks:
   - `SPRINT_ZONE_OFFSET_RATIO = 1.85`, `SPRINT_ZONE_ENTER_Y_RATIO = 1.48`, `SPRINT_ZONE_EXIT_Y_RATIO = 1.18`, `SPRINT_ZONE_MAX_X_RATIO = 0.95`
   - `SHOW_VIRTUAL_CROSSHAIR = false`
   - `MUZZLE_FLASH_SHADER_PATH = "res://assets/shaders/muzzle_flash.gdshader"`
+- **v3.10.4 ADS-Gated Fire, Heavier Sprint, Visceral Gunfeel, Brutal Flesh Impact & Wartime Grading Constants (`GameConstants.gd`):**
+  - `ADS_FIRE_READY_THRESHOLD = 0.92`, `ADS_TAP_HOLD_SEC = 0.14`
+  - `SPRINT_SPEED_M_S = 4.5`, `SPRINT_FOV_BOOST_DEG = 4.5`
+  - `FOOTSTEP_SPRINT_GAIN_DB = -11.7`, `FOOTSTEP_WALK_GAIN_DB = -14.7`
+  - `UI_BUTTON_CLICK_AUDIO_ENABLED = false`, `WARTIME_LUT_SIZE = 16`
 
 ---
 
@@ -222,3 +227,34 @@ Frozen masks:
     - **HD Character PBR & Right-Hand Animated First-Person Rig:**
       - `assets/models/characters/soldier_vn_body.glb` & `assets/models/characters/enemy_kr_body.glb`: upgraded HD PBR textures/detail while strictly preserving the `53`-bone `Skeleton3D` hierarchy, `14` animation clips, and `HAND_R_ALIGN_QUAT` weapon socket alignment.
       - `assets/models/weapons/fp_arms.glb`: strictly preserves the `53`-bone `Skeleton3D` bind pose and all `28` animation clips, upgrading right-hand animation (`hand_r`, `upperarm_r`, `lowerarm_r`, and right-hand fingers) across all `5` weapon reloads (`AKM`, `RPD`, `B41`, `M79`, `K54`).
+15. **Section 15: v3.10.4 Frozen Contracts (ADS-Gated Fire, Gunfeel, Visceral Enemy Impact, Silent UI & Wartime Color Grading):**
+    - **Frozen `GameConstants.gd` Values:**
+      - `ADS_FIRE_READY_THRESHOLD = 0.92`, `ADS_TAP_HOLD_SEC = 0.14`
+      - `SPRINT_SPEED_M_S = 4.5`, `SPRINT_FOV_BOOST_DEG = 4.5` (legacy `SPRINT_FOV = 82.0` preserved intact)
+      - `FOOTSTEP_SPRINT_GAIN_DB = -11.7`, `FOOTSTEP_WALK_GAIN_DB = -14.7`
+      - `UI_BUTTON_CLICK_AUDIO_ENABLED = false`, `WARTIME_LUT_SIZE = 16`
+    - **ADS-Gated Fire + Tap Buffer (`gameplay/WeaponSystem.gd`, `gameplay/PlayerController.gd`):**
+      - When `CampaignState.auto_ads_on_fire == true`, pressing Fire raises 3D iron sights first and gates discharge until `ads_weight >= GameConstants.ADS_FIRE_READY_THRESHOLD (0.92)`.
+      - A quick Fire tap buffers `1` clean shot (`has_buffered_ads_tap_shot()`) that discharges once `ads_weight >= 0.92`, holds iron sights for `GameConstants.ADS_TAP_HOLD_SEC (0.14s)`, then lowers cleanly to hipfire.
+      - When `CampaignState.auto_ads_on_fire == false` (manual mode), hipfire discharges immediately.
+      - Exposed QA helpers: `WeaponSystem.is_ads_fire_ready() -> bool`, `WeaponSystem.has_buffered_ads_tap_shot() -> bool`, `WeaponSystem.get_barrel_heat() -> float`.
+    - **Heavier Grounded Sprint & AAA Pure Visual-Kinesthetic Gunfeel (`gameplay/PlayerController.gd`, `gameplay/FPViewmodelAnimator.gd`):**
+      - `SPRINT_SPEED = GameConstants.SPRINT_SPEED_M_S` (`4.5 m/s`, `WALK_SPEED = 3.1 m/s`, sprint FOV boost `+4.5 deg` via `GameConstants.SPRINT_FOV_BOOST_DEG`).
+      - Per-caliber camera micro-trauma shake, transient FOV shockwave compression (`-0.8..-1.8 deg`), shoulder-pivot receiver/bolt kick harmonics, and sustained barrel heat smoke.
+      - **Strictly ZERO Phone Haptic Vibration:** `Input.vibrate_handheld` is permanently forbidden per Founder directive; gunfeel is 100% visual-kinesthetic and acoustic.
+      - Preserves Wave 8 recoil ceiling and `>= 45%` spring recovery invariants.
+      - Exposed QA helpers: `PlayerController.get_fire_fov_punch_deg() -> float`, `PlayerController.get_fire_shake_trauma() -> float`.
+    - **Visceral Ballistic Enemy Stopping Power (`gameplay/EnemyAIController.gd`, `gameplay/CharacterRigAnimator.gd`, `gameplay/ProjectileBallistics.gd`):**
+      - Physical bullet knockback impulse along shot vector, `0.35s` sprint stagger slowdown, intensified directional upper-torso/head jolt, and momentum-driven collapse on kill (immediate violent backward snap on headshot).
+      - Exposed QA helpers: `EnemyAIController.get_hit_stagger_ratio() -> float`, `EnemyAIController.get_death_knockback_velocity() -> Vector3`.
+    - **Directional Flesh Impact & Ground Blood Pool VFX (`world/CombatVFXManager.gd`):**
+      - Cloth dust puff + dark crimson blood mist + directional exit arterial droplets (`ArrayMesh`, shared pool, `1` Draw Call) + pooled ground blood splatter decal on kill/heavy hit; strictly zero extra Draw Call budget overrun (`< 350`).
+      - Exposed API & QA getters: `spawn_flesh_impact_visceral(world_pos: Vector3, shot_dir: Vector3, is_headshot: bool = false, is_kill: bool = false, caliber_weight: float = 1.0) -> void`, `spawn_blood_pool_decal(world_pos: Vector3, shot_dir: Vector3 = Vector3.ZERO, is_headshot: bool = false) -> void`, `get_blood_vfx_stats() -> Dictionary`.
+    - **Silent UI Buttons, Quieter Footsteps & Visceral Hit Audio + Minimal 4-Tick HUD (`world/AudioManager.gd`, `ui/TacticalHUD.gd`):**
+      - `AudioManager.play_ui_click()` is a 100% silent no-op when `GameConstants.UI_BUTTON_CLICK_AUDIO_ENABLED == false` (`get_ui_click_played_count() == 0`), while diegetic world cues (`sfx_fire_selector`, PRC-25 PTT) stay intact.
+      - Footsteps lowered `-4.5 dB` (`FOOTSTEP_SPRINT_GAIN_DB = -11.7 dB`, `FOOTSTEP_WALK_GAIN_DB = -14.7 dB`, `unit_size = 5.8m`, gear rattle `-15.7 / -18.5 dB`).
+      - `AudioManager.play_hitmarker()` replaces arcade tick with grounded meaty flesh-thud / bone-crunch audio (`get_last_hitmarker_stream_key() -> String`), preserving armor metallic clank on armor/metal hits.
+      - `TacticalHUD` refines hit indicator to ultra-thin minimal 4-tick `0.12s` flash (`get_hitmarker_style() -> Dictionary`).
+    - **Warm-Muted Gritty Military Wartime Color Grading (`world/EnvironmentLighting.gd`, `assets/shaders/terrain_splat.gdshader`):**
+      - Procedural `16x16x16` 3D Filmic Wartime LUT (`ImageTexture3D` on `Environment.adjustment_color_correction`, `0` extra Draw Calls, Forward Mobile / Metal safe), warm ochre/amber highlights, deep charcoal-olive shadows, desaturated daylight chapters (`sat 0.78-0.86`), smoky humid haze across `ch00..ch05`, and muted mossy grass + deep Tay Ninh laterite in `terrain_splat.gdshader`.
+      - Exposed QA helpers: `EnvironmentLighting.has_wartime_color_lut() -> bool`, `EnvironmentLighting.get_wartime_lut_size() -> int`, `EnvironmentLighting.get_chapter_grading_profile() -> Dictionary`.

@@ -178,7 +178,7 @@ var _head_col_shape: CollisionShape3D = null
 var _loaded_model_path: String = ""
 var _loaded_weapon_id: String = ""
 
-# Stance, Flinch & Corpse Cleanup State
+# Stance, Flinch, Ballistic Stopping Power & Corpse Cleanup State
 var _is_crouching: bool = false
 var _is_prone: bool = false
 var _crouch_blend: float = 0.0
@@ -186,6 +186,14 @@ var _flinch_timer: float = 0.0
 var _last_hit_origin: Vector3 = Vector3.ZERO
 var _has_hit_origin: bool = false
 var _death_cleanup_timer: float = -1.0
+var _hit_stagger_timer: float = 0.0
+var _hit_stagger_max: float = 0.35
+var _hit_knockback_vel: Vector3 = Vector3.ZERO
+var _death_knockback_vel: Vector3 = Vector3.ZERO
+var _death_slide_timer: float = 0.0
+var _last_shot_dir: Vector3 = Vector3.ZERO
+var _stagger_voluntary_xz: Vector2 = Vector2.ZERO
+var _stagger_vel_active: bool = false
 
 # External & Autoload References
 var _ballistics: ProjectileBallistics = null
@@ -331,6 +339,14 @@ func configure_enemy(
 	_mortar_timer = randf_range(5.5, 9.5)
 	_patrol_target = _guard_pos
 	_death_cleanup_timer = -1.0
+	_hit_stagger_timer = 0.0
+	_hit_stagger_max = 0.35
+	_hit_knockback_vel = Vector3.ZERO
+	_death_knockback_vel = Vector3.ZERO
+	_death_slide_timer = 0.0
+	_last_shot_dir = Vector3.ZERO
+	_stagger_voluntary_xz = Vector2.ZERO
+	_stagger_vel_active = false
 	_is_prone = false
 	_is_crouching = calls_mortar
 
@@ -484,6 +500,55 @@ func has_visual_los() -> bool:
 	return _has_target_los
 
 
+func apply_bullet_stopping_impulse(
+	shot_dir: Vector3,
+	caliber_weight: float = 1.0,
+	is_headshot: bool = false,
+	is_kill: bool = false
+) -> void:
+	if is_dead and not is_kill:
+		return
+
+	var flat_dir: Vector3 = Vector3(shot_dir.x, 0.0, shot_dir.z)
+	if flat_dir.length_squared() < 0.0001:
+		if _has_hit_origin:
+			flat_dir = Vector3(global_position.x - _last_hit_origin.x, 0.0, global_position.z - _last_hit_origin.z)
+		if flat_dir.length_squared() < 0.0001 and is_inside_tree():
+			flat_dir = Vector3(global_transform.basis.z.x, 0.0, global_transform.basis.z.z)
+	if flat_dir.length_squared() < 0.0001:
+		flat_dir = Vector3.BACK
+	else:
+		flat_dir = flat_dir.normalized()
+
+	_last_shot_dir = flat_dir
+	var cw: float = maxf(caliber_weight, 0.1)
+	var hs_mult: float = 1.35 if is_headshot else 1.0
+
+	if not is_kill:
+		_hit_stagger_max = 0.45 if (is_headshot or cw >= 1.35) else 0.35
+		_hit_stagger_timer = _hit_stagger_max
+		var shove_spd: float = clampf(2.6 * cw * hs_mult, 1.8, 4.6)
+		_hit_knockback_vel = flat_dir * shove_spd
+		_fire_cooldown = maxf(_fire_cooldown, 0.28)
+		_burst_pause_timer = maxf(_burst_pause_timer, 0.28)
+	else:
+		if is_static:
+			_death_knockback_vel = Vector3.ZERO
+			_death_slide_timer = 0.0
+		else:
+			var death_spd: float = clampf(3.4 * cw * hs_mult, 2.4, 5.6)
+			_death_knockback_vel = flat_dir * death_spd
+			_death_slide_timer = 0.34
+
+
+func get_hit_stagger_ratio() -> float:
+	return clampf(_hit_stagger_timer / maxf(_hit_stagger_max, 0.01), 0.0, 1.0)
+
+
+func get_death_knockback_velocity() -> Vector3:
+	return _death_knockback_vel
+
+
 func get_eye_world_pos() -> Vector3:
 	if is_instance_valid(rig_animator) and rig_animator.has_skeleton():
 		return rig_animator.get_head_world_pos()
@@ -584,6 +649,11 @@ func _physics_process(delta: float) -> void:
 		_process_dead(delta)
 		return
 
+	if _stagger_vel_active:
+		velocity.x = _stagger_voluntary_xz.x
+		velocity.z = _stagger_voluntary_xz.y
+		_stagger_vel_active = false
+
 	_update_timers_and_suppression(delta)
 	_scan_for_targets(delta)
 	_step_ai_fsm(delta)
@@ -605,6 +675,8 @@ func _update_timers_and_suppression(delta: float) -> void:
 		_whiz_cooldown = maxf(_whiz_cooldown - delta, 0.0)
 	if _flinch_timer > 0.0:
 		_flinch_timer = maxf(_flinch_timer - delta, 0.0)
+	if _hit_stagger_timer > 0.0:
+		_hit_stagger_timer = maxf(_hit_stagger_timer - delta, 0.0)
 	if _fire_anim_timer > 0.0:
 		_fire_anim_timer = maxf(_fire_anim_timer - delta, 0.0)
 	var in_firing_posture: bool = (_ai_state == AIState.ENGAGE or (_ai_state == AIState.IN_COVER and _peek_active))
@@ -1947,7 +2019,24 @@ func _apply_movement_and_gravity(delta: float) -> void:
 	if is_static:
 		velocity.x = 0.0
 		velocity.z = 0.0
+		_hit_knockback_vel = Vector3.ZERO
+	elif _hit_stagger_timer > 0.0 or _hit_knockback_vel.length_squared() > 0.0001:
+		_stagger_voluntary_xz = Vector2(velocity.x, velocity.z)
+		_stagger_vel_active = true
+		if _hit_stagger_timer > 0.0:
+			var brake_mult: float = lerpf(1.0, 0.28, get_hit_stagger_ratio())
+			velocity.x *= brake_mult
+			velocity.z *= brake_mult
+		if _hit_knockback_vel.length_squared() > 0.0001:
+			velocity.x += _hit_knockback_vel.x
+			velocity.z += _hit_knockback_vel.z
+			_hit_knockback_vel *= exp(-11.0 * delta)
+			if _hit_knockback_vel.length_squared() < 0.0004:
+				_hit_knockback_vel = Vector3.ZERO
+
 	move_and_slide()
+	if _stagger_vel_active and is_on_wall():
+		_stagger_voluntary_xz *= 0.5
 
 
 func _sync_hitboxes_and_animate(delta: float) -> void:
@@ -2006,6 +2095,57 @@ func _sync_hitboxes_and_animate(delta: float) -> void:
 
 
 func _process_dead(delta: float) -> void:
+	if is_static:
+		_death_knockback_vel = Vector3.ZERO
+		_death_slide_timer = 0.0
+	elif _death_slide_timer > 0.0 and _death_knockback_vel.length_squared() > 0.01:
+		_death_slide_timer = maxf(_death_slide_timer - delta, 0.0)
+		var step: Vector3 = Vector3(_death_knockback_vel.x, 0.0, _death_knockback_vel.z) * delta
+		var step_len: float = step.length()
+		if step_len > 0.0005:
+			var step_dir: Vector3 = step / step_len
+			var blocked: bool = false
+			var world: World3D = get_world_3d()
+			if world != null and world.direct_space_state != null:
+				var probe_from: Vector3 = global_position + Vector3(0.0, 0.55, 0.0)
+				var probe_to: Vector3 = probe_from + step_dir * (step_len + CAPSULE_RADIUS + 0.12)
+				var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
+					probe_from,
+					probe_to,
+					GameConstants.MASK_PLAYER_MOVE
+				)
+				q.exclude = [get_rid()]
+				if not world.direct_space_state.intersect_ray(q).is_empty():
+					blocked = true
+					_death_knockback_vel = Vector3.ZERO
+					_death_slide_timer = 0.0
+			if not blocked:
+				var next_pos: Vector3 = global_position + step
+				if is_instance_valid(_level_builder):
+					var inside_interior: bool = false
+					if _level_builder.has_method("is_point_inside_enterable"):
+						var cur_ent: String = str(_level_builder.call("is_point_inside_enterable", global_position + Vector3(0.0, 0.5, 0.0)))
+						var nxt_ent: String = str(_level_builder.call("is_point_inside_enterable", next_pos + Vector3(0.0, 0.5, 0.0)))
+						inside_interior = (cur_ent != "" or nxt_ent != "")
+					if not inside_interior:
+						var has_ground_y: bool = false
+						var ground_y: float = next_pos.y
+						if _level_builder.has_method("get_terrain_height"):
+							ground_y = float(_level_builder.call("get_terrain_height", next_pos.x, next_pos.z))
+							has_ground_y = true
+						elif _level_builder.has_method("get_terrain_height_at"):
+							ground_y = float(_level_builder.call("get_terrain_height_at", next_pos.x, next_pos.z))
+							has_ground_y = true
+						if has_ground_y and (next_pos.y < ground_y or (next_pos.y - ground_y) <= 1.25):
+							next_pos.y = ground_y
+				global_position = next_pos
+		_death_knockback_vel *= exp(-8.5 * delta)
+		if _death_slide_timer <= 0.0 or _death_knockback_vel.length_squared() <= 0.01:
+			_death_knockback_vel = Vector3.ZERO
+			_death_slide_timer = 0.0
+	elif _death_knockback_vel != Vector3.ZERO:
+		_death_knockback_vel = Vector3.ZERO
+
 	if _death_cleanup_timer > 0.0:
 		_death_cleanup_timer -= delta
 		if _death_cleanup_timer <= DEATH_FADE_DURATION and is_instance_valid(rig_animator):
@@ -2028,12 +2168,21 @@ func _on_damaged(
 ) -> void:
 	if is_dead:
 		return
-	_flinch_timer = 0.24
+	var is_hs: bool = (hit_zone == GameConstants.HitZone.HEAD)
+	_flinch_timer = maxf(_flinch_timer, 0.30 if is_hs else 0.24)
 	_last_hit_origin = attacker_pos
 	_has_hit_origin = true
+
+	var caliber_w: float = clampf(amount / 38.0, 0.75, 1.6)
+	var hit_is_lethal: bool = is_instance_valid(damageable) and damageable.is_dead
+	if not hit_is_lethal and _hit_stagger_timer <= 0.05:
+		var fallback_dir: Vector3 = Vector3(global_position.x - attacker_pos.x, 0.0, global_position.z - attacker_pos.z)
+		apply_bullet_stopping_impulse(fallback_dir, caliber_w, is_hs, false)
+
+	var intensity_mult: float = clampf(caliber_w * (1.2 if is_hs else 1.0), 0.7, 1.5)
 	if is_instance_valid(rig_animator):
 		if rig_animator.has_method("trigger_hit_flinch"):
-			rig_animator.call("trigger_hit_flinch", attacker_pos, hit_zone == GameConstants.HitZone.HEAD)
+			rig_animator.call("trigger_hit_flinch", attacker_pos, is_hs, intensity_mult)
 		else:
 			rig_animator.play_state("hit_flinch", 0.06, true)
 	var sup_add: float = 0.48 if damage_type != GameConstants.DamageType.BALLISTIC else clampf(amount * 0.008, 0.12, 0.30)
@@ -2054,9 +2203,28 @@ func _on_died(attacker_name: String, killer_weapon_name: String, is_headshot: bo
 	_active_flank_side = 0.0
 	_release_enemy_cover()
 	velocity = Vector3.ZERO
+	_hit_stagger_timer = 0.0
+	_hit_knockback_vel = Vector3.ZERO
+	_stagger_vel_active = false
 	_has_target_los = false
 	detection_meter = 0.0
 	_death_cleanup_timer = DEATH_CLEANUP_DELAY
+
+	if is_static:
+		_death_knockback_vel = Vector3.ZERO
+		_death_slide_timer = 0.0
+	elif _death_knockback_vel.length_squared() < 0.01 and _has_hit_origin:
+		var away_dir: Vector3 = Vector3(global_position.x - _last_hit_origin.x, 0.0, global_position.z - _last_hit_origin.z)
+		if away_dir.length_squared() > 0.0001:
+			away_dir = away_dir.normalized()
+		elif is_inside_tree():
+			var back_v: Vector3 = Vector3(global_transform.basis.z.x, 0.0, global_transform.basis.z.z)
+			away_dir = back_v.normalized() if back_v.length_squared() > 0.0001 else Vector3.BACK
+		else:
+			away_dir = Vector3.BACK
+		var collapse_spd: float = 4.4 if is_headshot else 3.2
+		_death_knockback_vel = away_dir * collapse_spd
+		_death_slide_timer = 0.32
 
 	# Choose death_front vs death_back from incoming hit direction relative to enemy forward!
 	var death_clip: String = "death_back"
@@ -2066,13 +2234,24 @@ func _on_died(attacker_name: String, killer_weapon_name: String, is_headshot: bo
 		var to_attacker: Vector3 = _last_hit_origin - global_position
 		to_attacker.y = 0.0
 		if fwd.length_squared() > 0.001 and to_attacker.length_squared() > 0.001:
-			# Shot from front falls onto back; shot from behind collapses forward face-down
-			death_clip = "death_back" if fwd.normalized().dot(to_attacker.normalized()) >= 0.0 else "death_front"
+			# Shot from front/side falls onto back; shot from behind collapses forward face-down
+			var behind_thresh: float = -0.25 if is_headshot else 0.0
+			death_clip = "death_back" if fwd.normalized().dot(to_attacker.normalized()) >= behind_thresh else "death_front"
+	elif _last_shot_dir.length_squared() > 0.001:
+		var fwd2: Vector3 = -global_transform.basis.z
+		fwd2.y = 0.0
+		if fwd2.length_squared() > 0.001:
+			var behind_thresh2: float = -0.25 if is_headshot else 0.0
+			death_clip = "death_back" if fwd2.normalized().dot(-_last_shot_dir.normalized()) >= behind_thresh2 else "death_front"
 	elif randf() < 0.45:
 		death_clip = "death_front"
 
 	if is_instance_valid(rig_animator):
-		rig_animator.play_state(death_clip, 0.10, true)
+		var death_blend: float = 0.04 if is_headshot else 0.08
+		rig_animator.play_state(death_clip, death_blend, true)
+		if rig_animator.has_method("trigger_death_jolt"):
+			var jolt_origin: Vector3 = _last_hit_origin if _has_hit_origin else (global_position - _last_shot_dir * 4.0)
+			rig_animator.call("trigger_death_jolt", jolt_origin, is_headshot)
 
 	# Disable collisions cleanly so bullets & players pass over fallen enemy
 	collision_layer = 0

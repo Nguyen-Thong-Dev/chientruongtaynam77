@@ -23,7 +23,10 @@ const COL_TEXT_DIM: Color = Color(0.76, 0.79, 0.75, 0.82)
 const COL_HAIRLINE: Color = Color(0.78, 0.82, 0.78, 0.28)
 const COL_TRACK: Color = Color(0.14, 0.18, 0.16, 0.64)
 
-const HITMARKER_DURATION: float = 0.22
+const HITMARKER_DURATION: float = 0.12
+const HITMARKER_KILL_DURATION: float = 0.16
+const HITMARKER_LINE_WIDTH: float = 1.5
+const HITMARKER_KILL_LINE_WIDTH: float = 1.9
 const DAMAGE_ARC_DURATION: float = 1.15
 const GUNFIRE_PING_DURATION: float = 1.35
 const KILL_FEED_MAX: int = 3
@@ -103,6 +106,7 @@ var _reload_duration: float = 2.0
 # Dynamic Crosshair, Hitmarkers, Damage Arcs & Compass Gunfire Ticks
 var _crosshair_bloom: float = 0.0
 var _hitmarker_timer: float = 0.0
+var _hitmarker_max_duration: float = HITMARKER_DURATION
 var _hitmarker_kill: bool = false
 var _hitmarker_headshot: bool = false
 var _hitmarker_armor: bool = false
@@ -257,6 +261,16 @@ func is_virtual_crosshair_enabled() -> bool:
 	return GameConstants.SHOW_VIRTUAL_CROSSHAIR
 
 
+func get_hitmarker_style() -> Dictionary:
+	return {
+		"duration": HITMARKER_DURATION,
+		"kill_duration": HITMARKER_KILL_DURATION,
+		"line_width": HITMARKER_LINE_WIDTH,
+		"minimal_tactical": true,
+		"virtual_crosshair": GameConstants.SHOW_VIRTUAL_CROSSHAIR,
+	}
+
+
 func get_last_range_hit_text() -> String:
 	return _range_hit_text
 
@@ -301,6 +315,7 @@ func reset_hud_state() -> void:
 	_reload_elapsed = 0.0
 	_crosshair_bloom = 0.0
 	_hitmarker_timer = 0.0
+	_hitmarker_max_duration = HITMARKER_DURATION
 	_damage_arcs.clear()
 	_gunfire_pings.clear()
 	_kill_feed.clear()
@@ -1492,23 +1507,25 @@ func _draw_hitmarker(vp: Vector2, s: float) -> void:
 	if _hitmarker_timer <= 0.0:
 		return
 	var c: Vector2 = vp * 0.5
-	var ratio: float = clampf(_hitmarker_timer / HITMARKER_DURATION, 0.0, 1.0)
-	var expand: float = (1.0 - ratio) * 4.5 * s
-	var inner_r: float = (6.0 + expand * 0.35) * s
-	var outer_r: float = (14.5 + expand) * s
+	var max_dur: float = maxf(_hitmarker_max_duration, 0.01)
+	var linear_ratio: float = clampf(_hitmarker_timer / max_dur, 0.0, 1.0)
+	var fade: float = linear_ratio * linear_ratio
+	var is_lethal: bool = _hitmarker_kill or _hitmarker_headshot
+	var kick: float = (1.0 - linear_ratio) * (2.6 if is_lethal else 1.8) * s
+	var inner_r: float = (5.5 + kick * 0.30) * s
+	var tick_len: float = (7.5 if is_lethal else 5.5) * s
+	var outer_r: float = inner_r + tick_len + kick * 0.45
 
-	var col: Color = COL_TEXT
-	var lw: float = 2.1 * s
+	var base_col: Color = Color(0.92, 0.88, 0.82, 0.72)
 	if _hitmarker_headshot:
-		col = COL_GOLD
-		lw = 2.7 * s
+		base_col = Color(0.90, 0.22, 0.09, 0.92)
 	elif _hitmarker_kill:
-		col = COL_CRIMSON
-		lw = 2.5 * s
+		base_col = Color(0.76, 0.10, 0.08, 0.88)
 	elif _hitmarker_armor:
-		col = Color(0.62, 0.82, 0.98, 1.0)
+		base_col = Color(0.72, 0.76, 0.80, 0.75)
 
-	var draw_col: Color = Color(col.r, col.g, col.b, ratio)
+	var lw: float = maxf((HITMARKER_KILL_LINE_WIDTH if is_lethal else HITMARKER_LINE_WIDTH) * s, HITMARKER_LINE_WIDTH)
+	var draw_col: Color = Color(base_col.r, base_col.g, base_col.b, base_col.a * fade)
 	var diags: Array[Vector2] = [
 		Vector2(-1.0, -1.0).normalized(),
 		Vector2(1.0, -1.0).normalized(),
@@ -1517,8 +1534,6 @@ func _draw_hitmarker(vp: Vector2, s: float) -> void:
 	]
 	for d in diags:
 		VectorIconDrawer.batch_line(c + d * inner_r, c + d * outer_r, draw_col, lw)
-		if _hitmarker_headshot:
-			VectorIconDrawer.batch_line(c + d * (outer_r + 3.5 * s), c + d * (outer_r + 8.0 * s), Color(COL_AMBER.r, COL_AMBER.g, COL_AMBER.b, ratio), lw * 0.88)
 
 
 func _draw_damage_arcs(vp: Vector2, s: float, player_pos: Vector3, yaw_rad: float) -> void:
@@ -2046,7 +2061,9 @@ func _on_weapon_grenade_selected(grenade_type: int) -> void:
 
 
 func _on_hit_confirmed(is_kill: bool, is_headshot: bool, is_armor: bool, _damage: float, _world_pos: Vector3) -> void:
-	_hitmarker_timer = HITMARKER_DURATION
+	var dur: float = HITMARKER_KILL_DURATION if (is_kill or is_headshot) else HITMARKER_DURATION
+	_hitmarker_max_duration = dur
+	_hitmarker_timer = dur
 	_hitmarker_kill = is_kill
 	_hitmarker_headshot = is_headshot
 	_hitmarker_armor = is_armor

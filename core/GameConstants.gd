@@ -237,6 +237,16 @@ const SPRINT_ZONE_MAX_X_RATIO: float = 0.95
 const SHOW_VIRTUAL_CROSSHAIR: bool = false
 const MUZZLE_FLASH_SHADER_PATH: String = "res://assets/shaders/muzzle_flash.gdshader"
 
+# v3.10.4 ADS-Gated Fire, Heavier Sprint, Visceral Gunfeel, Brutal Flesh Impact & Wartime Grading Contracts
+const ADS_FIRE_READY_THRESHOLD: float = 0.92
+const ADS_TAP_HOLD_SEC: float = 0.14
+const SPRINT_SPEED_M_S: float = 4.5
+const SPRINT_FOV_BOOST_DEG: float = 4.5
+const FOOTSTEP_SPRINT_GAIN_DB: float = -11.7
+const FOOTSTEP_WALK_GAIN_DB: float = -14.7
+const UI_BUTTON_CLICK_AUDIO_ENABLED: bool = false
+const WARTIME_LUT_SIZE: int = 16
+
 enum DLCPackStatus {
 	NOT_INSTALLED = 0,
 	QUEUED = 1,

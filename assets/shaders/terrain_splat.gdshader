@@ -10,10 +10,10 @@ render_mode diffuse_burley, specular_schlick_ggx;
 //   COLOR.b = wet dark riverbank mud / rocky slope / trench floor
 //   Base (0,0,0) = Tay Ninh red laterite earth
 
-uniform vec3 laterite_color : source_color = vec3(0.32, 0.16, 0.09);
-uniform vec3 grass_color : source_color = vec3(0.14, 0.24, 0.09);
-uniform vec3 road_color : source_color = vec3(0.34, 0.28, 0.20);
-uniform vec3 mud_color : source_color = vec3(0.16, 0.14, 0.11);
+uniform vec3 laterite_color : source_color = vec3(0.27, 0.135, 0.078);
+uniform vec3 grass_color : source_color = vec3(0.135, 0.175, 0.082);
+uniform vec3 road_color : source_color = vec3(0.30, 0.245, 0.175);
+uniform vec3 mud_color : source_color = vec3(0.13, 0.11, 0.085);
 
 uniform float water_level = -0.35;
 uniform float slope_rock_start : hint_range(0.1, 0.9) = 0.55;
@@ -160,7 +160,8 @@ void fragment() {
 		float tile_blend = smoothstep(0.24, 0.76, macro_n);
 
 		vec3 tex_red = sample_pbr_albedo(red_dirt_albedo, uv_a, uv_b, tile_blend);
-		vec3 tex_grass = sample_pbr_albedo(jungle_grass_albedo, uv_a, uv_b, tile_blend);
+		vec3 tex_grass_raw = sample_pbr_albedo(jungle_grass_albedo, uv_a, uv_b, tile_blend);
+		vec3 tex_grass = mix(tex_grass_raw, vec3(dot(tex_grass_raw, vec3(0.30, 0.59, 0.11))) * vec3(1.04, 0.98, 0.80), 0.30);
 		vec3 tex_road = sample_pbr_albedo(mud_road_albedo, uv_a, uv_b, tile_blend);
 		vec3 tex_mud = sample_pbr_albedo(river_mud_albedo, uv_a, uv_b, tile_blend);
 
@@ -212,8 +213,8 @@ void fragment() {
 		vec3 col_laterite = laterite_color * mix(0.76, 1.24, detail_grain);
 		col_laterite = mix(col_laterite, col_laterite * vec3(1.14, 0.88, 0.72), smoothstep(0.55, 0.88, macro_n));
 
-		vec3 col_grass = grass_color * mix(0.72, 1.26, mix(macro_n, fine_n, 0.55));
-		col_grass = mix(col_grass, vec3(0.22, 0.28, 0.10), smoothstep(0.62, 0.92, mid_n) * 0.45);
+		vec3 col_grass = grass_color * mix(0.72, 1.24, mix(macro_n, fine_n, 0.55));
+		col_grass = mix(col_grass, vec3(0.19, 0.21, 0.09), smoothstep(0.62, 0.92, mid_n) * 0.45);
 
 		float gravel = mix(fine_n, micro_n, 0.65);
 		vec3 col_road = road_color * mix(0.82, 1.18, gravel);

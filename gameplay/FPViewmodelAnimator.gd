@@ -73,11 +73,15 @@ var _strafe_roll: float = 0.0
 var _strafe_roll_vel: float = 0.0
 var _last_weight_inertia: float = 1.0
 
-# Firing, bolt/slide blowback & selector springs
+# Firing, bolt/slide blowback, shoulder-pivot harmonics & selector springs
 var _recoil_z: float = 0.0
 var _recoil_pitch: float = 0.0
 var _recoil_yaw: float = 0.0
 var _recoil_roll: float = 0.0
+var _shot_harmonic_amp: float = 0.0
+var _shot_harmonic_phase: float = 0.0
+var _shot_lateral_jitter: float = 0.0
+var _shoulder_torque_pitch: float = 0.0
 var _bolt_cycle: float = 0.0
 var _trigger_pull: float = 0.0
 var _selector_angle: float = 0.0
@@ -134,6 +138,10 @@ func _exit_tree() -> void:
 	_land_vel = 0.0
 	_strafe_roll = 0.0
 	_strafe_roll_vel = 0.0
+	_shot_harmonic_amp = 0.0
+	_shot_harmonic_phase = 0.0
+	_shot_lateral_jitter = 0.0
+	_shoulder_torque_pitch = 0.0
 	_was_reloading = false
 	_was_tactical_reload = false
 	_was_drawing = false
@@ -183,6 +191,10 @@ func bind_weapon(weapon_id: String, weapon_root: Node3D, mag_empty: bool = false
 	_bolt_cycle = 0.0
 	_trigger_pull = 0.0
 	_fire_anim_timer = 0.0
+	_shot_harmonic_amp = 0.0
+	_shot_harmonic_phase = 0.0
+	_shot_lateral_jitter = 0.0
+	_shoulder_torque_pitch = 0.0
 	_mag_is_empty = mag_empty
 	_selector_target_angle = deg_to_rad(-14.0) if fire_mode == GameConstants.FireMode.SEMI else 0.0
 	_selector_angle = _selector_target_angle
@@ -304,6 +316,8 @@ func get_spring_telemetry() -> Dictionary:
 		"land_vel": _land_vel,
 		"strafe_roll": _strafe_roll,
 		"weight_inertia": _last_weight_inertia,
+		"shot_harmonic_amp": _shot_harmonic_amp,
+		"shoulder_torque_pitch": _shoulder_torque_pitch,
 	}
 
 
@@ -337,6 +351,22 @@ func notify_shot_fired(
 	_recoil_pitch = clampf(_recoil_pitch + deg_to_rad(pitch_deg * 0.55 * pitch_mult), 0.0, deg_to_rad(8.5))
 	_recoil_yaw = clampf(_recoil_yaw + deg_to_rad(-pitch_deg * 0.14 if weapon_id == GameConstants.WEAPON_AKM else randf_range(-0.35, 0.35)), deg_to_rad(-4.5), deg_to_rad(4.5))
 	_recoil_roll = clampf(_recoil_roll + deg_to_rad(roll_deg * 0.85), deg_to_rad(-6.5), deg_to_rad(6.5))
+
+	# Crisp shoulder-pivot receiver/bolt kick harmonics & rear-shoulder torque impulse
+	var cal_imp: float = 1.0
+	match weapon_id:
+		GameConstants.WEAPON_K54:
+			cal_imp = 0.72
+		GameConstants.WEAPON_RPD:
+			cal_imp = 1.12
+		GameConstants.WEAPON_M79:
+			cal_imp = 1.35
+		GameConstants.WEAPON_B41:
+			cal_imp = 1.55
+	_shot_harmonic_amp = clampf(maxf(_shot_harmonic_amp, 0.0055 * cal_imp) + 0.0018 * cal_imp, 0.0, 0.014)
+	_shot_harmonic_phase = 0.0
+	_shot_lateral_jitter = clampf(_shot_lateral_jitter + randf_range(-1.0, 1.0) * 0.0038 * cal_imp, -0.008, 0.008)
+	_shoulder_torque_pitch = clampf(_shoulder_torque_pitch + deg_to_rad(clampf(pitch_deg * 0.95, 0.45, 2.8) * cal_imp), 0.0, deg_to_rad(4.6))
 
 	# Immediate visual state for B41 warhead launch and K54 slide lock
 	if weapon_id == GameConstants.WEAPON_B41:
@@ -452,6 +482,16 @@ func update_animation(delta: float, state: Dictionary) -> Dictionary:
 	_recoil_pitch = lerpf(_recoil_pitch, 0.0, 1.0 - exp(-13.0 * safe_dt))
 	_recoil_yaw = lerpf(_recoil_yaw, 0.0, 1.0 - exp(-12.0 * safe_dt))
 	_recoil_roll = lerpf(_recoil_roll, 0.0, 1.0 - exp(-13.0 * safe_dt))
+	_shot_harmonic_phase += safe_dt * 64.0
+	_shot_harmonic_amp *= exp(-22.0 * safe_dt)
+	if _shot_harmonic_amp < 0.00005:
+		_shot_harmonic_amp = 0.0
+	_shot_lateral_jitter *= exp(-24.0 * safe_dt)
+	if absf(_shot_lateral_jitter) < 0.00005:
+		_shot_lateral_jitter = 0.0
+	_shoulder_torque_pitch *= exp(-19.5 * safe_dt)
+	if _shoulder_torque_pitch < 0.0001:
+		_shoulder_torque_pitch = 0.0
 	_bolt_cycle = move_toward(_bolt_cycle, 0.0, delta * 18.0)
 	_trigger_pull = move_toward(_trigger_pull, 0.0, delta * 16.0)
 	_selector_bump = move_toward(_selector_bump, 0.0, delta * 9.0)
@@ -625,22 +665,28 @@ func update_animation(delta: float, state: Dictionary) -> Dictionary:
 
 	var ads_kick_damp: float = lerpf(1.0, 0.62, ads_weight)
 	var ads_z_damp: float = lerpf(1.0, 0.30, ads_weight)
+	var harm_damp: float = lerpf(1.0, 0.48, ads_weight)
+	var bolt_vib_z: float = sin(_shot_harmonic_phase) * _shot_harmonic_amp * harm_damp
+	var bolt_vib_y: float = cos(_shot_harmonic_phase * 1.45) * _shot_harmonic_amp * 0.55 * harm_damp
+	var jitter_x: float = _shot_lateral_jitter * harm_damp
+	var torque_pitch: float = _shoulder_torque_pitch * lerpf(1.0, 0.52, ads_weight)
+	var torque_roll: float = sin(_shot_harmonic_phase * 0.85) * _shot_harmonic_amp * 2.4 * harm_damp
 	var land_pos_y: float = _land_dip * lerpf(1.0, 0.35, ads_weight)
 	var land_pitch: float = _land_dip * deg_to_rad(135.0) * lerpf(1.0, 0.40, ads_weight)
 	var selector_jolt: float = sin(_selector_bump * PI) * 0.008
 
 	var pos_offset: Vector3 = Vector3(
-		breath_x + bob_x + _sway_pos.x * damp + lean_x + sprint_pos.x + reload_pos.x + draw_pos.x + inspect_pos.x,
-		breath_y - bob_y + _sway_pos.y * damp + land_pos_y + _stance_y * (1.0 - ads_weight) + sprint_pos.y + reload_pos.y + draw_pos.y + inspect_pos.y - legacy_dip * 0.15 - selector_jolt,
-		_recoil_z * ads_z_damp + _stance_z * (1.0 - ads_weight) + sprint_pos.z + reload_pos.z + draw_pos.z + inspect_pos.z
+		breath_x + bob_x + _sway_pos.x * damp + lean_x + jitter_x + sprint_pos.x + reload_pos.x + draw_pos.x + inspect_pos.x,
+		breath_y - bob_y + _sway_pos.y * damp + bolt_vib_y + land_pos_y + _stance_y * (1.0 - ads_weight) + sprint_pos.y + reload_pos.y + draw_pos.y + inspect_pos.y - legacy_dip * 0.15 - selector_jolt,
+		_recoil_z * ads_z_damp + bolt_vib_z + _stance_z * (1.0 - ads_weight) + sprint_pos.z + reload_pos.z + draw_pos.z + inspect_pos.z
 	)
 	if actions_blocked and not _bandaging_active:
 		pos_offset.y -= 0.22
 
 	var rot_offset: Vector3 = Vector3(
-		_recoil_pitch * ads_kick_damp + _sway_rot.x * damp + land_pitch + sprint_rot.x + reload_rot.x + draw_rot.x + inspect_rot.x - legacy_dip * deg_to_rad(22.0),
-		_recoil_yaw * ads_kick_damp + _sway_rot.y * damp + sprint_rot.y + reload_rot.y + draw_rot.y + inspect_rot.y,
-		_recoil_roll * ads_kick_damp + _strafe_roll + _stance_roll * (1.0 - ads_weight * 0.75) + lean_roll + sprint_rot.z + reload_rot.z + draw_rot.z + inspect_rot.z + selector_jolt * 4.0
+		_recoil_pitch * ads_kick_damp + torque_pitch + _sway_rot.x * damp + land_pitch + sprint_rot.x + reload_rot.x + draw_rot.x + inspect_rot.x - legacy_dip * deg_to_rad(22.0),
+		_recoil_yaw * ads_kick_damp + jitter_x * 2.2 + _sway_rot.y * damp + sprint_rot.y + reload_rot.y + draw_rot.y + inspect_rot.y,
+		_recoil_roll * ads_kick_damp + torque_roll + _strafe_roll + _stance_roll * (1.0 - ads_weight * 0.75) + lean_roll + sprint_rot.z + reload_rot.z + draw_rot.z + inspect_rot.z + selector_jolt * 4.0
 	)
 
 	return {

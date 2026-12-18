@@ -15,7 +15,7 @@ const HEAD_Y_DOWNED: float = 0.50
 const GRAVITY: float = 20.0
 const JUMP_VELOCITY: float = 5.8
 const WALK_SPEED: float = 3.1
-const SPRINT_SPEED: float = 5.2
+const SPRINT_SPEED: float = GameConstants.SPRINT_SPEED_M_S
 const ADS_SPEED: float = 1.8
 const CROUCH_SPEED: float = 1.9
 const PRONE_SPEED: float = 0.95
@@ -140,6 +140,10 @@ var _suppression_hold: float = 0.0
 var _last_emitted_suppression: float = 0.0
 var _shake_trauma: float = 0.0
 var _shake_time: float = 0.0
+var _fire_shake_trauma: float = 0.0
+var _fire_shake_time: float = 0.0
+var _fire_fov_punch_deg: float = 0.0
+var _last_applied_fov_punch_deg: float = 0.0
 var _camera_roll_rad: float = 0.0
 var _frame_look_delta: Vector2 = Vector2.ZERO
 var _recoil_pitch_offset: float = 0.0
@@ -289,6 +293,10 @@ func _exit_tree() -> void:
 		if damageable.died.is_connected(_on_damageable_died):
 			damageable.died.disconnect(_on_damageable_died)
 	reset_recoil_offset()
+	_fire_shake_trauma = 0.0
+	_fire_shake_time = 0.0
+	_fire_fov_punch_deg = 0.0
+	_last_applied_fov_punch_deg = 0.0
 	_manual_lean_dir = 0
 	_touch_lean_left_held = false
 	_touch_lean_right_held = false
@@ -513,14 +521,25 @@ func set_simulated_input(move_vec: Vector2, sprint: bool, crouch: bool, fire: bo
 			and not weapon_system.is_reloading
 			and not weapon_system.is_drawing_weapon()
 		)
-		if can_auto_ads:
-			_is_sprinting = false
-		_auto_ads_from_fire = can_auto_ads and not ads
-		var eff_ads: bool = (ads or _auto_ads_from_fire) and not weapon_system.is_reloading and not _is_sprinting
+		if sprint and not fire:
+			weapon_system.cancel_buffered_ads_tap()
 		_prev_want_fire = fire
+		weapon_system.set_firing(fire)
+		var tap_ads_active: bool = (
+			auto_ads_enabled
+			and not sprint
+			and stance != GameConstants.Stance.VAULTING
+			and stance != GameConstants.Stance.DRAGGING_ALLY
+			and not weapon_system.is_reloading
+			and not weapon_system.is_drawing_weapon()
+			and (weapon_system.has_buffered_ads_tap_shot() or weapon_system.is_ads_tap_hold_active())
+		)
+		if can_auto_ads or tap_ads_active:
+			_is_sprinting = false
+		_auto_ads_from_fire = (can_auto_ads or tap_ads_active) and not ads
+		var eff_ads: bool = (ads or _auto_ads_from_fire) and not weapon_system.is_reloading and not _is_sprinting
 		_prev_want_ads = eff_ads
 		is_ads = eff_ads
-		weapon_system.set_firing(fire)
 		weapon_system.set_ads(eff_ads)
 
 
@@ -648,6 +667,46 @@ func apply_camera_shake(trauma: float) -> void:
 	_shake_trauma = clampf(_shake_trauma + trauma, 0.0, 1.0)
 
 
+func apply_fire_gunfeel(weapon_id: String, stance_mult: float = 1.0) -> void:
+	var mult: float = clampf(stance_mult, 0.35, 1.25)
+	var base_trauma: float = 0.24
+	var base_fov_punch: float = -1.25
+	match weapon_id:
+		GameConstants.WEAPON_K54:
+			base_trauma = 0.14
+			base_fov_punch = -0.75
+		GameConstants.WEAPON_AKM:
+			base_trauma = 0.24
+			base_fov_punch = -1.25
+		GameConstants.WEAPON_RPD:
+			base_trauma = 0.26
+			base_fov_punch = -1.35
+		GameConstants.WEAPON_M79:
+			base_trauma = 0.36
+			base_fov_punch = -1.65
+		GameConstants.WEAPON_B41:
+			base_trauma = 0.45
+			base_fov_punch = -1.95
+	var target_trauma: float = base_trauma * mult
+	if _fire_shake_trauma < target_trauma:
+		_fire_shake_trauma = target_trauma
+	else:
+		_fire_shake_trauma = minf(_fire_shake_trauma + target_trauma * 0.28, 0.55)
+	var target_fov_punch: float = base_fov_punch * mult
+	if _fire_fov_punch_deg > target_fov_punch:
+		_fire_fov_punch_deg = target_fov_punch
+	else:
+		_fire_fov_punch_deg = maxf(_fire_fov_punch_deg + target_fov_punch * 0.18, -2.20)
+
+
+func get_fire_fov_punch_deg() -> float:
+	return _fire_fov_punch_deg
+
+
+func get_fire_shake_trauma() -> float:
+	return _fire_shake_trauma
+
+
 func get_recoil_pitch_offset_deg() -> float:
 	return rad_to_deg(_recoil_pitch_offset)
 
@@ -673,6 +732,9 @@ func revive_player(by_callsign: String = "MINH-33") -> void:
 	_touch_lean_from_state = false
 	_kb_lean_active = false
 	reset_recoil_offset()
+	_fire_shake_trauma = 0.0
+	_fire_fov_punch_deg = 0.0
+	_last_applied_fov_punch_deg = 0.0
 	_bandage_progress = 0.0
 	_pre_bandage_stance = GameConstants.Stance.STANDING
 	_was_on_floor = is_on_floor()
@@ -748,6 +810,9 @@ func restore_checkpoint_state(data: Dictionary) -> bool:
 	suppression = 0.0
 	_suppression_hold = 0.0
 	_shake_trauma = 0.0
+	_fire_shake_trauma = 0.0
+	_fire_fov_punch_deg = 0.0
+	_last_applied_fov_punch_deg = 0.0
 	_camera_roll_rad = 0.0
 	_time_since_damage = 10.0
 	current_stamina = max_stamina
@@ -1018,7 +1083,10 @@ func _process_locomotion(delta: float) -> void:
 			if _has_headroom(STAND_HEIGHT):
 				stance = GameConstants.Stance.STANDING
 				_crouch_toggled = false
-		if stance == GameConstants.Stance.STANDING and _touch_ads and not _touch_ads_held:
+		if is_instance_valid(weapon_system) and (weapon_system.has_buffered_ads_tap_shot() or weapon_system.is_ads_tap_hold_active()):
+			weapon_system.cancel_buffered_ads_tap()
+			_force_drop_ads()
+		elif stance == GameConstants.Stance.STANDING and _touch_ads and not _touch_ads_held:
 			_force_drop_ads()
 
 	_prev_sprint_intent = sprint_intent
@@ -1037,8 +1105,12 @@ func _process_locomotion(delta: float) -> void:
 		want_fire_now = (InputMap.has_action("fire") and Input.is_action_pressed("fire")) or _touch_firing
 	if _mortar_fire_lockout:
 		want_fire_now = false
+	var tap_ads_holding_now: bool = (
+		is_instance_valid(weapon_system)
+		and (weapon_system.has_buffered_ads_tap_shot() or weapon_system.is_ads_tap_hold_active())
+	)
 	var auto_ads_breaks_sprint: bool = (
-		want_fire_now
+		(want_fire_now or tap_ads_holding_now)
 		and _get_prop_bool(_state(), "auto_ads_on_fire", true)
 		and not is_downed
 		and not _mortar_active
@@ -2258,6 +2330,7 @@ func _force_drop_ads() -> void:
 	var w_id: String = GameConstants.WEAPON_AKM
 	if is_instance_valid(weapon_system):
 		w_id = weapon_system.get_current_weapon_id()
+		weapon_system.cancel_buffered_ads_tap()
 		weapon_system.set_ads(false)
 	if had_ads:
 		var eb: Node = _eb()
@@ -2305,9 +2378,23 @@ func _sync_weapon_controls() -> void:
 	var auto_ads_enabled: bool = _get_prop_bool(_state(), "auto_ads_on_fire", true)
 	var reloading_now: bool = weapon_system.is_reloading
 	var swapping_now: bool = weapon_system.is_drawing_weapon()
+
+	# Sync fire state first so quick-tap Fire releases arm the ADS tap buffer with 0-frame dip
+	var eff_fire: bool = want_fire and not blocked
+	if eff_fire != _prev_want_fire or blocked:
+		_prev_want_fire = eff_fire
+		weapon_system.set_firing(eff_fire)
+
+	var tap_ads_active: bool = (
+		auto_ads_enabled
+		and not blocked
+		and not reloading_now
+		and not swapping_now
+		and (weapon_system.has_buffered_ads_tap_shot() or weapon_system.is_ads_tap_hold_active())
+	)
 	var can_auto_ads: bool = (
 		auto_ads_enabled
-		and want_fire
+		and (want_fire or tap_ads_active)
 		and not blocked
 		and not reloading_now
 		and not swapping_now
@@ -2327,11 +2414,6 @@ func _sync_weapon_controls() -> void:
 		if is_ads != _prev_want_ads:
 			_prev_want_ads = is_ads
 			weapon_system.set_ads(is_ads)
-
-	var eff_fire: bool = want_fire and not blocked
-	if eff_fire != _prev_want_fire or blocked:
-		_prev_want_fire = eff_fire
-		weapon_system.set_firing(eff_fire)
 
 	var horiz_spd: float = Vector2(velocity.x, velocity.z).length()
 	var spd_ratio: float = clampf(horiz_spd / SPRINT_SPEED, 0.0, 1.3)
@@ -2385,16 +2467,21 @@ func _sync_camera_and_viewmodel(delta: float) -> void:
 	if _mortar_active:
 		base_fov = MORTAR_BINOCULAR_FOV
 	elif _is_sprinting:
-		base_fov = minf(user_fov + 7.0, 96.0)
+		base_fov = minf(user_fov + GameConstants.SPRINT_FOV_BOOST_DEG, 96.0)
 
 	var target_fov: float = base_fov
+	var w_ads_live: float = 0.0
 	if not _mortar_active and is_instance_valid(weapon_system):
-		var w_ads: float = weapon_system.get_ads_weight()
+		w_ads_live = weapon_system.get_ads_weight()
 		var ads_fov_target: float = minf(weapon_system.get_ads_fov(), user_fov - 8.0)
-		target_fov = lerpf(base_fov, ads_fov_target, w_ads)
-	camera.fov = lerpf(camera.fov, target_fov, minf(delta * 11.0, 1.0))
+		target_fov = lerpf(base_fov, ads_fov_target, w_ads_live)
+	var unpunched_fov: float = camera.fov - _last_applied_fov_punch_deg
+	var smoothed_fov: float = lerpf(unpunched_fov, target_fov, minf(delta * 11.0, 1.0))
+	var applied_fov_punch: float = _fire_fov_punch_deg if not _mortar_active else 0.0
+	camera.fov = clampf(smoothed_fov + applied_fov_punch, 36.0, 100.0)
+	_last_applied_fov_punch_deg = applied_fov_punch
 
-	# Auto-peek lean roll, downed roll, vault dip & camera shake trauma
+	# Auto-peek lean roll, downed roll, vault dip & camera shake trauma (explosion + firing micro-shock)
 	var target_roll: float = -_lean_ratio * deg_to_rad(PEEK_CAMERA_ROLL_DEG)
 	if is_downed:
 		target_roll = deg_to_rad(10.0)
@@ -2410,12 +2497,29 @@ func _sync_camera_and_viewmodel(delta: float) -> void:
 		shake_yaw = cos(_shake_time * 0.91) * deg_to_rad(2.4) * mag
 		shake_roll = sin(_shake_time * 1.47) * deg_to_rad(4.0) * mag
 
+	if _fire_shake_trauma > 0.001:
+		_fire_shake_time += delta * 74.0
+		var fmag: float = pow(_fire_shake_trauma, 1.35)
+		var ads_shake_damp: float = lerpf(1.0, 0.55, w_ads_live)
+		shake_pitch += sin(_fire_shake_time * 1.27) * deg_to_rad(2.2) * fmag * ads_shake_damp
+		shake_yaw += cos(_fire_shake_time * 1.09) * deg_to_rad(1.4) * fmag * ads_shake_damp
+		shake_roll += sin(_fire_shake_time * 1.63) * deg_to_rad(2.6) * fmag * ads_shake_damp
+
 	var vault_pitch: float = 0.0
 	if stance == GameConstants.Stance.VAULTING:
 		var vt: float = clampf(1.0 - (_vault_timer / VAULT_DURATION), 0.0, 1.0)
 		vault_pitch = -sin(vt * PI) * deg_to_rad(7.0)
 
 	camera.rotation = Vector3(shake_pitch + vault_pitch, shake_yaw, _camera_roll_rad + shake_roll)
+
+	# Fast framerate-independent recovery of visual firing micro-trauma & transient FOV shockwave
+	var safe_dt: float = maxf(delta, 0.0)
+	if _fire_shake_trauma > 0.0:
+		_fire_shake_trauma = maxf(_fire_shake_trauma - 7.5 * safe_dt, 0.0)
+	if absf(_fire_fov_punch_deg) > 0.0001:
+		_fire_fov_punch_deg = lerpf(_fire_fov_punch_deg, 0.0, 1.0 - exp(-18.0 * safe_dt))
+		if absf(_fire_fov_punch_deg) < 0.005:
+			_fire_fov_punch_deg = 0.0
 
 
 # --- Signal Handlers ---
@@ -2512,6 +2616,9 @@ func _on_damageable_died(
 	_touch_lean_from_state = false
 	_kb_lean_active = false
 	reset_recoil_offset()
+	_fire_shake_trauma = 0.0
+	_fire_fov_punch_deg = 0.0
+	_last_applied_fov_punch_deg = 0.0
 	_force_drop_ads()
 
 	var au_die: Node = _audio()
@@ -2555,6 +2662,24 @@ func _on_touch_fire_state(firing: bool) -> void:
 	_touch_firing = firing
 
 
+func _is_ads_sustained_by_fire() -> bool:
+	return (
+		_auto_ads_from_fire
+		or (
+			(_touch_firing or (is_instance_valid(weapon_system) and (weapon_system.has_buffered_ads_tap_shot() or weapon_system.is_ads_tap_hold_active())))
+			and _get_prop_bool(_state(), "auto_ads_on_fire", true)
+			and not is_downed
+			and not _mortar_active
+			and stance != GameConstants.Stance.BANDAGING
+			and stance != GameConstants.Stance.VAULTING
+			and stance != GameConstants.Stance.DRAGGING_ALLY
+			and is_instance_valid(weapon_system)
+			and not weapon_system.is_reloading
+			and not weapon_system.is_drawing_weapon()
+		)
+	)
+
+
 func _on_touch_ads_toggled() -> void:
 	if is_downed or _mortar_active or stance == GameConstants.Stance.BANDAGING or stance == GameConstants.Stance.VAULTING or stance == GameConstants.Stance.DRAGGING_ALLY:
 		_force_drop_ads()
@@ -2567,29 +2692,19 @@ func _on_touch_ads_toggled() -> void:
 	if _touch_ads:
 		_is_sprinting = false
 	else:
-		_force_drop_ads()
+		if _is_ads_sustained_by_fire():
+			_auto_ads_from_fire = true
+			is_ads = true
+			_prev_want_ads = true
+		else:
+			_force_drop_ads()
 
 
 func _on_touch_ads_state(is_holding: bool) -> void:
 	_touch_ads_held = is_holding
 	if not is_holding:
 		_touch_ads = false
-		var sustained_by_fire: bool = (
-			_auto_ads_from_fire
-			or (
-				_touch_firing
-				and _get_prop_bool(_state(), "auto_ads_on_fire", true)
-				and not is_downed
-				and not _mortar_active
-				and stance != GameConstants.Stance.BANDAGING
-				and stance != GameConstants.Stance.VAULTING
-				and stance != GameConstants.Stance.DRAGGING_ALLY
-				and is_instance_valid(weapon_system)
-				and not weapon_system.is_reloading
-				and not weapon_system.is_drawing_weapon()
-			)
-		)
-		if sustained_by_fire:
+		if _is_ads_sustained_by_fire():
 			_auto_ads_from_fire = true
 			is_ads = true
 			_prev_want_ads = true

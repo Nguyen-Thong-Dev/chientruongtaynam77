@@ -29,12 +29,21 @@ const MAX_SMOKE_PUFFS: int = 72
 const MAX_DECALS: int = 48
 const MAX_SHELLS: int = 36
 const MAX_WISPS: int = 64
+const MAX_BLOOD_DROPLETS: int = 64
+const MAX_BLOOD_DECALS: int = 24
 
 const GRAVITY: float = 16.8
+const BLOOD_DROPLET_GRAVITY: float = 14.5
 const SHELL_GRAVITY: float = 9.8
 const SHELL_LIFETIME: float = 4.5
 const LEAF_GRAVITY: float = 2.65
 const DECAL_SURFACE_OFFSET: float = 0.015
+const BLOOD_DECAL_SURFACE_OFFSET: float = 0.022
+const BLOOD_DECAL_EXPAND_DURATION: float = 0.45
+const FLESH_DEDUP_WINDOW_MS: int = 18
+const FLESH_DEDUP_DIST_M: float = 0.65
+const BLOOD_POOL_DEDUP_WINDOW_MS: int = 300
+const BLOOD_POOL_DEDUP_DIST_M: float = 1.2
 const POOL_CULL_AABB: AABB = AABB(Vector3(-420.0, -120.0, -420.0), Vector3(840.0, 340.0, 840.0))
 
 
@@ -200,6 +209,32 @@ class WispSlot extends RefCounted:
 	var color: Color = Color(0.68, 0.66, 0.62, 0.36)
 
 
+class BloodDropletSlot extends RefCounted:
+	var active: bool = false
+	var age: float = 0.0
+	var max_age: float = 0.55
+	var pos: Vector3 = Vector3.ZERO
+	var vel: Vector3 = Vector3.ZERO
+	var last_dir: Vector3 = Vector3.FORWARD
+	var scale_vec: Vector3 = Vector3(0.018, 0.018, 0.14)
+	var length_mult: float = 0.022
+	var color: Color = Color(0.28, 0.015, 0.015, 1.0)
+	var drag: float = 1.65
+	var ground_y: float = 0.0
+	var settled: bool = false
+
+
+class BloodDecalSlot extends RefCounted:
+	var active: bool = false
+	var age: float = 0.0
+	var expand_duration: float = BLOOD_DECAL_EXPAND_DURATION
+	var pos: Vector3 = Vector3.ZERO
+	var orient: Basis = Basis.IDENTITY
+	var start_scale: Vector2 = Vector2(0.18, 0.18)
+	var target_scale: Vector2 = Vector2(0.75, 0.75)
+	var color: Color = Color(0.24, 0.016, 0.016, 0.92)
+
+
 var _pools_ready: bool = false
 var _signals_connected: bool = false
 
@@ -215,10 +250,13 @@ var _smoke_quad_mesh: QuadMesh = null
 var _decal_quad_mesh: QuadMesh = null
 var _shell_cyl_mesh: CylinderMesh = null
 var _wisp_quad_mesh: QuadMesh = null
+var _blood_droplet_mesh: ArrayMesh = null
+var _blood_decal_mesh: QuadMesh = null
 
 var _decal_texture: ImageTexture = null
 var _wisp_texture: ImageTexture = null
 var _smoke_puff_texture: ImageTexture = null
+var _blood_decal_texture: ImageTexture = null
 
 var _mat_tracer_vn: StandardMaterial3D = null
 var _mat_tracer_kr: StandardMaterial3D = null
@@ -231,6 +269,8 @@ var _mat_smoke_puff: StandardMaterial3D = null
 var _mat_decal: StandardMaterial3D = null
 var _mat_shell: StandardMaterial3D = null
 var _mat_wisp: StandardMaterial3D = null
+var _mat_blood_droplet: StandardMaterial3D = null
+var _mat_blood_decal: StandardMaterial3D = null
 
 var _pool_containers: Array[Node] = []
 var _tracers: Array[TracerSlot] = []
@@ -244,6 +284,8 @@ var _smoke_slots: Array[ExplosionSmokeSlot] = []
 var _decal_slots: Array[DecalSlot] = []
 var _shell_slots: Array[ShellSlot] = []
 var _wisp_slots: Array[WispSlot] = []
+var _blood_droplet_slots: Array[BloodDropletSlot] = []
+var _blood_decal_slots: Array[BloodDecalSlot] = []
 
 var _debris_multimesh_node: MultiMeshInstance3D = null
 var _debris_multimesh: MultiMesh = null
@@ -257,6 +299,10 @@ var _shell_multimesh_node: MultiMeshInstance3D = null
 var _shell_multimesh: MultiMesh = null
 var _wisp_multimesh_node: MultiMeshInstance3D = null
 var _wisp_multimesh: MultiMesh = null
+var _blood_droplet_mmi: MultiMeshInstance3D = null
+var _blood_droplet_mm: MultiMesh = null
+var _blood_decal_mmi: MultiMeshInstance3D = null
+var _blood_decal_mm: MultiMesh = null
 
 var _tracer_cursor: int = 0
 var _muzzle_cursor: int = 0
@@ -269,10 +315,20 @@ var _smoke_puff_cursor: int = 0
 var _decal_cursor: int = 0
 var _shell_cursor: int = 0
 var _wisp_cursor: int = 0
+var _blood_droplet_cursor: int = 0
+var _blood_decal_cursor: int = 0
 
 var _friendly_shot_counter: int = 0
 var _enemy_shot_counter: int = 0
 var _vfx_density_scale: float = 1.0
+var _last_visceral_flesh_time_ms: int = -10000
+var _last_visceral_flesh_pos: Vector3 = Vector3(1e6, 1e6, 1e6)
+var _last_legacy_flesh_time_ms: int = -10000
+var _last_legacy_flesh_pos: Vector3 = Vector3(1e6, 1e6, 1e6)
+var _last_blood_pool_time_ms: int = -10000
+var _last_blood_pool_pos: Vector3 = Vector3(1e6, 1e6, 1e6)
+var _last_blood_pool_slot_idx: int = -1
+var _last_blood_pool_directional: bool = false
 
 
 func _ready() -> void:
@@ -370,6 +426,18 @@ func _release_pools() -> void:
 	_wisp_multimesh_node = null
 	_wisp_multimesh = null
 
+	if is_instance_valid(_blood_droplet_mmi):
+		_blood_droplet_mmi.multimesh = null
+		_blood_droplet_mmi.queue_free()
+	_blood_droplet_mmi = null
+	_blood_droplet_mm = null
+
+	if is_instance_valid(_blood_decal_mmi):
+		_blood_decal_mmi.multimesh = null
+		_blood_decal_mmi.queue_free()
+	_blood_decal_mmi = null
+	_blood_decal_mm = null
+
 	for mf in _muzzle_flashes:
 		mf.mat = null
 		mf.mesh = null
@@ -400,6 +468,8 @@ func _release_pools() -> void:
 	_decal_slots.clear()
 	_shell_slots.clear()
 	_wisp_slots.clear()
+	_blood_droplet_slots.clear()
+	_blood_decal_slots.clear()
 
 	_tracer_mesh = null
 	_muzzle_mesh = null
@@ -413,10 +483,13 @@ func _release_pools() -> void:
 	_decal_quad_mesh = null
 	_shell_cyl_mesh = null
 	_wisp_quad_mesh = null
+	_blood_droplet_mesh = null
+	_blood_decal_mesh = null
 
 	_decal_texture = null
 	_wisp_texture = null
 	_smoke_puff_texture = null
+	_blood_decal_texture = null
 
 	_mat_tracer_vn = null
 	_mat_tracer_kr = null
@@ -429,6 +502,8 @@ func _release_pools() -> void:
 	_mat_decal = null
 	_mat_shell = null
 	_mat_wisp = null
+	_mat_blood_droplet = null
+	_mat_blood_decal = null
 
 	_tracer_cursor = 0
 	_muzzle_cursor = 0
@@ -441,8 +516,15 @@ func _release_pools() -> void:
 	_decal_cursor = 0
 	_shell_cursor = 0
 	_wisp_cursor = 0
+	_blood_droplet_cursor = 0
+	_blood_decal_cursor = 0
 	_friendly_shot_counter = 0
 	_enemy_shot_counter = 0
+	_last_visceral_flesh_time_ms = -10000
+	_last_legacy_flesh_time_ms = -10000
+	_last_blood_pool_time_ms = -10000
+	_last_blood_pool_slot_idx = -1
+	_last_blood_pool_directional = false
 	_pools_ready = false
 
 
@@ -462,6 +544,8 @@ func _connect_event_bus() -> void:
 		eb.smoke_cloud_spawned.connect(_on_smoke_cloud_spawned)
 	if not eb.destructible_breached.is_connected(_on_destructible_breached):
 		eb.destructible_breached.connect(_on_destructible_breached)
+	if eb.has_signal("enemy_killed") and not eb.is_connected("enemy_killed", _on_enemy_killed):
+		eb.connect("enemy_killed", _on_enemy_killed)
 	if eb.has_signal("graphics_settings_changed") and not eb.is_connected("graphics_settings_changed", _on_graphics_settings_changed):
 		eb.connect("graphics_settings_changed", _on_graphics_settings_changed)
 	_signals_connected = true
@@ -482,6 +566,8 @@ func _disconnect_event_bus() -> void:
 			eb.smoke_cloud_spawned.disconnect(_on_smoke_cloud_spawned)
 		if eb.destructible_breached.is_connected(_on_destructible_breached):
 			eb.destructible_breached.disconnect(_on_destructible_breached)
+		if eb.has_signal("enemy_killed") and eb.is_connected("enemy_killed", _on_enemy_killed):
+			eb.disconnect("enemy_killed", _on_enemy_killed)
 		if eb.has_signal("graphics_settings_changed") and eb.is_connected("graphics_settings_changed", _on_graphics_settings_changed):
 			eb.disconnect("graphics_settings_changed", _on_graphics_settings_changed)
 	_signals_connected = false
@@ -504,6 +590,8 @@ func _ensure_pools() -> void:
 	_init_decal_pool()
 	_init_shell_pool()
 	_init_wisp_pool()
+	_init_blood_droplet_pool()
+	_init_blood_decal_pool()
 
 
 func _build_shared_meshes_and_materials() -> void:
@@ -513,6 +601,7 @@ func _build_shared_meshes_and_materials() -> void:
 	_decal_texture = _create_bullet_decal_texture()
 	_wisp_texture = _create_soft_wisp_texture()
 	_smoke_puff_texture = _create_billow_smoke_texture()
+	_blood_decal_texture = _create_blood_splatter_texture()
 
 	_puff_sphere_mesh = SphereMesh.new()
 	_puff_sphere_mesh.radius = 0.5
@@ -1362,6 +1451,168 @@ func _init_wisp_pool() -> void:
 	add_child(_wisp_multimesh_node)
 
 
+func _create_blood_droplet_mesh() -> ArrayMesh:
+	# Elongated faceted 10-face arterial blood teardrop ArrayMesh aligned along -Z (ZERO BoxMesh).
+	# Plump wet leading nose at z=-0.42, 5-sided mid-body at z=-0.10, stretched trailing tail at z=+0.58.
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var p_head: Vector3 = Vector3(0.0, 0.0, -0.42)
+	var p_tail: Vector3 = Vector3(0.0, 0.0, 0.58)
+	var ring: Array[Vector3] = [
+		Vector3(0.0, 0.50, -0.10),
+		Vector3(0.48, 0.16, -0.12),
+		Vector3(0.30, -0.42, -0.06),
+		Vector3(-0.32, -0.40, -0.08),
+		Vector3(-0.46, 0.18, -0.12),
+	]
+	var centroid: Vector3 = Vector3(0.0, 0.0, -0.04)
+	var head_shades: Array[float] = [1.05, 0.96, 0.84, 0.86, 0.98]
+	var tail_shades: Array[float] = [0.92, 0.84, 0.76, 0.78, 0.88]
+
+	var n_ring: int = ring.size()
+	for i in range(n_ring):
+		var a: Vector3 = ring[i]
+		var b: Vector3 = ring[(i + 1) % n_ring]
+		_add_faceted_tri(st, p_head, a, b, centroid, head_shades[i])
+		_add_faceted_tri(st, p_tail, b, a, centroid, tail_shades[i])
+
+	return st.commit()
+
+
+func _create_blood_splatter_texture() -> ImageTexture:
+	# Procedural 64x64 RGBA organic dark-crimson blood pool & tattered directional splatter droplets.
+	# Strictly 0.0 alpha near borders so zero rectangular quad outline ever appears.
+	var sz: int = 64
+	var img: Image = Image.create_empty(sz, sz, false, Image.FORMAT_RGBA8)
+	var half: float = float(sz - 1) * 0.5
+
+	# Satellite splatter drops around the irregular main pool (x, y, radius)
+	var sat_drops: Array[Vector3] = [
+		Vector3(0.56, 0.28, 0.13),
+		Vector3(-0.52, 0.34, 0.12),
+		Vector3(0.24, -0.60, 0.14),
+		Vector3(-0.46, -0.44, 0.11),
+		Vector3(0.68, -0.16, 0.09),
+		Vector3(-0.20, 0.64, 0.10),
+		Vector3(0.10, 0.50, 0.17),
+		Vector3(-0.30, -0.18, 0.24),
+	]
+
+	for y in range(sz):
+		var dy: float = (float(y) - half) / half
+		for x in range(sz):
+			var dx: float = (float(x) - half) / half
+			var r: float = sqrt(dx * dx + dy * dy)
+			if r >= 0.96:
+				img.set_pixel(x, y, Color(0.0, 0.0, 0.0, 0.0))
+				continue
+
+			var ang: float = atan2(dy, dx) if r > 0.0001 else 0.0
+			var lobe: float = 0.50 + 0.11 * sin(ang * 3.0 + 0.6) + 0.09 * cos(ang * 5.0 - 1.2) + 0.06 * sin(ang * 7.0 + 2.1) + 0.04 * cos(ang * 11.0 - 0.5)
+			var streak_spoke: float = pow(maxf(0.0, sin(ang * 5.0 + 0.8)), 6.0) * 0.18 + pow(maxf(0.0, cos(ang * 7.0 - 0.4)), 8.0) * 0.14
+			var pool_r: float = minf(lobe + streak_spoke, 0.86)
+
+			var alpha: float = 0.0
+			if r < pool_r:
+				var edge_t: float = clampf((pool_r - r) / 0.12, 0.0, 1.0)
+				alpha = edge_t * edge_t * (3.0 - 2.0 * edge_t) * 0.96
+
+			for sd in sat_drops:
+				var sdx: float = dx - sd.x
+				var sdy: float = dy - sd.y
+				var sr: float = sqrt(sdx * sdx + sdy * sdy)
+				if sr < sd.z:
+					var st_f: float = clampf((sd.z - sr) / maxf(sd.z * 0.45, 0.02), 0.0, 1.0)
+					alpha = maxf(alpha, st_f * st_f * (3.0 - 2.0 * st_f) * 0.88)
+
+			# Soft radial perimeter guard guarantees zero square border artifacts
+			var edge_guard: float = 1.0 - smoothstep(0.84, 0.95, r)
+			alpha = clampf(alpha * edge_guard, 0.0, 1.0)
+			if alpha <= 0.004:
+				img.set_pixel(x, y, Color(0.0, 0.0, 0.0, 0.0))
+				continue
+
+			# Thick coagulated darker crimson center tapering to slightly brighter damp rim
+			var grain: float = fposmod(sin(float(x) * 12.9898 + float(y) * 78.233) * 43758.5453, 1.0)
+			var depth_t: float = clampf(r / maxf(pool_r, 0.20), 0.0, 1.0)
+			var shade: float = clampf(lerpf(0.68, 1.0, depth_t) * (0.90 + 0.16 * grain), 0.52, 1.0)
+			img.set_pixel(x, y, Color(shade, shade * 0.92, shade * 0.92, alpha))
+
+	return ImageTexture.create_from_image(img)
+
+
+func _init_blood_droplet_pool() -> void:
+	_blood_droplet_mesh = _create_blood_droplet_mesh()
+
+	_mat_blood_droplet = StandardMaterial3D.new()
+	_mat_blood_droplet.vertex_color_use_as_albedo = true
+	_mat_blood_droplet.roughness = 0.24
+	_mat_blood_droplet.metallic = 0.0
+	_mat_blood_droplet.metallic_specular = 0.62
+	_mat_blood_droplet.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if _blood_droplet_mesh != null and _blood_droplet_mesh.get_surface_count() > 0:
+		_blood_droplet_mesh.surface_set_material(0, _mat_blood_droplet)
+
+	_blood_droplet_mm = MultiMesh.new()
+	_blood_droplet_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_blood_droplet_mm.use_colors = true
+	_blood_droplet_mm.instance_count = MAX_BLOOD_DROPLETS
+	_blood_droplet_mm.mesh = _blood_droplet_mesh
+
+	var hidden_xform: Transform3D = _hidden_xform()
+	for i in range(MAX_BLOOD_DROPLETS):
+		_blood_droplet_mm.set_instance_transform(i, hidden_xform)
+		_blood_droplet_mm.set_instance_color(i, Color(0.28, 0.015, 0.015, 1.0))
+		_blood_droplet_slots.append(BloodDropletSlot.new())
+
+	_blood_droplet_mmi = MultiMeshInstance3D.new()
+	_blood_droplet_mmi.name = "BloodDropletMultiMesh"
+	_blood_droplet_mmi.multimesh = _blood_droplet_mm
+	_blood_droplet_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_blood_droplet_mmi.custom_aabb = POOL_CULL_AABB
+	_blood_droplet_mmi.visible = false
+	add_child(_blood_droplet_mmi)
+
+
+func _init_blood_decal_pool() -> void:
+	_blood_decal_mesh = QuadMesh.new()
+	_blood_decal_mesh.size = Vector2(1.0, 1.0)
+
+	_mat_blood_decal = StandardMaterial3D.new()
+	_mat_blood_decal.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_mat_blood_decal.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_mat_blood_decal.no_depth_test = false
+	_mat_blood_decal.render_priority = 2
+	_mat_blood_decal.vertex_color_use_as_albedo = true
+	_mat_blood_decal.albedo_texture = _blood_decal_texture
+	_mat_blood_decal.roughness = 0.36
+	_mat_blood_decal.metallic = 0.0
+	_mat_blood_decal.metallic_specular = 0.45
+	_mat_blood_decal.cull_mode = BaseMaterial3D.CULL_BACK
+	_blood_decal_mesh.material = _mat_blood_decal
+
+	_blood_decal_mm = MultiMesh.new()
+	_blood_decal_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_blood_decal_mm.use_colors = true
+	_blood_decal_mm.instance_count = MAX_BLOOD_DECALS
+	_blood_decal_mm.mesh = _blood_decal_mesh
+
+	var hidden_xform: Transform3D = _hidden_xform()
+	for i in range(MAX_BLOOD_DECALS):
+		_blood_decal_mm.set_instance_transform(i, hidden_xform)
+		_blood_decal_mm.set_instance_color(i, Color(0.24, 0.016, 0.016, 0.92))
+		_blood_decal_slots.append(BloodDecalSlot.new())
+
+	_blood_decal_mmi = MultiMeshInstance3D.new()
+	_blood_decal_mmi.name = "BloodPoolDecalMultiMesh"
+	_blood_decal_mmi.multimesh = _blood_decal_mm
+	_blood_decal_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_blood_decal_mmi.custom_aabb = POOL_CULL_AABB
+	_blood_decal_mmi.visible = false
+	add_child(_blood_decal_mmi)
+
+
 # --- EventBus Signal Handlers ---
 
 func _on_weapon_fired(weapon_id: String, muzzle_pos: Vector3, direction: Vector3, is_player: bool) -> void:
@@ -1450,6 +1701,15 @@ func _on_destructible_breached(_prop_id: String, prop_type: String, world_pos: V
 			randf_range(2.2, 3.1),
 			1.0
 		)
+
+
+func _on_enemy_killed(_enemy_id: String, _enemy_role: String, world_pos: Vector3, _by_player: bool) -> void:
+	var now_ms: int = Time.get_ticks_msec()
+	var horiz_dist: float = Vector2(world_pos.x - _last_blood_pool_pos.x, world_pos.z - _last_blood_pool_pos.z).length()
+	var vert_dist: float = absf(world_pos.y - _last_blood_pool_pos.y)
+	if (now_ms - _last_blood_pool_time_ms) <= BLOOD_POOL_DEDUP_WINDOW_MS and horiz_dist <= BLOOD_POOL_DEDUP_DIST_M and vert_dist <= 2.4:
+		return
+	spawn_blood_pool_decal(world_pos, Vector3.ZERO, false)
 
 
 # --- Public Deterministic VFX API ---
@@ -1909,30 +2169,14 @@ func spawn_impact(
 			_spawn_bullet_decal(world_pos, n, surface_material, is_explosive)
 
 		GameConstants.SurfaceMaterial.FLESH:
-			# Realistic dark crimson blood mist puff + subtle spray wisps (no decal)
-			_spawn_custom_puff(
-				puff_pos,
-				n * randf_range(0.85, 1.5) + Vector3(0.0, 0.18, 0.0),
-				Color(0.26, 0.028, 0.028, 1.0),
-				0.0,
-				Color(0.4, 0.04, 0.04),
-				0.10 * boost,
-				0.48 * boost,
-				0.74,
-				0.42,
-				1.0
-			)
-			for _w in range(_scaled_vfx_count(2, 1)):
-				_spawn_wisp(
-					puff_pos,
-					n * randf_range(0.65, 1.35) + Vector3(randf_range(-0.25, 0.25), randf_range(0.05, 0.28), randf_range(-0.25, 0.25)),
-					Color(0.32, 0.035, 0.035, 0.46),
-					0.10 * boost,
-					0.42 * boost,
-					0.38,
-					-0.85,
-					2.9
-				)
+			# Deduplicate against directional visceral flesh impact within 18ms & 0.65m window
+			var now_flesh_ms: int = Time.get_ticks_msec()
+			if (now_flesh_ms - _last_visceral_flesh_time_ms) <= FLESH_DEDUP_WINDOW_MS and world_pos.distance_to(_last_visceral_flesh_pos) <= FLESH_DEDUP_DIST_M:
+				return
+			_last_legacy_flesh_time_ms = now_flesh_ms
+			_last_legacy_flesh_pos = world_pos
+			# Route legacy bullet_impact(..., FLESH) through Rising Storm 2 visceral entry+exit burst using -normal
+			_spawn_flesh_burst_internal(world_pos, (-n).normalized(), false, false, 1.35 if is_explosive else 1.0, true)
 
 		GameConstants.SurfaceMaterial.WATER:
 			# Tall vertical frothy white water splash column + expanding frothy spray mist + arcing droplets (no decal)
@@ -2028,6 +2272,273 @@ func spawn_impact(
 				0.66,
 				1.0
 			)
+
+
+func spawn_flesh_impact_visceral(
+	world_pos: Vector3,
+	shot_dir: Vector3,
+	is_headshot: bool = false,
+	is_kill: bool = false,
+	caliber_weight: float = 1.0
+) -> void:
+	_ensure_pools()
+	var exit_dir: Vector3 = shot_dir.normalized()
+	if exit_dir.length_squared() < 0.0001:
+		exit_dir = Vector3.FORWARD
+
+	var now_ms: int = Time.get_ticks_msec()
+	var legacy_recent: bool = (
+		(now_ms - _last_legacy_flesh_time_ms) <= FLESH_DEDUP_WINDOW_MS
+		and world_pos.distance_to(_last_legacy_flesh_pos) <= FLESH_DEDUP_DIST_M
+	)
+	_last_visceral_flesh_time_ms = now_ms
+	_last_visceral_flesh_pos = world_pos
+
+	if legacy_recent:
+		# Legacy bullet_impact fired on the same tick: avoid duplicating base cloth/mist,
+		# but still layer headshot/kill arterial droplets and ground pool decal cleanly.
+		if is_headshot or is_kill:
+			var bonus_drops: int = 8 if is_headshot else 5
+			_spawn_blood_droplets(world_pos + exit_dir * 0.14, exit_dir, bonus_drops, clampf(caliber_weight, 0.6, 2.2), is_headshot)
+			spawn_blood_pool_decal(world_pos, exit_dir, is_headshot)
+		return
+
+	_spawn_flesh_burst_internal(world_pos, exit_dir, is_headshot, is_kill, caliber_weight, true)
+	if is_kill or is_headshot:
+		spawn_blood_pool_decal(world_pos, exit_dir, is_headshot)
+
+
+func spawn_blood_pool_decal(
+	world_pos: Vector3,
+	shot_dir: Vector3 = Vector3.ZERO,
+	is_headshot: bool = false
+) -> void:
+	_ensure_pools()
+	if _blood_decal_mm == null or not is_instance_valid(_blood_decal_mmi):
+		return
+
+	var now_ms: int = Time.get_ticks_msec()
+	var is_dir: bool = shot_dir.length_squared() > 0.0001 or is_headshot
+	var horiz_dist: float = Vector2(world_pos.x - _last_blood_pool_pos.x, world_pos.z - _last_blood_pool_pos.z).length()
+	var vert_dist: float = absf(world_pos.y - _last_blood_pool_pos.y)
+	var is_dup: bool = (
+		(now_ms - _last_blood_pool_time_ms) <= BLOOD_POOL_DEDUP_WINDOW_MS
+		and horiz_dist <= BLOOD_POOL_DEDUP_DIST_M
+		and vert_dist <= 2.4
+	)
+	var reuse_slot_idx: int = -1
+	if is_dup:
+		if _last_blood_pool_slot_idx >= 0 and _last_blood_pool_slot_idx < _blood_decal_slots.size() and not _last_blood_pool_directional and is_dir:
+			reuse_slot_idx = _last_blood_pool_slot_idx
+		else:
+			return
+
+	var horiz_dir: Vector3 = Vector3(shot_dir.x, 0.0, shot_dir.z)
+	var exit_offset: Vector3 = Vector3.ZERO
+	if horiz_dir.length_squared() > 0.0001:
+		var push_dist: float = randf_range(0.42, 0.72) if is_headshot else randf_range(0.24, 0.50)
+		exit_offset = horiz_dir.normalized() * push_dist
+
+	var probe_origin: Vector3 = world_pos + exit_offset
+	var decal_world: Vector3 = Vector3(probe_origin.x, maxf(world_pos.y - 0.02, 0.0) + BLOOD_DECAL_SURFACE_OFFSET, probe_origin.z)
+	var surf_n: Vector3 = Vector3.UP
+
+	var hit_found: bool = false
+	if is_inside_tree():
+		var world: World3D = get_world_3d()
+		if world != null and world.direct_space_state != null:
+			var ray_from: Vector3 = probe_origin + Vector3(0.0, 0.5, 0.0)
+			var ray_to: Vector3 = ray_from + Vector3(0.0, -4.0, 0.0)
+			var rq: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(
+				ray_from,
+				ray_to,
+				GameConstants.MASK_PLAYER_MOVE
+			)
+			rq.collide_with_bodies = true
+			rq.collide_with_areas = false
+			var hit: Dictionary = world.direct_space_state.intersect_ray(rq)
+			if not hit.is_empty():
+				var hp: Vector3 = hit.get("position", probe_origin) as Vector3
+				var hn: Vector3 = (hit.get("normal", Vector3.UP) as Vector3).normalized()
+				if hn.length_squared() < 0.0001:
+					hn = Vector3.UP
+				surf_n = hn
+				decal_world = hp + surf_n * BLOOD_DECAL_SURFACE_OFFSET
+				hit_found = true
+
+	if not hit_found:
+		# Graceful ground fallback for headless/isolated unit test arenas without floor geometry
+		var fallback_y: float = 0.0 if world_pos.y > 0.0 else world_pos.y
+		decal_world = Vector3(probe_origin.x, fallback_y + BLOOD_DECAL_SURFACE_OFFSET, probe_origin.z)
+
+	var idx: int = reuse_slot_idx
+	if idx < 0:
+		idx = _blood_decal_cursor
+		_blood_decal_cursor = (_blood_decal_cursor + 1) % MAX_BLOOD_DECALS
+	var slot: BloodDecalSlot = _blood_decal_slots[idx]
+
+	var base_diam: float = randf_range(0.78, 1.05) if is_headshot else randf_range(0.55, 0.86)
+	var sx: float = base_diam * randf_range(0.88, 1.16)
+	var sy: float = base_diam * randf_range(0.88, 1.16)
+
+	slot.active = true
+	slot.age = 0.0
+	slot.expand_duration = BLOOD_DECAL_EXPAND_DURATION
+	slot.pos = _world_to_local_pos(decal_world)
+	slot.orient = _safe_basis_for_surface_normal(surf_n, randf() * TAU)
+	slot.target_scale = Vector2(sx, sy)
+	slot.start_scale = slot.target_scale * 0.24
+	var crimson_var: float = randf_range(0.86, 1.14)
+	slot.color = Color(
+		clampf(0.24 * crimson_var, 0.14, 0.34),
+		clampf(0.016 * crimson_var, 0.008, 0.024),
+		clampf(0.016 * crimson_var, 0.008, 0.024),
+		randf_range(0.86, 0.95)
+	)
+
+	var init_xform: Transform3D = Transform3D(
+		slot.orient.scaled(Vector3(slot.start_scale.x, slot.start_scale.y, 1.0)),
+		slot.pos
+	)
+	_blood_decal_mm.set_instance_transform(idx, init_xform)
+	_blood_decal_mm.set_instance_color(idx, slot.color)
+	_blood_decal_mmi.visible = true
+
+	_last_blood_pool_time_ms = now_ms
+	_last_blood_pool_pos = world_pos
+	_last_blood_pool_slot_idx = idx
+	_last_blood_pool_directional = is_dir
+
+
+func _spawn_flesh_burst_internal(
+	world_pos: Vector3,
+	exit_dir: Vector3,
+	is_headshot: bool,
+	is_kill: bool,
+	caliber_weight: float,
+	include_cloth_dust: bool
+) -> void:
+	var cal: float = clampf(caliber_weight, 0.55, 2.2)
+	var hs_mult: float = 1.38 if is_headshot else 1.0
+	var kill_mult: float = 1.22 if is_kill else 1.0
+	var scale_mult: float = cal * hs_mult * kill_mult
+
+	# 1. Uniform Cloth Dust Puff kicked off entry clothing fabric (muted dusty khaki-grey wisp)
+	if include_cloth_dust:
+		var entry_pos: Vector3 = world_pos - exit_dir * 0.06
+		var cloth_vel: Vector3 = (-exit_dir * randf_range(0.45, 1.05)) + Vector3(
+			randf_range(-0.35, 0.35),
+			randf_range(0.28, 0.65),
+			randf_range(-0.35, 0.35)
+		)
+		_spawn_wisp(
+			entry_pos,
+			cloth_vel,
+			Color(0.56, 0.52, 0.44, 0.48),
+			0.11 * cal,
+			0.46 * cal,
+			randf_range(0.38, 0.58),
+			0.32,
+			2.6
+		)
+
+	# 2. Dense Dark-Crimson Arterial Aerosol Mist punching out the exit side along shot_dir
+	var exit_pos: Vector3 = world_pos + exit_dir * 0.14
+	_spawn_custom_puff(
+		exit_pos,
+		exit_dir * randf_range(1.6, 2.8) * cal + Vector3(0.0, randf_range(0.10, 0.38), 0.0),
+		Color(0.24, 0.018, 0.018, 1.0),
+		0.0,
+		Color(0.32, 0.02, 0.02),
+		0.12 * scale_mult,
+		0.58 * scale_mult,
+		clampf(0.78 * hs_mult, 0.74, 0.92),
+		randf_range(0.36, 0.52),
+		1.0
+	)
+	var mist_count: int = _scaled_vfx_count(4 if (is_headshot or is_kill) else 2, 1)
+	for _m in range(mist_count):
+		var mist_spread: Vector3 = Vector3(
+			randf_range(-0.42, 0.42),
+			randf_range(-0.18, 0.42),
+			randf_range(-0.42, 0.42)
+		)
+		var mist_vel: Vector3 = (exit_dir * randf_range(1.4, 3.2) + mist_spread) * cal
+		_spawn_wisp(
+			exit_pos + Vector3(randf_range(-0.05, 0.05), randf_range(-0.05, 0.05), randf_range(-0.05, 0.05)),
+			mist_vel,
+			Color(randf_range(0.24, 0.34), 0.018, 0.018, 0.62 if (is_headshot or is_kill) else 0.52),
+			0.11 * scale_mult,
+			0.48 * scale_mult,
+			randf_range(0.34, 0.56),
+			-1.2,
+			2.9
+		)
+
+	# 3. 8-18 High-Speed Directional Arterial Blood Droplets bursting along shot exit vector
+	var base_drops: int = 9
+	if is_kill:
+		base_drops += 4
+	if is_headshot:
+		base_drops += 5
+	var drop_count: int = clampi(int(round(float(base_drops) * cal)), 8, 18)
+	_spawn_blood_droplets(exit_pos, exit_dir, drop_count, cal, is_headshot)
+
+
+func _spawn_blood_droplets(
+	world_pos: Vector3,
+	exit_dir: Vector3,
+	count: int,
+	caliber_weight: float,
+	is_headshot: bool
+) -> void:
+	if _blood_droplet_mm == null or not is_instance_valid(_blood_droplet_mmi):
+		return
+
+	var dir: Vector3 = exit_dir.normalized()
+	if dir.length_squared() < 0.0001:
+		dir = Vector3.FORWARD
+
+	var local_origin: Vector3 = _world_to_local_pos(world_pos)
+	var spawn_count: int = clampi(_scaled_vfx_count(count, 4), 4, MAX_BLOOD_DROPLETS)
+	var base_speed: float = (8.4 if is_headshot else 6.4) * clampf(caliber_weight, 0.7, 1.8)
+	var cone_spread: float = 0.58 if is_headshot else 0.44
+	var col_bright: Color = Color(0.32, 0.018, 0.018, 1.0)
+	var col_dark: Color = Color(0.18, 0.010, 0.010, 1.0)
+
+	for _i in range(spawn_count):
+		var idx: int = _blood_droplet_cursor
+		_blood_droplet_cursor = (_blood_droplet_cursor + 1) % MAX_BLOOD_DROPLETS
+		var slot: BloodDropletSlot = _blood_droplet_slots[idx]
+
+		var jitter: Vector3 = Vector3(
+			randf_range(-cone_spread, cone_spread),
+			randf_range(-cone_spread * 0.45, cone_spread * 0.95),
+			randf_range(-cone_spread, cone_spread)
+		)
+		var launch_dir: Vector3 = (dir * 0.82 + jitter).normalized()
+		var speed: float = base_speed * randf_range(0.55, 1.42)
+		var rad: float = randf_range(0.014, 0.030) * (1.18 if is_headshot else 1.0)
+
+		slot.active = true
+		slot.age = 0.0
+		slot.max_age = randf_range(0.36, 0.68)
+		slot.pos = local_origin + Vector3(randf_range(-0.05, 0.05), randf_range(-0.05, 0.05), randf_range(-0.05, 0.05))
+		slot.vel = launch_dir * speed
+		slot.last_dir = launch_dir
+		slot.scale_vec = Vector3(rad, rad, 0.14)
+		slot.length_mult = randf_range(0.018, 0.030)
+		slot.color = col_dark.lerp(col_bright, randf())
+		slot.drag = randf_range(1.4, 2.2)
+		slot.ground_y = maxf(local_origin.y - 1.55, 0.02) if local_origin.y > 0.25 else (local_origin.y - 1.45)
+		slot.settled = false
+
+		var init_len: float = clampf(speed * slot.length_mult, 0.045, 0.24)
+		var b0: Basis = _safe_basis_looking_at(launch_dir).scaled(Vector3(rad, rad, init_len))
+		_blood_droplet_mm.set_instance_transform(idx, Transform3D(b0, slot.pos))
+		_blood_droplet_mm.set_instance_color(idx, slot.color)
+
+	_blood_droplet_mmi.visible = true
 
 
 func spawn_explosion(
@@ -2457,13 +2968,34 @@ func clear_all_vfx() -> void:
 	if is_instance_valid(_wisp_multimesh_node):
 		_wisp_multimesh_node.visible = false
 
+	for i in range(_blood_droplet_slots.size()):
+		_blood_droplet_slots[i].active = false
+		if _blood_droplet_mm != null:
+			_blood_droplet_mm.set_instance_transform(i, hidden_xform)
+	if is_instance_valid(_blood_droplet_mmi):
+		_blood_droplet_mmi.visible = false
+
+	for i in range(_blood_decal_slots.size()):
+		_blood_decal_slots[i].active = false
+		if _blood_decal_mm != null:
+			_blood_decal_mm.set_instance_transform(i, hidden_xform)
+	if is_instance_valid(_blood_decal_mmi):
+		_blood_decal_mmi.visible = false
+
 	_decal_cursor = 0
 	_shell_cursor = 0
 	_spark_cursor = 0
 	_smoke_puff_cursor = 0
 	_wisp_cursor = 0
+	_blood_droplet_cursor = 0
+	_blood_decal_cursor = 0
 	_friendly_shot_counter = 0
 	_enemy_shot_counter = 0
+	_last_visceral_flesh_time_ms = -10000
+	_last_legacy_flesh_time_ms = -10000
+	_last_blood_pool_time_ms = -10000
+	_last_blood_pool_slot_idx = -1
+	_last_blood_pool_directional = false
 
 
 func get_vfx_mesh_types() -> Dictionary:
@@ -2471,7 +3003,27 @@ func get_vfx_mesh_types() -> Dictionary:
 	return {
 		"debris": _debris_shard_mesh.get_class() if _debris_shard_mesh != null else "",
 		"spark": _spark_streak_mesh.get_class() if _spark_streak_mesh != null else "",
+		"blood_droplet": _blood_droplet_mesh.get_class() if _blood_droplet_mesh != null else "",
 		"muzzle_flash_shader": GameConstants.MUZZLE_FLASH_SHADER_PATH if _mat_muzzle_flash is ShaderMaterial else "",
+	}
+
+
+func get_blood_vfx_stats() -> Dictionary:
+	_ensure_pools()
+	var active_decals: int = 0
+	for bd in _blood_decal_slots:
+		if bd.active:
+			active_decals += 1
+	var active_droplets: int = 0
+	for dr in _blood_droplet_slots:
+		if dr.active:
+			active_droplets += 1
+	return {
+		"droplet_pool_size": MAX_BLOOD_DROPLETS,
+		"blood_decal_pool_size": MAX_BLOOD_DECALS,
+		"active_blood_decals": active_decals,
+		"active_blood_droplets": active_droplets,
+		"using_array_mesh": (_blood_droplet_mesh is ArrayMesh),
 	}
 
 
@@ -2524,6 +3076,14 @@ func get_active_counts() -> Dictionary:
 	for w in _wisp_slots:
 		if w.active:
 			n_wisps += 1
+	var n_blood_drops: int = 0
+	for dr in _blood_droplet_slots:
+		if dr.active:
+			n_blood_drops += 1
+	var n_blood_decals: int = 0
+	for bd in _blood_decal_slots:
+		if bd.active:
+			n_blood_decals += 1
 	return {
 		"tracers": n_tracers,
 		"impacts": n_impacts,
@@ -2535,6 +3095,8 @@ func get_active_counts() -> Dictionary:
 		"decals": get_active_decal_count(),
 		"shells": get_active_shell_count(),
 		"wisps": n_wisps,
+		"blood_droplets": n_blood_drops,
+		"blood_decals": n_blood_decals,
 	}
 
 
@@ -2553,6 +3115,8 @@ func _process(delta: float) -> void:
 	_update_smoke_puffs(delta)
 	_update_shells(delta)
 	_update_wisps(delta)
+	_update_blood_droplets(delta)
+	_update_blood_decals(delta)
 
 
 func _update_tracers(delta: float) -> void:
@@ -3023,6 +3587,82 @@ func _update_wisps(delta: float) -> void:
 
 	if not any_active:
 		_wisp_multimesh_node.visible = false
+
+
+func _update_blood_droplets(delta: float) -> void:
+	if _blood_droplet_mm == null or not is_instance_valid(_blood_droplet_mmi):
+		return
+	if not _blood_droplet_mmi.visible:
+		return
+
+	var any_active: bool = false
+	var hidden_xform: Transform3D = _hidden_xform()
+
+	for i in range(MAX_BLOOD_DROPLETS):
+		var slot: BloodDropletSlot = _blood_droplet_slots[i]
+		if not slot.active:
+			continue
+		slot.age += delta
+		if slot.age >= slot.max_age:
+			slot.active = false
+			_blood_droplet_mm.set_instance_transform(i, hidden_xform)
+			continue
+
+		any_active = true
+		if not slot.settled:
+			slot.vel.y -= BLOOD_DROPLET_GRAVITY * delta
+			var drag_f: float = maxf(0.0, 1.0 - slot.drag * delta)
+			slot.vel.x *= drag_f
+			slot.vel.z *= drag_f
+			slot.pos += slot.vel * delta
+			if slot.pos.y <= slot.ground_y:
+				slot.pos.y = slot.ground_y
+				slot.settled = true
+				slot.vel = Vector3.ZERO
+
+		var speed_sq: float = slot.vel.length_squared()
+		var speed: float = sqrt(speed_sq)
+		if speed_sq > 0.01:
+			slot.last_dir = slot.vel / speed
+
+		var life_t: float = clampf(slot.age / slot.max_age, 0.0, 1.0)
+		var shrink: float = 1.0 - smoothstep(0.58, 1.0, life_t)
+		var stretch_z: float = clampf(speed * slot.length_mult, 0.025, 0.24) * shrink
+		var rad_x: float = slot.scale_vec.x * shrink
+		var rad_y: float = slot.scale_vec.y * shrink
+		var b: Basis = _safe_basis_looking_at(slot.last_dir).scaled(Vector3(maxf(rad_x, 0.002), maxf(rad_y, 0.002), maxf(stretch_z, 0.004)))
+		_blood_droplet_mm.set_instance_transform(i, Transform3D(b, slot.pos))
+		_blood_droplet_mm.set_instance_color(i, slot.color)
+
+	if not any_active:
+		_blood_droplet_mmi.visible = false
+
+
+func _update_blood_decals(delta: float) -> void:
+	if _blood_decal_mm == null or not is_instance_valid(_blood_decal_mmi):
+		return
+	if not _blood_decal_mmi.visible:
+		return
+
+	var any_active: bool = false
+	for i in range(MAX_BLOOD_DECALS):
+		var slot: BloodDecalSlot = _blood_decal_slots[i]
+		if not slot.active:
+			continue
+		any_active = true
+		if slot.age < slot.expand_duration:
+			slot.age = minf(slot.age + delta, slot.expand_duration)
+			var t: float = clampf(slot.age / maxf(slot.expand_duration, 0.05), 0.0, 1.0)
+			var ease_out: float = 1.0 - pow(1.0 - t, 2.4)
+			var cur_sc: Vector2 = slot.start_scale.lerp(slot.target_scale, ease_out)
+			var xform: Transform3D = Transform3D(
+				slot.orient.scaled(Vector3(cur_sc.x, cur_sc.y, 1.0)),
+				slot.pos
+			)
+			_blood_decal_mm.set_instance_transform(i, xform)
+
+	if not any_active:
+		_blood_decal_mmi.visible = false
 
 
 # --- Internal Helpers ---

@@ -21,6 +21,8 @@ var _panorama_sky_mat: PanoramaSkyMaterial = null
 var _fallback_sky_mat: ProceduralSkyMaterial = null
 var _sun_light: DirectionalLight3D = null
 var _fill_light: DirectionalLight3D = null
+var _wartime_lut_tex: ImageTexture3D = null
+var _wartime_lut_size: int = 0
 
 var _hdri_cache: Dictionary = {}
 var _base_hdri_path: String = ""
@@ -49,6 +51,10 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	_disconnect_event_bus()
+	if _env != null:
+		_env.adjustment_color_correction = null
+	_wartime_lut_tex = null
+	_wartime_lut_size = 0
 	if _panorama_sky_mat != null:
 		_panorama_sky_mat.panorama = null
 	_hdri_cache.clear()
@@ -244,11 +250,15 @@ func _ensure_rig() -> void:
 	_env.fog_height = 6.0
 	_env.fog_height_density = 0.036
 
-	# Subtle Filmic Color Grading
+	# Warm-Muted Gritty Military Wartime Filmic Color Grading + 16x16x16 3D LUT (0 extra Draw Calls)
+	_wartime_lut_tex = _create_wartime_color_lut(GameConstants.WARTIME_LUT_SIZE)
+	_wartime_lut_size = GameConstants.WARTIME_LUT_SIZE if _wartime_lut_tex != null else 0
 	_env.adjustment_enabled = true
 	_env.adjustment_brightness = 1.0
-	_env.adjustment_contrast = 1.05
-	_env.adjustment_saturation = 1.02
+	_env.adjustment_contrast = 1.09
+	_env.adjustment_saturation = 0.82
+	if _wartime_lut_tex != null:
+		_env.adjustment_color_correction = _wartime_lut_tex
 
 	_world_env = WorldEnvironment.new()
 	_world_env.name = "WorldEnvironment"
@@ -404,6 +414,83 @@ func _apply_shared_post_fx() -> void:
 	_sun_light.shadow_normal_bias = 1.4
 	_fill_light.shadow_enabled = false
 
+	if _wartime_lut_tex == null:
+		_wartime_lut_tex = _create_wartime_color_lut(GameConstants.WARTIME_LUT_SIZE)
+		_wartime_lut_size = GameConstants.WARTIME_LUT_SIZE if _wartime_lut_tex != null else 0
+	if _wartime_lut_tex != null:
+		_env.adjustment_color_correction = _wartime_lut_tex
+
+
+func _create_wartime_color_lut(lut_size: int = GameConstants.WARTIME_LUT_SIZE) -> ImageTexture3D:
+	# Procedural 16x16x16 3D Filmic Wartime LUT (Platoon / Full Metal Jacket / Saving Private Ryan):
+	# - Preserves neutral mid-luma silhouette clarity at 50-80m
+	# - Gentle S-curve deepening low shadows toward cool charcoal-olive
+	# - Warm dry-ochre / tungsten-amber sunlit highlights
+	# - Pulls oversaturated lime green -> Indochina olive-moss & softens bright cyan -> dusty slate
+	# - Keeps arterial crimson blood & warm orange muzzle flash rich and punchy
+	var sz: int = maxi(lut_size, 4)
+	var inv_max: float = 1.0 / float(sz - 1)
+	var slices: Array[Image] = []
+	slices.resize(sz)
+
+	for z in range(sz):
+		var b_in: float = float(z) * inv_max
+		var slice_img: Image = Image.create_empty(sz, sz, false, Image.FORMAT_RGB8)
+		for y in range(sz):
+			var g_in: float = float(y) * inv_max
+			for x in range(sz):
+				var r_in: float = float(x) * inv_max
+
+				var luma: float = 0.2126 * r_in + 0.7152 * g_in + 0.0722 * b_in
+				var s_curve: float = luma * luma * (3.0 - 2.0 * luma)
+				var target_luma: float = lerpf(luma, s_curve, 0.16)
+				if luma < 0.20:
+					target_luma = lerpf(luma, target_luma, smoothstep(0.0, 0.20, luma))
+				var luma_scale: float = (target_luma / luma) if luma > 0.001 else 1.0
+
+				var gr: float = clampf(r_in * luma_scale, 0.0, 1.0)
+				var gg: float = clampf(g_in * luma_scale, 0.0, 1.0)
+				var gb: float = clampf(b_in * luma_scale, 0.0, 1.0)
+
+				# Pull bright lime/candy greens toward muted Indochina olive-moss
+				var green_excess: float = maxf(gg - maxf(gr, gb), 0.0)
+				if green_excess > 0.0:
+					gr += green_excess * 0.14
+					gg -= green_excess * 0.16
+					gb -= green_excess * 0.04
+
+				# Soften electric cyan / park sky blue toward humid dusty slate-horizon
+				var blue_excess: float = maxf(gb - gr, 0.0)
+				if blue_excess > 0.0:
+					gr += blue_excess * 0.12
+					gg += blue_excess * 0.03
+					gb -= blue_excess * 0.15
+
+				# Preserve arterial crimson blood & fiery muzzle-flash punch
+				var warm_red: float = maxf(gr - maxf(gg * 0.92, gb), 0.0)
+				if warm_red > 0.0:
+					gr += warm_red * 0.045
+
+				# Shadow split-tone: deepen shadows (luma < 0.28) gently toward cool charcoal-olive
+				var shadow_w: float = (1.0 - smoothstep(0.04, 0.28, luma)) * smoothstep(0.0, 0.05, luma)
+				gr -= 0.018 * shadow_w
+				gb -= 0.008 * shadow_w
+
+				# Highlight split-tone: warm dry-ochre / tungsten-amber sunlit highlights (luma > 0.52)
+				var hi_w: float = smoothstep(0.52, 0.92, luma)
+				gr += 0.032 * hi_w
+				gg += 0.012 * hi_w
+				gb -= 0.028 * hi_w
+
+				slice_img.set_pixel(x, y, Color(clampf(gr, 0.0, 1.0), clampf(gg, 0.0, 1.0), clampf(gb, 0.0, 1.0), 1.0))
+		slices[z] = slice_img
+
+	var tex3d: ImageTexture3D = ImageTexture3D.new()
+	var err: Error = tex3d.create(Image.FORMAT_RGB8, sz, sz, sz, false, slices)
+	if err != OK:
+		return null
+	return tex3d
+
 
 func apply_chapter_preset(chapter_id: String) -> void:
 	_ensure_rig()
@@ -412,260 +499,264 @@ func apply_chapter_preset(chapter_id: String) -> void:
 
 	match chapter_id:
 		"ch00_thao_truong":
-			# Ch00 Thao Truong — Crisp Bright Tropical Daylight for Weapon PBR & Animation Inspection
+			# Ch00 Thao Truong - Heavy Humid Wartime Indochina Dry-Season Daylight (Platoon / FMJ Grade)
 			_apply_chapter_sky(
 				HDRI_CH00_THAO_TRUONG,
-				0.98,
-				24.0,
-				Color(0.14, 0.40, 0.78),
-				Color(0.76, 0.84, 0.90),
-				Color(0.22, 0.18, 0.13),
-				Color(0.64, 0.60, 0.50)
-			)
-
-			_sun_light.light_color = Color(1.0, 0.96, 0.88)
-			_sun_light.light_energy = 2.15
-			_sun_light.rotation_degrees = Vector3(-44.0, 38.0, 0.0)
-			_sun_light.shadow_opacity = 0.82
-
-			_fill_light.light_color = Color(0.58, 0.76, 0.96)
-			_fill_light.light_energy = 0.32
-			_fill_light.rotation_degrees = Vector3(-52.0, -142.0, 0.0)
-
-			_env.background_energy_multiplier = 1.0
-			_env.tonemap_exposure = 0.96
-			_env.ambient_light_color = Color(0.46, 0.52, 0.58)
-			_env.ambient_light_sky_contribution = 0.86
-			_env.ambient_light_energy = 0.58
-
-			_env.fog_enabled = true
-			_env.fog_light_color = Color(0.76, 0.80, 0.82)
-			_env.fog_light_energy = 0.92
-			_env.fog_density = 0.0028
-			_env.fog_aerial_perspective = 0.28
-			_env.fog_sun_scatter = 0.30
-			_env.fog_sky_affect = 0.16
-			_env.fog_height = 3.5
-			_env.fog_height_density = 0.008
-
-			_chapter_base_brightness = 1.0
-			_env.adjustment_brightness = _chapter_base_brightness
-			_env.adjustment_contrast = 1.05
-			_env.adjustment_saturation = 1.04
-			_sky_reflection_color = Color(0.62, 0.76, 0.90)
-
-		"ch01_xa_mat_1977":
-			# Ch01 Xa Mat 1977 — Moonlit Monsoon Night: Crisp Silver-Blue Moonlight, Zero Flares, Clean 65m Silhouettes
-			_apply_chapter_sky(
-				HDRI_CH01_NIGHT_MONSOON,
-				0.92,
-				-68.0,
-				Color(0.040, 0.068, 0.145),
-				Color(0.120, 0.175, 0.280),
-				Color(0.028, 0.038, 0.055),
-				Color(0.085, 0.125, 0.195)
-			)
-
-			# Cool silver-blue directional moonlight (#9bb4d8)
-			_sun_light.light_color = Color(0.608, 0.706, 0.847)
-			_sun_light.light_energy = 0.95
-			_sun_light.rotation_degrees = Vector3(-40.0, -34.0, 0.0)
-			_sun_light.shadow_opacity = 0.74
-
-			_fill_light.light_color = Color(0.36, 0.48, 0.70)
-			_fill_light.light_energy = 0.34
-			_fill_light.rotation_degrees = Vector3(-56.0, 146.0, 0.0)
-
-			_env.background_energy_multiplier = 0.58
-			_env.tonemap_exposure = 1.10
-			_env.ambient_light_color = Color(0.24, 0.34, 0.52)
-			_env.ambient_light_sky_contribution = 0.65
-			_env.ambient_light_energy = 0.42
-
-			# Pushed-back monsoon mist so jungle and enemy silhouettes read cleanly out to 65m
-			_env.fog_enabled = true
-			_env.fog_light_color = Color(0.14, 0.20, 0.31)
-			_env.fog_light_energy = 0.92
-			_env.fog_density = 0.0068
-			_env.fog_aerial_perspective = 0.42
-			_env.fog_sun_scatter = 0.28
-			_env.fog_sky_affect = 0.44
-			_env.fog_height = 4.2
-			_env.fog_height_density = 0.024
-
-			_chapter_base_brightness = 1.03
-			_env.adjustment_brightness = _chapter_base_brightness
-			_env.adjustment_contrast = 1.06
-			_env.adjustment_saturation = 0.96
-			_sky_reflection_color = Color(0.22, 0.32, 0.48)
-
-		"ch02_lo_go_1977":
-			# Ch02 Lo Go 1977 — Golden Jungle Dawn: Real sunrise HDRI, warm low sun shafts & golden mist
-			_apply_chapter_sky(
-				HDRI_CH02_JUNGLE_DAWN,
 				0.88,
-				84.0,
-				Color(0.18, 0.31, 0.52),
-				Color(0.88, 0.62, 0.36),
-				Color(0.14, 0.11, 0.08),
-				Color(0.56, 0.42, 0.26)
+				24.0,
+				Color(0.24, 0.34, 0.44),
+				Color(0.72, 0.68, 0.58),
+				Color(0.18, 0.14, 0.10),
+				Color(0.56, 0.50, 0.40)
 			)
 
-			_sun_light.light_color = Color(1.0, 0.82, 0.56)
+			_sun_light.light_color = Color(1.0, 0.88, 0.70)
 			_sun_light.light_energy = 1.95
-			_sun_light.rotation_degrees = Vector3(-20.0, 48.0, 0.0)
-			_sun_light.shadow_opacity = 0.88
+			_sun_light.rotation_degrees = Vector3(-34.0, 38.0, 0.0)
+			_sun_light.shadow_opacity = 0.86
 
-			_fill_light.light_color = Color(0.50, 0.66, 0.84)
-			_fill_light.light_energy = 0.22
-			_fill_light.rotation_degrees = Vector3(-48.0, -132.0, 0.0)
+			_fill_light.light_color = Color(0.56, 0.56, 0.48)
+			_fill_light.light_energy = 0.26
+			_fill_light.rotation_degrees = Vector3(-50.0, -142.0, 0.0)
 
-			_env.tonemap_exposure = 0.96
-			_env.ambient_light_color = Color(0.42, 0.38, 0.32)
-			_env.ambient_light_sky_contribution = 0.80
-			_env.ambient_light_energy = 0.52
-
-			_env.fog_enabled = true
-			_env.fog_light_color = Color(0.72, 0.52, 0.32)
-			_env.fog_light_energy = 0.78
-			_env.fog_density = 0.0078
-			_env.fog_aerial_perspective = 0.34
-			_env.fog_sun_scatter = 0.65
-			_env.fog_sky_affect = 0.22
-			_env.fog_height = 6.0
-			_env.fog_height_density = 0.032
-
-			_chapter_base_brightness = 1.0
-			_env.adjustment_brightness = _chapter_base_brightness
-			_env.adjustment_contrast = 1.06
-			_env.adjustment_saturation = 1.05
-			_sky_reflection_color = Color(0.76, 0.62, 0.44)
-
-		"ch03_ba_chuc_1978":
-			# Ch03 Ba Chuc 1978 — Heavy Smoky Overcast Morning: Somber ash haze & diffused pale sun
-			_apply_chapter_sky(
-				HDRI_CH03_OVERCAST_MORNING,
-				0.72,
-				-8.0,
-				Color(0.24, 0.27, 0.30),
-				Color(0.48, 0.46, 0.42),
-				Color(0.13, 0.12, 0.11),
-				Color(0.32, 0.30, 0.27)
-			)
-
-			_sun_light.light_color = Color(0.92, 0.90, 0.85)
-			_sun_light.light_energy = 1.25
-			_sun_light.rotation_degrees = Vector3(-42.0, 22.0, 0.0)
-			_sun_light.shadow_opacity = 0.72
-
-			_fill_light.light_color = Color(0.54, 0.57, 0.60)
-			_fill_light.light_energy = 0.28
-			_fill_light.rotation_degrees = Vector3(-58.0, -158.0, 0.0)
-
-			_env.tonemap_exposure = 0.95
-			_env.ambient_light_color = Color(0.36, 0.35, 0.33)
+			_env.background_energy_multiplier = 0.90
+			_env.tonemap_exposure = 0.90
+			_env.ambient_light_color = Color(0.42, 0.42, 0.36)
 			_env.ambient_light_sky_contribution = 0.78
-			_env.ambient_light_energy = 0.60
+			_env.ambient_light_energy = 0.50
 
 			_env.fog_enabled = true
-			_env.fog_light_color = Color(0.42, 0.40, 0.37)
-			_env.fog_light_energy = 0.84
-			_env.fog_density = 0.0095
-			_env.fog_aerial_perspective = 0.48
-			_env.fog_sun_scatter = 0.24
-			_env.fog_sky_affect = 0.34
-			_env.fog_height = 6.0
-			_env.fog_height_density = 0.044
+			_env.fog_light_color = Color(0.66, 0.62, 0.52)
+			_env.fog_light_energy = 0.88
+			_env.fog_density = 0.0046
+			_env.fog_aerial_perspective = 0.36
+			_env.fog_sun_scatter = 0.42
+			_env.fog_sky_affect = 0.26
+			_env.fog_height = 4.2
+			_env.fog_height_density = 0.016
 
 			_chapter_base_brightness = 0.99
 			_env.adjustment_brightness = _chapter_base_brightness
-			_env.adjustment_contrast = 1.07
-			_env.adjustment_saturation = 0.86
-			_sky_reflection_color = Color(0.45, 0.45, 0.44)
+			_env.adjustment_contrast = 1.09
+			_env.adjustment_saturation = 0.82
+			_sky_reflection_color = Color(0.56, 0.58, 0.54)
 
-		"ch04_ben_soi_1978":
-			# Ch04 Ben Soi 1978 — Dramatic Battlefield Crimson-Amber River Dusk
+		"ch01_xa_mat_1977":
+			# Ch01 Xa Mat 1977 - Grim Heavy Monsoon Night: Silver-Blue Moonlight, Zero Flares, Clean 65m Silhouettes
 			_apply_chapter_sky(
-				HDRI_CH04_CRIMSON_DUSK,
-				0.86,
-				-74.0,
-				Color(0.12, 0.12, 0.24),
-				Color(0.88, 0.34, 0.17),
-				Color(0.11, 0.07, 0.06),
-				Color(0.54, 0.26, 0.16)
+				HDRI_CH01_NIGHT_MONSOON,
+				0.88,
+				-68.0,
+				Color(0.036, 0.058, 0.115),
+				Color(0.110, 0.155, 0.235),
+				Color(0.024, 0.032, 0.046),
+				Color(0.078, 0.112, 0.170)
 			)
 
-			_sun_light.light_color = Color(1.0, 0.56, 0.28)
-			_sun_light.light_energy = 1.85
-			_sun_light.rotation_degrees = Vector3(-15.0, -55.0, 0.0)
+			# Cool silver-blue directional moonlight preserving 65m enemy legibility
+			_sun_light.light_color = Color(0.608, 0.706, 0.847)
+			_sun_light.light_energy = 0.95
+			_sun_light.rotation_degrees = Vector3(-40.0, -34.0, 0.0)
+			_sun_light.shadow_opacity = 0.76
+
+			_fill_light.light_color = Color(0.34, 0.44, 0.62)
+			_fill_light.light_energy = 0.34
+			_fill_light.rotation_degrees = Vector3(-56.0, 146.0, 0.0)
+
+			_env.background_energy_multiplier = 0.56
+			_env.tonemap_exposure = 1.08
+			_env.ambient_light_color = Color(0.22, 0.30, 0.44)
+			_env.ambient_light_sky_contribution = 0.64
+			_env.ambient_light_energy = 0.42
+
+			# Damp monsoon slate mist keeping enemy silhouettes unmistakable out to 65m
+			_env.fog_enabled = true
+			_env.fog_light_color = Color(0.14, 0.19, 0.27)
+			_env.fog_light_energy = 0.90
+			_env.fog_density = 0.0074
+			_env.fog_aerial_perspective = 0.44
+			_env.fog_sun_scatter = 0.26
+			_env.fog_sky_affect = 0.46
+			_env.fog_height = 4.4
+			_env.fog_height_density = 0.028
+
+			_chapter_base_brightness = 1.03
+			_env.adjustment_brightness = _chapter_base_brightness
+			_env.adjustment_contrast = 1.09
+			_env.adjustment_saturation = 0.78
+			_sky_reflection_color = Color(0.20, 0.28, 0.40)
+
+		"ch02_lo_go_1977":
+			# Ch02 Lo Go 1977 - Smoky Warm Golden-Ochre Jungle Dawn
+			_apply_chapter_sky(
+				HDRI_CH02_JUNGLE_DAWN,
+				0.84,
+				84.0,
+				Color(0.19, 0.26, 0.36),
+				Color(0.80, 0.58, 0.34),
+				Color(0.13, 0.10, 0.07),
+				Color(0.50, 0.38, 0.24)
+			)
+
+			_sun_light.light_color = Color(1.0, 0.80, 0.52)
+			_sun_light.light_energy = 1.88
+			_sun_light.rotation_degrees = Vector3(-20.0, 48.0, 0.0)
 			_sun_light.shadow_opacity = 0.88
 
-			_fill_light.light_color = Color(0.40, 0.44, 0.66)
-			_fill_light.light_energy = 0.26
-			_fill_light.rotation_degrees = Vector3(-46.0, 125.0, 0.0)
+			_fill_light.light_color = Color(0.48, 0.54, 0.58)
+			_fill_light.light_energy = 0.22
+			_fill_light.rotation_degrees = Vector3(-48.0, -132.0, 0.0)
 
-			_env.tonemap_exposure = 0.96
-			_env.ambient_light_color = Color(0.38, 0.26, 0.24)
+			_env.background_energy_multiplier = 0.92
+			_env.tonemap_exposure = 0.91
+			_env.ambient_light_color = Color(0.40, 0.36, 0.29)
 			_env.ambient_light_sky_contribution = 0.76
-			_env.ambient_light_energy = 0.52
+			_env.ambient_light_energy = 0.48
 
 			_env.fog_enabled = true
-			_env.fog_light_color = Color(0.68, 0.35, 0.21)
-			_env.fog_light_energy = 0.84
-			_env.fog_density = 0.0082
-			_env.fog_aerial_perspective = 0.42
-			_env.fog_sun_scatter = 0.75
+			_env.fog_light_color = Color(0.66, 0.50, 0.34)
+			_env.fog_light_energy = 0.78
+			_env.fog_density = 0.0086
+			_env.fog_aerial_perspective = 0.38
+			_env.fog_sun_scatter = 0.64
 			_env.fog_sky_affect = 0.26
-			_env.fog_height = 4.6
-			_env.fog_height_density = 0.032
+			_env.fog_height = 6.2
+			_env.fog_height_density = 0.036
 
-			_chapter_base_brightness = 1.0
+			_chapter_base_brightness = 0.99
 			_env.adjustment_brightness = _chapter_base_brightness
-			_env.adjustment_contrast = 1.08
-			_env.adjustment_saturation = 1.08
-			_sky_reflection_color = Color(0.84, 0.42, 0.24)
+			_env.adjustment_contrast = 1.10
+			_env.adjustment_saturation = 0.84
+			_sky_reflection_color = Color(0.66, 0.54, 0.38)
 
-		"ch05_phnom_penh_1979":
-			# Ch05 Phnom Penh 1979 — Crisp Heroic Dry-Season Liberation Morning
+		"ch03_ba_chuc_1978":
+			# Ch03 Ba Chuc 1978 - Oppressive Ash-Heavy Smoky Overcast
 			_apply_chapter_sky(
-				HDRI_CH05_CLEAR_MORNING,
-				0.92,
-				0.0,
-				Color(0.13, 0.35, 0.68),
-				Color(0.72, 0.77, 0.82),
-				Color(0.20, 0.16, 0.12),
-				Color(0.62, 0.56, 0.46)
+				HDRI_CH03_OVERCAST_MORNING,
+				0.68,
+				-8.0,
+				Color(0.22, 0.24, 0.26),
+				Color(0.44, 0.42, 0.38),
+				Color(0.12, 0.11, 0.10),
+				Color(0.28, 0.26, 0.24)
 			)
 
-			_sun_light.light_color = Color(1.0, 0.95, 0.86)
-			_sun_light.light_energy = 2.05
-			_sun_light.rotation_degrees = Vector3(-40.0, 35.0, 0.0)
-			_sun_light.shadow_opacity = 0.86
+			_sun_light.light_color = Color(0.90, 0.86, 0.78)
+			_sun_light.light_energy = 1.22
+			_sun_light.rotation_degrees = Vector3(-42.0, 22.0, 0.0)
+			_sun_light.shadow_opacity = 0.76
 
-			_fill_light.light_color = Color(0.52, 0.70, 0.92)
+			_fill_light.light_color = Color(0.50, 0.51, 0.50)
 			_fill_light.light_energy = 0.26
-			_fill_light.rotation_degrees = Vector3(-50.0, -145.0, 0.0)
+			_fill_light.rotation_degrees = Vector3(-58.0, -158.0, 0.0)
 
-			_env.tonemap_exposure = 0.94
-			_env.ambient_light_color = Color(0.44, 0.48, 0.54)
-			_env.ambient_light_sky_contribution = 0.84
+			_env.background_energy_multiplier = 0.90
+			_env.tonemap_exposure = 0.91
+			_env.ambient_light_color = Color(0.34, 0.33, 0.30)
+			_env.ambient_light_sky_contribution = 0.74
 			_env.ambient_light_energy = 0.56
 
 			_env.fog_enabled = true
-			_env.fog_light_color = Color(0.74, 0.70, 0.60)
-			_env.fog_light_energy = 0.88
-			_env.fog_density = 0.0056
-			_env.fog_aerial_perspective = 0.36
-			_env.fog_sun_scatter = 0.42
-			_env.fog_sky_affect = 0.22
-			_env.fog_height = 4.2
-			_env.fog_height_density = 0.018
+			_env.fog_light_color = Color(0.38, 0.36, 0.33)
+			_env.fog_light_energy = 0.84
+			_env.fog_density = 0.0104
+			_env.fog_aerial_perspective = 0.52
+			_env.fog_sun_scatter = 0.24
+			_env.fog_sky_affect = 0.38
+			_env.fog_height = 6.2
+			_env.fog_height_density = 0.048
 
-			_chapter_base_brightness = 1.0
+			_chapter_base_brightness = 0.98
 			_env.adjustment_brightness = _chapter_base_brightness
-			_env.adjustment_contrast = 1.06
-			_env.adjustment_saturation = 1.04
-			_sky_reflection_color = Color(0.58, 0.70, 0.84)
+			_env.adjustment_contrast = 1.11
+			_env.adjustment_saturation = 0.76
+			_sky_reflection_color = Color(0.40, 0.40, 0.38)
+
+		"ch04_ben_soi_1978":
+			# Ch04 Ben Soi 1978 - Heavy Burnished Amber-Rust Wartime Dusk
+			_apply_chapter_sky(
+				HDRI_CH04_CRIMSON_DUSK,
+				0.82,
+				-74.0,
+				Color(0.14, 0.14, 0.22),
+				Color(0.80, 0.34, 0.18),
+				Color(0.10, 0.07, 0.06),
+				Color(0.48, 0.24, 0.15)
+			)
+
+			_sun_light.light_color = Color(1.0, 0.54, 0.26)
+			_sun_light.light_energy = 1.80
+			_sun_light.rotation_degrees = Vector3(-15.0, -55.0, 0.0)
+			_sun_light.shadow_opacity = 0.88
+
+			_fill_light.light_color = Color(0.42, 0.42, 0.54)
+			_fill_light.light_energy = 0.24
+			_fill_light.rotation_degrees = Vector3(-46.0, 125.0, 0.0)
+
+			_env.background_energy_multiplier = 0.92
+			_env.tonemap_exposure = 0.92
+			_env.ambient_light_color = Color(0.36, 0.25, 0.21)
+			_env.ambient_light_sky_contribution = 0.74
+			_env.ambient_light_energy = 0.48
+
+			_env.fog_enabled = true
+			_env.fog_light_color = Color(0.62, 0.34, 0.20)
+			_env.fog_light_energy = 0.84
+			_env.fog_density = 0.0088
+			_env.fog_aerial_perspective = 0.44
+			_env.fog_sun_scatter = 0.72
+			_env.fog_sky_affect = 0.28
+			_env.fog_height = 4.8
+			_env.fog_height_density = 0.036
+
+			_chapter_base_brightness = 0.99
+			_env.adjustment_brightness = _chapter_base_brightness
+			_env.adjustment_contrast = 1.11
+			_env.adjustment_saturation = 0.86
+			_sky_reflection_color = Color(0.72, 0.38, 0.22)
+
+		"ch05_phnom_penh_1979":
+			# Ch05 Phnom Penh 1979 - Gritty Dusty Dry-Season Warfront Morning
+			_apply_chapter_sky(
+				HDRI_CH05_CLEAR_MORNING,
+				0.84,
+				0.0,
+				Color(0.22, 0.31, 0.42),
+				Color(0.70, 0.64, 0.52),
+				Color(0.18, 0.14, 0.10),
+				Color(0.56, 0.48, 0.38)
+			)
+
+			_sun_light.light_color = Color(1.0, 0.89, 0.72)
+			_sun_light.light_energy = 1.92
+			_sun_light.rotation_degrees = Vector3(-36.0, 35.0, 0.0)
+			_sun_light.shadow_opacity = 0.86
+
+			_fill_light.light_color = Color(0.52, 0.54, 0.50)
+			_fill_light.light_energy = 0.24
+			_fill_light.rotation_degrees = Vector3(-50.0, -145.0, 0.0)
+
+			_env.background_energy_multiplier = 0.88
+			_env.tonemap_exposure = 0.89
+			_env.ambient_light_color = Color(0.42, 0.41, 0.36)
+			_env.ambient_light_sky_contribution = 0.78
+			_env.ambient_light_energy = 0.50
+
+			_env.fog_enabled = true
+			_env.fog_light_color = Color(0.68, 0.62, 0.50)
+			_env.fog_light_energy = 0.86
+			_env.fog_density = 0.0066
+			_env.fog_aerial_perspective = 0.40
+			_env.fog_sun_scatter = 0.46
+			_env.fog_sky_affect = 0.28
+			_env.fog_height = 4.5
+			_env.fog_height_density = 0.024
+
+			_chapter_base_brightness = 0.99
+			_env.adjustment_brightness = _chapter_base_brightness
+			_env.adjustment_contrast = 1.10
+			_env.adjustment_saturation = 0.80
+			_sky_reflection_color = Color(0.54, 0.56, 0.52)
 
 		_:
 			# Safe fallback to Golden Jungle Dawn
@@ -713,3 +804,25 @@ func get_active_flare_count() -> int:
 
 func get_active_hdri_path() -> String:
 	return _active_hdri_path
+
+
+func has_wartime_color_lut() -> bool:
+	_ensure_rig()
+	return _wartime_lut_tex != null and _env != null and _env.adjustment_color_correction == _wartime_lut_tex
+
+
+func get_wartime_lut_size() -> int:
+	_ensure_rig()
+	return _wartime_lut_size if _wartime_lut_tex != null else 0
+
+
+func get_chapter_grading_profile() -> Dictionary:
+	_ensure_rig()
+	return {
+		"chapter_id": _current_chapter_id,
+		"saturation": _env.adjustment_saturation if _env != null else 0.0,
+		"contrast": _env.adjustment_contrast if _env != null else 0.0,
+		"exposure": _env.tonemap_exposure if _env != null else 0.0,
+		"has_lut": has_wartime_color_lut(),
+		"lut_size": get_wartime_lut_size(),
+	}

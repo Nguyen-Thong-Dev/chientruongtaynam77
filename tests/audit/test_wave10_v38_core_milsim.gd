@@ -449,13 +449,19 @@ func _run() -> void:
 			ws.set_ads(false)
 			await _wait_physics(2)
 
-			# Cancel on Fire
+			# Cancel on Fire (wait for v3.10.4 ADS-gated shot to decrement mag < 30 for reload test)
 			var ins_ok_2: bool = ws.start_inspect()
 			await _wait_frames(1)
 			ws.set_firing(true)
 			await _wait_physics(2)
 			_assert(ins_ok_2 and not ws.is_inspecting_weapon(), "Weapon Inspect cancels immediately on Fire")
+			for _wf in range(28):
+				await physics_frame
+				await process_frame
+				if int(ws.get_ammo_state().get("mag", 30)) < 30:
+					break
 			ws.set_firing(false)
+			ws.cancel_buffered_ads_tap()
 			await _wait_physics(3)
 
 			# Cancel on Reload (mag is now < 30 after 1 fired shot)

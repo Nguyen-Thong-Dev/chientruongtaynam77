@@ -9,6 +9,11 @@ signal recoil_kick_applied(pitch_deg: float, yaw_deg: float)
 const FPViewmodelAnimatorClass = preload("res://gameplay/FPViewmodelAnimator.gd")
 
 const ADS_BLEND_SPEED: float = 11.5
+const ADS_RAISE_RATE_SCALE: float = 0.45
+const ADS_LOWER_RATE_SCALE: float = 0.55
+const BARREL_HEAT_COOL_RATE: float = 0.24
+const BARREL_HEAT_COOL_DELAY_SEC: float = 0.35
+const BARREL_HEAT_SMOKE_THRESHOLD: float = 0.26
 const GRENADE_THROW_COOLDOWN: float = 0.65
 const GRENADE_RELEASE_WINDUP: float = 0.26
 const MUZZLE_FLASH_DURATION: float = 0.068
@@ -57,6 +62,9 @@ var _fallback_stats: Dictionary = {}
 
 var _fire_held: bool = false
 var _semi_trigger_locked: bool = false
+var _fired_during_current_press: bool = false
+var _buffered_ads_tap_shot: bool = false
+var _ads_tap_hold_timer: float = 0.0
 var _ads_requested: bool = false
 var _hold_ads_active: bool = false
 var _last_emitted_ads: bool = false
@@ -79,7 +87,11 @@ var _muzzle_flash_base_scale_vec: Vector3 = Vector3.ONE
 var _muzzle_flash_peak_intensity: float = 1.2
 var _muzzle_light_peak_energy: float = 4.2
 var _muzzle_smoke_timer: float = 0.0
+var _muzzle_smoke_duration: float = MUZZLE_SMOKE_DURATION
+var _muzzle_smoke_alpha_peak: float = 0.42
 var _muzzle_smoke_scale: float = 1.0
+var _barrel_heat: float = 0.0
+var _barrel_heat_cool_delay: float = 0.0
 var _mortar_ready_ratio: float = 1.0
 var _sprint_recovery_timer: float = 0.0
 
@@ -191,11 +203,16 @@ func _exit_tree() -> void:
 	is_reloading = false
 	is_tactical_reload = false
 	is_inspecting = false
+	_fired_during_current_press = false
+	_buffered_ads_tap_shot = false
+	_ads_tap_hold_timer = 0.0
 	_auto_reload_timer = 0.0
 	_draw_timer = 0.0
 	_inspect_timer = 0.0
 	_muzzle_flash_timer = 0.0
 	_muzzle_smoke_timer = 0.0
+	_barrel_heat = 0.0
+	_barrel_heat_cool_delay = 0.0
 	_muzzle_flash_shader_mat = null
 	_muzzle_smoke_mat = null
 	_muzzle_smoke_mesh = null
@@ -584,6 +601,11 @@ func configure_loadout(primary_id: String, secondary_id: String) -> void:
 	is_inspecting = false
 	_reload_timer = 0.0
 	_auto_reload_timer = 0.0
+	_fired_during_current_press = false
+	_buffered_ads_tap_shot = false
+	_ads_tap_hold_timer = 0.0
+	_barrel_heat = 0.0
+	_barrel_heat_cool_delay = 0.0
 	_draw_timer = 0.0
 	_inspect_timer = 0.0
 	_fire_cooldown = 0.0
@@ -611,11 +633,16 @@ func equip_slot(slot_idx: int) -> void:
 		return
 
 	var prev_slot: int = current_slot
-	# Cancel any active reload or inspect safely on slot switch
+	# Cancel any active reload, buffered tap or inspect safely on slot switch
 	is_reloading = false
 	is_tactical_reload = false
 	_reload_timer = 0.0
 	_auto_reload_timer = 0.0
+	_buffered_ads_tap_shot = false
+	_ads_tap_hold_timer = 0.0
+	_fired_during_current_press = false
+	_barrel_heat = 0.0
+	_barrel_heat_cool_delay = 0.0
 	_reset_muzzle_vfx()
 	cancel_inspect()
 	_fire_cooldown = 0.0
@@ -737,6 +764,11 @@ func swap_active_weapon_direct(weapon_id: String) -> bool:
 	is_tactical_reload = false
 	_reload_timer = 0.0
 	_auto_reload_timer = 0.0
+	_buffered_ads_tap_shot = false
+	_ads_tap_hold_timer = 0.0
+	_fired_during_current_press = false
+	_barrel_heat = 0.0
+	_barrel_heat_cool_delay = 0.0
 	_reset_muzzle_vfx()
 	cancel_inspect()
 	_fire_cooldown = 0.0
@@ -895,9 +927,10 @@ func throw_selected_grenade() -> bool:
 		else:
 			return false
 
-	# Cancel active reload or inspect safely if player commits to throwing a grenade
+	# Cancel active reload, buffered tap or inspect safely if player commits to throwing a grenade
 	cancel_inspect()
 	_auto_reload_timer = 0.0
+	cancel_buffered_ads_tap()
 	if is_reloading:
 		is_reloading = false
 		is_tactical_reload = false
@@ -936,11 +969,33 @@ func throw_selected_grenade() -> bool:
 
 
 func set_firing(active: bool) -> void:
+	var was_held: bool = _fire_held
 	_fire_held = active
 	if active:
+		if not was_held:
+			_fired_during_current_press = false
+			_semi_trigger_locked = false
+		_ads_tap_hold_timer = 0.0
 		cancel_inspect()
 		_draw_timer = 0.0
 	else:
+		if (
+			was_held
+			and _is_auto_ads_on_fire_enabled()
+			and not _fired_during_current_press
+			and ads_weight < GameConstants.ADS_FIRE_READY_THRESHOLD
+			and not _actions_blocked
+			and not is_reloading
+			and _draw_timer <= 0.0
+			and _pending_grenade_type == -1
+			and not _is_player_bandaging_live()
+			and not _is_mortar_active_live()
+			and not _is_player_sprinting_live()
+			and not _is_player_downed_live()
+		):
+			var tap_entry: Dictionary = _get_current_ammo_entry()
+			if int(tap_entry.get("mag", 0)) > 0:
+				_buffered_ads_tap_shot = true
 		_semi_trigger_locked = false
 
 
@@ -950,6 +1005,9 @@ func set_ads(active: bool) -> void:
 		cancel_inspect()
 	else:
 		_hold_ads_active = false
+		if not _fire_held:
+			_buffered_ads_tap_shot = false
+			_ads_tap_hold_timer = 0.0
 	var effective: bool = _compute_effective_ads_request()
 	if effective != _last_emitted_ads:
 		_last_emitted_ads = effective
@@ -968,6 +1026,9 @@ func set_actions_blocked(blocked: bool) -> void:
 	_actions_blocked = blocked
 	if blocked:
 		_fire_held = false
+		_fired_during_current_press = false
+		_buffered_ads_tap_shot = false
+		_ads_tap_hold_timer = 0.0
 		_ads_requested = false
 		_hold_ads_active = false
 		_auto_reload_timer = 0.0
@@ -1017,6 +1078,7 @@ func set_mortar_ready_ratio(ratio: float) -> void:
 
 func start_reload() -> void:
 	_auto_reload_timer = 0.0
+	cancel_buffered_ads_tap()
 	if is_reloading or _actions_blocked or _is_player_bandaging_live() or _is_mortar_active_live() or _pending_grenade_type != -1:
 		return
 	var w_id: String = get_current_weapon_id()
@@ -1061,6 +1123,7 @@ func throw_frag() -> bool:
 
 	cancel_inspect()
 	_auto_reload_timer = 0.0
+	cancel_buffered_ads_tap()
 	frag_count = maxi(frag_count - 1, 0)
 	_throw_cooldown = GRENADE_THROW_COOLDOWN
 
@@ -1087,6 +1150,7 @@ func throw_smoke() -> bool:
 
 	cancel_inspect()
 	_auto_reload_timer = 0.0
+	cancel_buffered_ads_tap()
 	smoke_count = maxi(smoke_count - 1, 0)
 	_throw_cooldown = GRENADE_THROW_COOLDOWN
 
@@ -1158,6 +1222,11 @@ func restore_checkpoint_state(state_dict: Dictionary) -> bool:
 	is_tactical_reload = false
 	_reload_timer = 0.0
 	_auto_reload_timer = 0.0
+	_buffered_ads_tap_shot = false
+	_ads_tap_hold_timer = 0.0
+	_fired_during_current_press = false
+	_barrel_heat = 0.0
+	_barrel_heat_cool_delay = 0.0
 	_reset_muzzle_vfx()
 	cancel_inspect()
 	_fire_held = false
@@ -1341,6 +1410,29 @@ func is_auto_reload_pending() -> bool:
 	return _auto_reload_timer > 0.0
 
 
+func is_ads_fire_ready() -> bool:
+	if not _is_auto_ads_on_fire_enabled():
+		return true
+	return ads_weight >= GameConstants.ADS_FIRE_READY_THRESHOLD
+
+
+func has_buffered_ads_tap_shot() -> bool:
+	return _buffered_ads_tap_shot
+
+
+func is_ads_tap_hold_active() -> bool:
+	return _ads_tap_hold_timer > 0.0
+
+
+func cancel_buffered_ads_tap() -> void:
+	_buffered_ads_tap_shot = false
+	_ads_tap_hold_timer = 0.0
+
+
+func get_barrel_heat() -> float:
+	return _barrel_heat
+
+
 func has_volumetric_muzzle_flash() -> bool:
 	if not is_instance_valid(_muzzle_flash_mesh) or not (_muzzle_flash_mesh.mesh is ArrayMesh):
 		return false
@@ -1370,10 +1462,19 @@ func _physics_process(delta: float) -> void:
 	var sprinting_now: bool = _is_player_sprinting_live()
 	if sprinting_now:
 		_sprint_recovery_timer = SPRINT_TO_FIRE_LOCKOUT
+		cancel_buffered_ads_tap()
 		if is_inspecting:
 			cancel_inspect()
 	elif _sprint_recovery_timer > 0.0:
 		_sprint_recovery_timer = maxf(_sprint_recovery_timer - delta, 0.0)
+
+	if _ads_tap_hold_timer > 0.0:
+		_ads_tap_hold_timer = maxf(_ads_tap_hold_timer - delta, 0.0)
+
+	if _barrel_heat_cool_delay > 0.0:
+		_barrel_heat_cool_delay = maxf(_barrel_heat_cool_delay - delta, 0.0)
+	elif _barrel_heat > 0.0:
+		_barrel_heat = move_toward(_barrel_heat, 0.0, maxf(delta, 0.0) * BARREL_HEAT_COOL_RATE)
 
 	# Keyboard fire-mode toggle (V) & weapon inspect (I)
 	if not _actions_blocked and not _is_player_using_sim_input():
@@ -1456,8 +1557,44 @@ func _physics_process(delta: float) -> void:
 		if _reload_timer <= 0.0:
 			_complete_reload()
 
-	if _fire_held and _can_fire_now(sprinting_now):
-		_try_fire()
+	if _buffered_ads_tap_shot:
+		var tap_ammo: Dictionary = _get_current_ammo_entry()
+		if (
+			not _is_auto_ads_on_fire_enabled()
+			or _actions_blocked
+			or is_reloading
+			or _draw_timer > 0.0
+			or _pending_grenade_type != -1
+			or sprinting_now
+			or _is_player_bandaging_live()
+			or _is_mortar_active_live()
+			or _is_player_downed_live()
+			or int(tap_ammo.get("mag", 0)) <= 0
+		):
+			_buffered_ads_tap_shot = false
+
+	# Deterministic 60Hz ADS convergence BEFORE discharge gating so ads_weight >= 0.92 never stalls
+	_update_ads_weight(delta, w_id, st)
+
+	if _fire_held:
+		var live_entry: Dictionary = _get_current_ammo_entry()
+		var live_mag: int = int(live_entry.get("mag", 0))
+		if live_mag <= 0 and _can_fire_core(sprinting_now):
+			_try_fire()
+		elif _can_fire_now(sprinting_now):
+			_try_fire()
+	elif _buffered_ads_tap_shot and _can_fire_now(sprinting_now):
+		var prev_mag: int = int(_get_current_ammo_entry().get("mag", 0))
+		if prev_mag > 0:
+			_semi_trigger_locked = false
+			_try_fire()
+			_semi_trigger_locked = false
+			var post_mag: int = int(_get_current_ammo_entry().get("mag", 0))
+			if post_mag < prev_mag:
+				_buffered_ads_tap_shot = false
+				_ads_tap_hold_timer = GameConstants.ADS_TAP_HOLD_SEC
+		else:
+			_buffered_ads_tap_shot = false
 
 
 func _process(delta: float) -> void:
@@ -1489,25 +1626,52 @@ func _update_auto_reload(delta: float) -> void:
 		start_reload()
 
 
-func _can_fire_now(sprinting_now: bool) -> bool:
+func _can_fire_core(sprinting_now: bool) -> bool:
 	if _actions_blocked or is_reloading or _pending_grenade_type != -1:
 		return false
 	if sprinting_now or _sprint_recovery_timer > 0.0:
 		return false
-	if _is_player_bandaging_live() or _is_mortar_active_live():
+	if _is_player_bandaging_live() or _is_mortar_active_live() or _is_player_downed_live():
+		return false
+	return true
+
+
+func _can_fire_now(sprinting_now: bool) -> bool:
+	if not _can_fire_core(sprinting_now):
+		return false
+	if not is_ads_fire_ready():
 		return false
 	return true
 
 
 func _compute_effective_ads_request() -> bool:
-	var want_raw: bool = _ads_requested or _hold_ads_active
+	var auto_fire_ads: bool = (
+		_is_auto_ads_on_fire_enabled()
+		and (_fire_held or _buffered_ads_tap_shot or _ads_tap_hold_timer > 0.0)
+		and _draw_timer <= 0.0
+	)
+	var want_raw: bool = _ads_requested or _hold_ads_active or auto_fire_ads
 	if not want_raw:
 		return false
-	if is_reloading or _actions_blocked or _is_player_sprinting_live() or _is_sliding:
+	if is_reloading or _actions_blocked or _is_player_sprinting_live() or _is_sliding or _is_player_downed_live():
 		return false
 	if _is_player_bandaging_live() or _is_mortar_active_live() or _pending_grenade_type != -1:
 		return false
 	return true
+
+
+func _update_ads_weight(delta: float, w_id: String, st: Dictionary) -> void:
+	var want_ads: bool = _compute_effective_ads_request()
+	var target_ads: float = 1.0 if want_ads else 0.0
+	var w_ads_speed: float = maxf(float(st.get("ads_speed", ADS_BLEND_SPEED)), 1.0)
+	var rate_scale: float = ADS_RAISE_RATE_SCALE if target_ads > ads_weight else ADS_LOWER_RATE_SCALE
+	ads_weight = move_toward(ads_weight, target_ads, maxf(delta, 0.0) * w_ads_speed * rate_scale)
+	if want_ads != _last_emitted_ads and (ads_weight > 0.5 or ads_weight < 0.05):
+		_last_emitted_ads = want_ads
+		_play_ads_foley(want_ads, w_id)
+		var eb: Node = _eb()
+		if eb != null:
+			eb.emit_signal("weapon_ads_changed", want_ads, w_id)
 
 
 # ==============================================================================
@@ -1550,6 +1714,9 @@ func _try_fire() -> void:
 	entry["mag"] = mag
 	_ammo_store[w_id] = entry
 	_semi_trigger_locked = true
+	_fired_during_current_press = true
+	_barrel_heat = clampf(_barrel_heat + _get_barrel_heat_per_shot(w_id), 0.0, 1.0)
+	_barrel_heat_cool_delay = BARREL_HEAT_COOL_DELAY_SEC
 	if mag <= 0 and reserve > 0:
 		_auto_reload_timer = GameConstants.AUTO_RELOAD_EMPTY_DELAY_SEC
 
@@ -1624,7 +1791,9 @@ func _try_fire() -> void:
 		_muzzle_flash_shader_mat.set_shader_parameter("u_outer_color", flash_prof.get("outer_color", Color(3.4, 1.25, 0.20, 1.0)) as Color)
 		_muzzle_flash_shader_mat.set_shader_parameter("u_flash_intensity", _muzzle_flash_peak_intensity)
 	if is_instance_valid(_muzzle_smoke_mesh) and _muzzle_smoke_mat != null:
-		_muzzle_smoke_timer = MUZZLE_SMOKE_DURATION
+		_muzzle_smoke_duration = MUZZLE_SMOKE_DURATION
+		_muzzle_smoke_timer = _muzzle_smoke_duration
+		_muzzle_smoke_alpha_peak = 0.42
 		_muzzle_smoke_scale = float(flash_prof.get("smoke_scale", 1.0))
 		_muzzle_smoke_mesh.position = Vector3(0.0, 0.006, -0.032)
 		_muzzle_smoke_mesh.rotation = Vector3(0.0, randf() * TAU, randf_range(-0.22, 0.22))
@@ -1662,6 +1831,14 @@ func _try_fire() -> void:
 
 	if is_instance_valid(fp_animator):
 		fp_animator.notify_shot_fired(w_id, mag, kick_z, pitch_deg, roll_kick_deg)
+	var gunfeel_stance_mult: float = 1.0
+	if bipod_deployed or is_prone or is_cover_mounted:
+		gunfeel_stance_mult = 0.50
+	elif is_crouching:
+		gunfeel_stance_mult = 0.85
+	var p_gunfeel: Node = _get_player_node()
+	if p_gunfeel != null and p_gunfeel.has_method("apply_fire_gunfeel"):
+		p_gunfeel.call("apply_fire_gunfeel", w_id, gunfeel_stance_mult)
 	recoil_kick_applied.emit(pitch_deg, yaw_deg)
 
 	# Execute Explosive Launcher OR Physical Bullet Ballistics + VFX
@@ -1949,16 +2126,34 @@ func _update_muzzle_flash(delta: float) -> void:
 
 	if _muzzle_smoke_timer > 0.0 and is_instance_valid(_muzzle_smoke_mesh) and _muzzle_smoke_mat != null:
 		_muzzle_smoke_timer = maxf(_muzzle_smoke_timer - safe_dt, 0.0)
-		var st: float = clampf(1.0 - (_muzzle_smoke_timer / MUZZLE_SMOKE_DURATION), 0.0, 1.0)
+		var smoke_dur: float = maxf(_muzzle_smoke_duration, 0.05)
+		var st: float = clampf(1.0 - (_muzzle_smoke_timer / smoke_dur), 0.0, 1.0)
 		_muzzle_smoke_mesh.position += Vector3(sin(st * 7.5) * 0.022 * safe_dt, 0.16 * safe_dt, -0.045 * safe_dt)
 		var sc: float = lerpf(0.55, 1.85, st) * _muzzle_smoke_scale
 		_muzzle_smoke_mesh.scale = Vector3(sc, sc * 1.25, sc)
 		var fade_in: float = smoothstep(0.0, 0.14, st)
 		var fade_out: float = (1.0 - st) * (1.0 - st)
-		_muzzle_smoke_mat.albedo_color.a = fade_in * fade_out * 0.42
+		_muzzle_smoke_mat.albedo_color.a = fade_in * fade_out * _muzzle_smoke_alpha_peak
 		if _muzzle_smoke_timer <= 0.0:
 			_muzzle_smoke_mat.albedo_color.a = 0.0
 			_muzzle_smoke_mesh.visible = false
+	elif (
+		_barrel_heat >= BARREL_HEAT_SMOKE_THRESHOLD
+		and is_instance_valid(_muzzle_smoke_mesh)
+		and _muzzle_smoke_mat != null
+		and not is_reloading
+		and not _actions_blocked
+	):
+		# Re-use existing pooled barrel smoke mesh for subtle rising hot-barrel heat wisps (0 extra Draw Calls)
+		_muzzle_smoke_duration = MUZZLE_SMOKE_DURATION * 1.25
+		_muzzle_smoke_timer = _muzzle_smoke_duration
+		_muzzle_smoke_alpha_peak = clampf(_barrel_heat * 0.28, 0.08, 0.26)
+		_muzzle_smoke_scale = lerpf(0.55, 0.92, _barrel_heat)
+		_muzzle_smoke_mesh.position = Vector3(0.0, 0.008, -0.024)
+		_muzzle_smoke_mesh.rotation = Vector3(0.0, randf() * TAU, randf_range(-0.18, 0.18))
+		_muzzle_smoke_mesh.scale = Vector3.ONE * (0.45 * _muzzle_smoke_scale)
+		_muzzle_smoke_mat.albedo_color.a = 0.0
+		_muzzle_smoke_mesh.visible = true
 
 
 func _update_viewmodel_kinesthetics(delta: float) -> void:
@@ -1967,17 +2162,6 @@ func _update_viewmodel_kinesthetics(delta: float) -> void:
 
 	var w_id: String = get_current_weapon_id()
 	var st: Dictionary = _get_weapon_stats(w_id)
-
-	var want_ads: bool = _compute_effective_ads_request()
-	var target_ads: float = 1.0 if want_ads else 0.0
-	var w_ads_speed: float = maxf(float(st.get("ads_speed", ADS_BLEND_SPEED)), 1.0)
-	ads_weight = move_toward(ads_weight, target_ads, delta * w_ads_speed)
-	if want_ads != _last_emitted_ads and (ads_weight > 0.5 or ads_weight < 0.05):
-		_last_emitted_ads = want_ads
-		_play_ads_foley(want_ads, w_id)
-		var eb: Node = _eb()
-		if eb != null:
-			eb.emit_signal("weapon_ads_changed", want_ads, w_id)
 
 	_look_sway_offset = _look_sway_offset.lerp(Vector2.ZERO, minf(delta * 10.0, 1.0))
 	_equip_dip = move_toward(_equip_dip, 0.0, delta * 3.8)
@@ -2084,7 +2268,7 @@ func _on_touch_ads_state(is_holding: bool) -> void:
 				auto_ads_on = bool(av)
 		var player_n: Node = _get_player_node()
 		var sustained_by_fire: bool = false
-		if _fire_held and auto_ads_on and not is_reloading and not _actions_blocked and not _is_player_bandaging_live() and not _is_mortar_active_live():
+		if (_fire_held or _buffered_ads_tap_shot or _ads_tap_hold_timer > 0.0) and auto_ads_on and not is_reloading and not _actions_blocked and not _is_player_bandaging_live() and not _is_mortar_active_live():
 			sustained_by_fire = true
 		elif player_n != null and player_n.has_method("is_auto_ads_from_fire") and bool(player_n.call("is_auto_ads_from_fire")):
 			sustained_by_fire = true
@@ -2129,6 +2313,7 @@ func _on_player_bandage_changed(active: bool, progress: float, _can_bandage: boo
 		fp_animator.set_bandaging(active, _player_bandage_progress)
 	if active:
 		cancel_inspect()
+		cancel_buffered_ads_tap()
 		if is_reloading:
 			is_reloading = false
 			is_tactical_reload = false
@@ -2139,6 +2324,7 @@ func _on_mortar_designator_toggled(active: bool) -> void:
 	_mortar_active = active
 	if active:
 		cancel_inspect()
+		cancel_buffered_ads_tap()
 		if _last_emitted_ads:
 			_last_emitted_ads = false
 			var eb: Node = _eb()
@@ -2250,6 +2436,38 @@ func _get_player_node() -> Node:
 		cur = cur.get_parent()
 		depth += 1
 	return null
+
+
+func _is_auto_ads_on_fire_enabled() -> bool:
+	var cs: Node = _state()
+	if cs != null:
+		var av: Variant = cs.get("auto_ads_on_fire")
+		if av != null:
+			return bool(av)
+	return true
+
+
+func _get_barrel_heat_per_shot(w_id: String) -> float:
+	match w_id:
+		GameConstants.WEAPON_K54:
+			return 0.06
+		GameConstants.WEAPON_RPD:
+			return 0.065
+		GameConstants.WEAPON_M79:
+			return 0.16
+		GameConstants.WEAPON_B41:
+			return 0.28
+		_:
+			return 0.08
+
+
+func _is_player_downed_live() -> bool:
+	var p: Node = _get_player_node()
+	if p != null:
+		var dv: Variant = p.get("is_downed")
+		if dv is bool and (dv as bool):
+			return true
+	return false
 
 
 func _is_player_sprinting_live() -> bool:

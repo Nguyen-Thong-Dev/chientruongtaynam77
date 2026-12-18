@@ -356,7 +356,7 @@ func _run() -> void:
 		# 2c. Auto-Reload triggering while Fire is held cleanly drops ADS to hip view
 		_set_weapon_ammo(ws, GameConstants.WEAPON_AKM, 1, 30)
 		player.set_simulated_input(Vector2.ZERO, false, false, true, false)
-		await _wait_sim_seconds(0.32)
+		await _wait_sim_seconds(0.55)
 		var reload_started_under_fire: bool = ws.is_reloading
 		var ads_dropped_on_reload: bool = (not player.is_ads) and (not player.is_auto_ads_from_fire())
 		_assert(
@@ -820,8 +820,9 @@ func _set_weapon_ammo(ws: WeaponSystem, weapon_id: String, mag: int, reserve: in
 func _fire_single_round(ws: WeaponSystem) -> void:
 	var start_mag: int = int(ws.get_ammo_state().get("mag", 0))
 	ws.set_firing(true)
-	for _i in range(8):
+	for _i in range(45):
 		await physics_frame
+		await process_frame
 		if int(ws.get_ammo_state().get("mag", start_mag)) < start_mag:
 			break
 	ws.set_firing(false)

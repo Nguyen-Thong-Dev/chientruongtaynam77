@@ -6,7 +6,7 @@
 ---
 
 ## Open Defects
-*(0 open `P0`, 0 open `P1` as of `v3.10.3` Dual QA sign-off; 4 minor non-blocking `P2` cosmetic/polish items remain documented below.)*
+*(0 open `P0`, 0 open `P1` as of `v3.10.4` Dual QA sign-off; 4 pre-existing minor non-blocking `P2` cosmetic/polish items remain documented below.)*
 
 | ID | Sev | Found In | Owner | Summary | Status |
 | :--- | :---: | :---: | :--- | :--- | :---: |
@@ -73,3 +73,7 @@
 | `V3103-AUD-P2-03` | P2 | `v3.10.3` QA | `eng-ux-av` | `assets/shaders/muzzle_flash.gdshader` evaluated `atan(centered.y, centered.x)` without guarding `r == 0.0` on iOS Metal. | Guarded with `float ang = (r > 0.0001) ? atan(centered.y, centered.x) : 0.0;`. | CLOSED |
 | `V3103-AUD-P2-04` | P2 | `v3.10.3` QA | `eng-gameplay` | Releasing manual Hold-ADS while continuing to hold Fire caused a 1-frame ADS drop before Fire Auto-ADS re-engaged. | Sustained `_auto_ads_from_fire` cleanly across Hold-ADS release while Fire remains pressed in `gameplay/PlayerController.gd` & `WeaponSystem.gd`. | CLOSED |
 | `QA-V3103-01` | P2 | `v3.10.3` QA | `eng-ux-av` | Elevated `"XUNG KÍCH"` label slightly overlapped bottom-left radio toast when active and had thin legibility over bright sky/terrain. | Lifted `TacticalHUD._draw_radio_toast_bottom_left()` dynamically above the sprint zone (`+10..21px` clearance across 16 viewport/layout combos) and added dark pill backdrop + `1px` drop shadow behind `"XUNG KÍCH"` in `TouchControlsOverlay.gd`. Verified in `shot_r2_radio_sprint_clearance.png`. | CLOSED |
+| `V3104-AUD-P1-01` | P1 | `v3.10.4` QA | `eng-gameplay` / `eng-ux-av` | Ballistic flesh kills emitted `bullet_impact` & `enemy_killed` before `spawn_flesh_impact_visceral` + redundant `spawn_blood_pool_decal`, triple-spawning coplanar ground blood decals per kill and dropping `shot_dir`/`caliber_weight` on non-lethal body hits. | Removed redundant `spawn_blood_pool_decal` call and deferred `bullet_impact(FLESH)` until after `spawn_flesh_impact_visceral` in `ProjectileBallistics.gd`; added in-place slot dedup/directional upgrade (`_last_blood_pool_slot_idx`) inside `CombatVFXManager.spawn_blood_pool_decal()`. Verified strictly `1` ground pool per live ballistic kill in Round 2 Live Vulkan probe. | CLOSED |
+| `V3104-AUD-P2-01` | P2 | `v3.10.4` QA | `eng-gameplay` | Toggling manual ADS OFF while holding Fire caused a 1-frame ADS drop & double foley before Fire Auto-ADS re-engaged. | Extracted shared `_is_ads_sustained_by_fire()` guard and applied it to both `_on_touch_ads_toggled()` and `_on_touch_ads_state(false)` in `gameplay/PlayerController.gd`. | CLOSED |
+| `V3104-AUD-P2-02` | P2 | `v3.10.4` QA | `eng-ai-world` | Static emplacement gunners (`is_static == true`, e.g., DShK) still slid backward on death. | Guarded `is_static` across `apply_bullet_stopping_impulse`, `_on_died`, and `_process_dead` in `gameplay/EnemyAIController.gd` so static gunners collapse in place (`0.000m` drift) with `trigger_death_jolt()` intact. | CLOSED |
+| `V3104-AUD-P2-03` | P2 | `v3.10.4` QA | `eng-ux-av` | Blood droplet `ground_y` clamped to `>= 0.02` in negative-Y riverbanks/trenches (`ch04`). | Updated `_spawn_blood_droplets()` ground clamp in `world/CombatVFXManager.gd` to `maxf(local_origin.y - 1.55, 0.02) if local_origin.y > 0.25 else (local_origin.y - 1.45)`. | CLOSED |

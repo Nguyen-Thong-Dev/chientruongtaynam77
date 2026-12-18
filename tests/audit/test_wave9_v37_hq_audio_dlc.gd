@@ -743,9 +743,9 @@ func _run() -> void:
 	var ch00_rain: String = str((audio.call("get_audio_feature_telemetry") as Dictionary).get("rain_track", ""))
 	_assert(ch00_wild and ch00_rain.is_empty(), "ch00 profile: daylight wildlife enabled, dry sky")
 
-	# 3.12 4-Tier Hitmarkers (normal, armor, kill, headshot)
+	# 3.12 4-Tier Hitmarkers (normal -> visceral flesh thud, armor, kill, headshot)
 	var hm_cases: Array[Array] = [
-		[false, false, false, "sfx_hitmarker"],
+		[false, false, false, "sfx_impact_flesh"],
 		[false, false, true, "sfx_hitmarker_armor"],
 		[true, false, false, "sfx_hitmarker_kill"],
 		[true, true, false, "sfx_hitmarker_headshot"],
