@@ -12,8 +12,10 @@ const MIN_SAFE_PAD_BOTTOM: float = 22.0
 
 const JOYSTICK_DEADZONE: float = 0.08
 const JOYSTICK_TOUCH_CAPTURE_MULT: float = 1.48
-const SPRINT_LOCK_RATIO: float = 0.88
-const SPRINT_UNLOCK_RATIO: float = 0.60
+const SPRINT_ZONE_RADIUS_RATIO: float = 0.34
+const SPRINT_ZONE_HIT_MULT: float = 1.15
+const SPRINT_ZONE_MIN_RADIUS_BASE: float = 22.0
+const SPRINT_ZONE_MIN_Y_BASE: float = 52.0
 const MAX_ACTIVE_TOUCHES: int = 10
 const MAX_VALID_TOUCH_INDEX: int = 64
 const MAX_LOOK_DELTA_PX: float = 240.0
@@ -104,6 +106,7 @@ var _joystick_finger: int = -1
 var _joystick_active: bool = false
 var _joystick_vector: Vector2 = Vector2.ZERO
 var _joystick_sprinting: bool = false
+var _joystick_sprint_progress: float = 0.0
 
 # Multi-touch role tracker: finger_index (int) -> Dictionary {role, ctrl_id, last_pos, sub_action}
 var _touch_roles: Dictionary = {}
@@ -292,6 +295,23 @@ func get_joystick_center() -> Vector2:
 	return _joystick_center
 
 
+func get_sprint_zone_center() -> Vector2:
+	var cur_size: Vector2 = _get_effective_size()
+	if _control_rects.is_empty() or cur_size.distance_squared_to(_layout_size) > 1.0:
+		_rebuild_layout()
+	var max_r: float = maxf(_joystick_radius, 1.0)
+	var s: float = _ui_scale
+	var raw_y: float = _joystick_center.y - max_r * GameConstants.SPRINT_ZONE_OFFSET_RATIO
+	return Vector2(_joystick_center.x, maxf(raw_y, SPRINT_ZONE_MIN_Y_BASE * s))
+
+
+func get_sprint_zone_radius() -> float:
+	var cur_size: Vector2 = _get_effective_size()
+	if _control_rects.is_empty() or cur_size.distance_squared_to(_layout_size) > 1.0:
+		_rebuild_layout()
+	return maxf(_joystick_radius * SPRINT_ZONE_RADIUS_RATIO, SPRINT_ZONE_MIN_RADIUS_BASE * _ui_scale)
+
+
 func get_control_rect(ctrl_id: String) -> Rect2:
 	var cur_size: Vector2 = _get_effective_size()
 	if _control_rects.is_empty() or cur_size.distance_squared_to(_layout_size) > 1.0:
@@ -358,6 +378,7 @@ func reset_all_touches() -> void:
 	_joystick_knob_offset = Vector2.ZERO
 	_joystick_vector = Vector2.ZERO
 	_joystick_sprinting = false
+	_joystick_sprint_progress = 0.0
 	_look_finger = -1
 	_primary_fire_finger = -1
 	_ads_hold_finger = -1
@@ -515,12 +536,14 @@ func simulate_touch_action(action_name: String, pressed: bool) -> void:
 				_joystick_knob_offset = Vector2(0.0, -_joystick_radius)
 				_joystick_vector = Vector2(0.0, -1.0)
 				_joystick_sprinting = true
+				_joystick_sprint_progress = 1.0
 				_emit_bus(&"touch_move_vector", [_joystick_vector, true])
 			else:
 				_joystick_active = false
 				_joystick_knob_offset = Vector2.ZERO
 				_joystick_vector = Vector2.ZERO
 				_joystick_sprinting = false
+				_joystick_sprint_progress = 0.0
 				_emit_bus(&"touch_move_vector", [Vector2.ZERO, false])
 		_:
 			return
@@ -950,12 +973,15 @@ func _begin_touch_joystick(idx: int, pos: Vector2) -> void:
 	_joystick_knob_offset = Vector2.ZERO
 	_joystick_vector = Vector2.ZERO
 	_joystick_sprinting = false
+	_joystick_sprint_progress = 0.0
 	_touch_roles[idx] = {"role": "joystick", "ctrl_id": "joystick", "last_pos": pos, "sub_action": ""}
 	_inc_button_press("joystick")
 	_update_joystick_drag(pos)
 
 
 func _update_joystick_drag(pos: Vector2) -> void:
+	# Fixed joystick anchor (0.000px drift, preserving P1-1)
+	_joystick_center = _joystick_home
 	var raw: Vector2 = pos - _joystick_center
 	var max_r: float = maxf(_joystick_radius, 1.0)
 	var dist: float = raw.length()
@@ -966,11 +992,27 @@ func _update_joystick_drag(pos: Vector2) -> void:
 		var scaled: float = (ratio - JOYSTICK_DEADZONE) / (1.0 - JOYSTICK_DEADZONE)
 		move_vec = (raw / maxf(dist, 0.0001)) * clampf(scaled, 0.0, 1.0)
 
-	# Sprint latches when dragging upward beyond outer ring threshold
-	if dist >= max_r * SPRINT_LOCK_RATIO and raw.y < -max_r * 0.35:
+	# Elevated "XUNG KICH" sprint trigger zone with hysteresis (walking at joystick rim stays non-sprinting)
+	var sprint_center: Vector2 = get_sprint_zone_center()
+	var sprint_r: float = get_sprint_zone_radius()
+	var enter_y: float = -max_r * GameConstants.SPRINT_ZONE_ENTER_Y_RATIO
+	var exit_y: float = -max_r * GameConstants.SPRINT_ZONE_EXIT_Y_RATIO
+	var max_x: float = max_r * GameConstants.SPRINT_ZONE_MAX_X_RATIO
+	var in_sprint_corridor: bool = (raw.y <= enter_y and absf(raw.x) <= max_x)
+	var in_sprint_badge: bool = pos.distance_to(sprint_center) <= sprint_r * SPRINT_ZONE_HIT_MULT
+
+	if in_sprint_corridor or in_sprint_badge:
 		_joystick_sprinting = true
-	elif dist < max_r * SPRINT_UNLOCK_RATIO or raw.y > -max_r * 0.15:
+	elif raw.y > exit_y or absf(raw.x) > max_r * 1.25:
 		_joystick_sprinting = false
+
+	if _joystick_sprinting:
+		_joystick_sprint_progress = 1.0
+	elif raw.y < -max_r * 0.55 and absf(raw.x) <= max_r * 1.25:
+		var span: float = maxf(max_r * (GameConstants.SPRINT_ZONE_ENTER_Y_RATIO - 0.55), 1.0)
+		_joystick_sprint_progress = clampf((-raw.y - max_r * 0.55) / span, 0.0, 0.96)
+	else:
+		_joystick_sprint_progress = 0.0
 
 	_joystick_knob_offset = raw.limit_length(max_r)
 	_joystick_vector = move_vec
@@ -1057,6 +1099,7 @@ func _release_touch_index(idx: int) -> void:
 			_joystick_knob_offset = Vector2.ZERO
 			_joystick_vector = Vector2.ZERO
 			_joystick_sprinting = false
+			_joystick_sprint_progress = 0.0
 			_emit_bus(&"touch_move_vector", [Vector2.ZERO, false])
 		"look":
 			if _look_finger == idx:
@@ -1196,6 +1239,7 @@ func _release_mouse_interaction() -> void:
 				_joystick_knob_offset = Vector2.ZERO
 				_joystick_vector = Vector2.ZERO
 				_joystick_sprinting = false
+				_joystick_sprint_progress = 0.0
 				_emit_bus(&"touch_move_vector", [Vector2.ZERO, false])
 		"fire":
 			_primary_fire_held = _has_active_touch_of_role("fire")
@@ -1476,37 +1520,101 @@ func _draw_virtual_joystick(s: float, font: Font, text_queue: Array[Dictionary])
 	VectorIconDrawer.batch_line(c + Vector2(t_in, 0.0), c + Vector2(t_out, 0.0), tick_col, tick_w)
 
 	if _joystick_active:
-		var sprint_col: Color = COL_AMBER if _joystick_sprinting else Color(0.92, 0.78, 0.34, 0.42)
-		var pulse: float = 0.84 + 0.16 * sin(_anim_time * 9.0) if _joystick_sprinting else 1.0
-		var arc_col: Color = Color(sprint_col.r, sprint_col.g, sprint_col.b, sprint_col.a * pulse * _joystick_alpha)
-		VectorIconDrawer.batch_arc(c, outer_r + 3.0 * s, -PI * 0.74, -PI * 0.26, 16, arc_col, maxf(2.5 * s, 1.8))
+		var sprint_c: Vector2 = get_sprint_zone_center()
+		var sprint_r: float = get_sprint_zone_radius()
+		var prog: float = 1.0 if _joystick_sprinting else _joystick_sprint_progress
+		var pulse_wave: float = 0.5 + 0.5 * sin(_anim_time * 9.0)
+		var pulse: float = (0.86 + 0.14 * pulse_wave) if _joystick_sprinting else 1.0
+		var ring_col: Color = COL_AMBER if _joystick_sprinting else Color(0.94, 0.80, 0.40, lerpf(0.30, 0.76, prog))
+		var arc_col: Color = Color(ring_col.r, ring_col.g, ring_col.b, ring_col.a * pulse * _joystick_alpha)
+		VectorIconDrawer.batch_arc(c, outer_r + 3.0 * s, -PI * 0.72, -PI * 0.28, 16, arc_col, maxf((2.6 if _joystick_sprinting else 1.8) * s, 1.5))
 
-		var chev_center: Vector2 = c + Vector2(0.0, -(outer_r + 20.0 * s))
-		var chev_w: float = 10.5 * s
-		var chev_h: float = 6.0 * s
-		var stroke_w: float = maxf((2.5 if _joystick_sprinting else 1.7) * s, 1.5)
+		# Sleek vertical guide rail + progressive chevron ticks from outer ring up to elevated sprint zone
+		var track_bot_y: float = c.y - outer_r - 5.0 * s
+		var track_top_y: float = sprint_c.y + sprint_r + 4.0 * s
+		if track_bot_y > track_top_y + 4.0 * s:
+			var track_bg_col: Color = Color(0.84, 0.86, 0.82, 0.20 * _joystick_alpha)
+			VectorIconDrawer.batch_line(Vector2(c.x, track_bot_y), Vector2(c.x, track_top_y), track_bg_col, maxf(1.6 * s, 1.5))
+			if prog > 0.02:
+				var fill_y: float = lerpf(track_bot_y, track_top_y, prog)
+				var track_fill_col: Color = Color(COL_AMBER.r, COL_AMBER.g, COL_AMBER.b, lerpf(0.42, 0.94, prog) * pulse * _joystick_alpha)
+				VectorIconDrawer.batch_line(Vector2(c.x, track_bot_y), Vector2(c.x, fill_y), track_fill_col, maxf(2.2 * s, 1.6))
+			for ti in range(1, 4):
+				var frac: float = float(ti) / 4.0
+				var ty: float = lerpf(track_bot_y, track_top_y, frac)
+				var lit: bool = _joystick_sprinting or prog >= frac
+				var t_col: Color = Color(COL_AMBER.r, COL_AMBER.g, COL_AMBER.b, (0.88 if _joystick_sprinting else 0.72) * pulse * _joystick_alpha) if lit else Color(0.84, 0.88, 0.84, 0.26 * _joystick_alpha)
+				var tw_half: float = (5.5 if lit else 4.0) * s
+				var guide_chev: PackedVector2Array = PackedVector2Array([
+					Vector2(c.x - tw_half, ty + 2.2 * s),
+					Vector2(c.x, ty - 2.2 * s),
+					Vector2(c.x + tw_half, ty + 2.2 * s),
+				])
+				VectorIconDrawer.batch_polyline(guide_chev, t_col, maxf(1.6 * s, 1.5))
+
+		# Elevated circular "XUNG KICH" sprint target badge
+		if _joystick_sprinting:
+			var halo_r: float = sprint_r + (3.5 + 3.5 * pulse_wave) * s
+			VectorIconDrawer.batch_arc(
+				sprint_c,
+				halo_r,
+				0.0,
+				TAU,
+				22,
+				Color(COL_AMBER.r, COL_AMBER.g, COL_AMBER.b, (0.58 - 0.22 * pulse_wave) * _joystick_alpha),
+				maxf(2.2 * s, 1.6)
+			)
+
+		var badge_bg: Color = Color(0.36, 0.23, 0.05, 0.84 * _joystick_alpha) if _joystick_sprinting else Color(0.07, 0.09, 0.10, lerpf(0.46, 0.66, prog) * _joystick_alpha)
+		var badge_ring: Color = Color(COL_AMBER.r, COL_AMBER.g, COL_AMBER.b, 0.98 * pulse * _joystick_alpha) if _joystick_sprinting else Color(0.95, 0.84, 0.52, lerpf(0.44, 0.82, prog) * _joystick_alpha)
+		VectorIconDrawer.batch_circle(sprint_c, sprint_r, badge_bg, 22)
+		VectorIconDrawer.batch_arc(sprint_c, sprint_r, 0.0, TAU, 22, badge_ring, maxf((2.6 if _joystick_sprinting else 1.7) * s, 1.5))
+
+		# Double upward chevron centered inside the elevated sprint badge
+		var chev_w: float = sprint_r * 0.44
+		var chev_h: float = sprint_r * 0.26
+		var stroke_w: float = maxf((2.4 if _joystick_sprinting else 1.7) * s, 1.5)
+		var chev_col: Color = Color(COL_AMBER.r, COL_AMBER.g, COL_AMBER.b, 0.98 * pulse * _joystick_alpha) if _joystick_sprinting else Color(0.96, 0.88, 0.66, lerpf(0.56, 0.90, prog) * _joystick_alpha)
 		var top_chev: PackedVector2Array = PackedVector2Array([
-			chev_center + Vector2(-chev_w, 0.0),
-			chev_center + Vector2(0.0, -chev_h),
-			chev_center + Vector2(chev_w, 0.0),
+			sprint_c + Vector2(-chev_w, -1.5 * s),
+			sprint_c + Vector2(0.0, -1.5 * s - chev_h),
+			sprint_c + Vector2(chev_w, -1.5 * s),
 		])
 		var bot_chev: PackedVector2Array = PackedVector2Array([
-			chev_center + Vector2(-chev_w * 0.85, 7.0 * s),
-			chev_center + Vector2(0.0, 7.0 * s - chev_h * 0.85),
-			chev_center + Vector2(chev_w * 0.85, 7.0 * s),
+			sprint_c + Vector2(-chev_w * 0.88, 5.5 * s),
+			sprint_c + Vector2(0.0, 5.5 * s - chev_h * 0.92),
+			sprint_c + Vector2(chev_w * 0.88, 5.5 * s),
 		])
-		VectorIconDrawer.batch_polyline(top_chev, arc_col, stroke_w)
-		VectorIconDrawer.batch_polyline(bot_chev, arc_col, maxf(stroke_w * 0.88, 1.5))
+		VectorIconDrawer.batch_polyline(top_chev, chev_col, stroke_w)
+		VectorIconDrawer.batch_polyline(bot_chev, chev_col, maxf(stroke_w * 0.88, 1.5))
 
-		if _joystick_sprinting and font != null:
+		if font != null:
 			var fsize: int = maxi(9, int(round(10.5 * s)))
 			var txt: String = "XUNG KÍCH"
 			var tw: float = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, -1, fsize).x
+			var pill_w: float = tw + 14.0 * s
+			var pill_h: float = maxf(float(fsize) + 6.0 * s, 16.0 * s)
+			var pill_top: float = maxf(sprint_c.y - sprint_r - pill_h - 4.0 * s, 4.0 * s)
+			var pill_rect: Rect2 = Rect2(sprint_c.x - pill_w * 0.5, pill_top, pill_w, pill_h)
+			var pill_bg: Color = Color(0.04, 0.06, 0.07, (0.78 if _joystick_sprinting else 0.68) * _joystick_alpha)
+			var pill_bd: Color = Color(COL_AMBER.r, COL_AMBER.g, COL_AMBER.b, 0.90 * pulse * _joystick_alpha) if _joystick_sprinting else Color(0.95, 0.84, 0.52, lerpf(0.36, 0.72, prog) * _joystick_alpha)
+			VectorIconDrawer.batch_pill(pill_rect, pill_bg, pill_bd, maxf((1.6 if _joystick_sprinting else 1.2) * s, 1.5), 6)
+
+			var lbl_col: Color = Color(COL_AMBER.r, COL_AMBER.g, COL_AMBER.b, 0.98 * pulse * _joystick_alpha) if _joystick_sprinting else Color(0.96, 0.88, 0.64, lerpf(0.76, 0.94, prog) * _joystick_alpha)
+			var shadow_col: Color = Color(0.02, 0.03, 0.03, 0.85 * _joystick_alpha)
+			var lbl_x: float = sprint_c.x - tw * 0.5
+			var lbl_y: float = pill_rect.position.y + pill_h * 0.73
 			text_queue.append({
-				"pos": Vector2(chev_center.x - tw * 0.5, chev_center.y - 10.0 * s),
+				"pos": Vector2(lbl_x + 1.0, lbl_y + 1.0),
 				"text": txt,
 				"size": fsize,
-				"color": arc_col,
+				"color": shadow_col,
+			})
+			text_queue.append({
+				"pos": Vector2(lbl_x, lbl_y),
+				"text": txt,
+				"size": fsize,
+				"color": lbl_col,
 			})
 
 	var knob_pos: Vector2 = c + _joystick_knob_offset

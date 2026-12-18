@@ -11,7 +11,8 @@ const FPViewmodelAnimatorClass = preload("res://gameplay/FPViewmodelAnimator.gd"
 const ADS_BLEND_SPEED: float = 11.5
 const GRENADE_THROW_COOLDOWN: float = 0.65
 const GRENADE_RELEASE_WINDUP: float = 0.26
-const MUZZLE_FLASH_DURATION: float = 0.05
+const MUZZLE_FLASH_DURATION: float = 0.068
+const MUZZLE_SMOKE_DURATION: float = 0.45
 const SPRINT_TO_FIRE_LOCKOUT: float = 0.24
 const MAX_PENDING_CASING_SFX: int = 6
 
@@ -45,6 +46,9 @@ var muzzle_light: OmniLight3D = null
 
 var _fp_arms_node: Node3D = null
 var _muzzle_flash_mesh: MeshInstance3D = null
+var _muzzle_flash_shader_mat: ShaderMaterial = null
+var _muzzle_smoke_mesh: MeshInstance3D = null
+var _muzzle_smoke_mat: StandardMaterial3D = null
 var _weapon_models: Dictionary = {} # weapon_id -> Node3D
 var _ammo_store: Dictionary = {} # weapon_id -> {mag, reserve, mag_size, reserve_max}
 var _weapon_fire_modes: Dictionary = {} # weapon_id -> int (GameConstants.FireMode)
@@ -63,6 +67,7 @@ var _signals_connected: bool = false
 var _fire_cooldown: float = 0.0
 var _reload_timer: float = 0.0
 var _reload_duration: float = 1.0
+var _auto_reload_timer: float = 0.0
 var _draw_timer: float = 0.0
 var _draw_duration: float = 0.55
 var _inspect_timer: float = 0.0
@@ -70,6 +75,11 @@ var _inspect_duration: float = 2.4
 var _throw_cooldown: float = 0.0
 var _muzzle_flash_timer: float = 0.0
 var _muzzle_flash_base_scale: float = 1.0
+var _muzzle_flash_base_scale_vec: Vector3 = Vector3.ONE
+var _muzzle_flash_peak_intensity: float = 1.2
+var _muzzle_light_peak_energy: float = 4.2
+var _muzzle_smoke_timer: float = 0.0
+var _muzzle_smoke_scale: float = 1.0
 var _mortar_ready_ratio: float = 1.0
 var _sprint_recovery_timer: float = 0.0
 
@@ -181,8 +191,14 @@ func _exit_tree() -> void:
 	is_reloading = false
 	is_tactical_reload = false
 	is_inspecting = false
+	_auto_reload_timer = 0.0
 	_draw_timer = 0.0
 	_inspect_timer = 0.0
+	_muzzle_flash_timer = 0.0
+	_muzzle_smoke_timer = 0.0
+	_muzzle_flash_shader_mat = null
+	_muzzle_smoke_mat = null
+	_muzzle_smoke_mesh = null
 
 
 func _get_event_bus_signal_pairs() -> Array:
@@ -258,99 +274,279 @@ func _build_viewmodel_rig() -> void:
 	rear_vent_point.name = "RearVentPoint"
 	viewmodel_pivot.add_child(rear_vent_point)
 
+	_setup_muzzle_flash()
+
+
+func _setup_muzzle_flash() -> void:
+	if not is_instance_valid(muzzle_point):
+		return
+
 	muzzle_light = OmniLight3D.new()
 	muzzle_light.name = "MuzzleLight"
-	muzzle_light.light_color = Color(1.0, 0.78, 0.36)
-	muzzle_light.omni_range = 4.6
+	muzzle_light.light_color = Color(1.0, 0.659, 0.267)
+	muzzle_light.omni_range = 5.4
 	muzzle_light.light_energy = 0.0
 	muzzle_light.shadow_enabled = false
 	muzzle_point.add_child(muzzle_light)
 
 	_muzzle_flash_mesh = MeshInstance3D.new()
 	_muzzle_flash_mesh.name = "MuzzleFlashStar"
-	var fmat: StandardMaterial3D = StandardMaterial3D.new()
-	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fmat.vertex_color_use_as_albedo = true
-	fmat.albedo_color = Color(2.6, 1.85, 0.78, 0.96)
-	fmat.emission_enabled = true
-	fmat.emission = Color(1.0, 0.72, 0.22)
-	fmat.emission_energy_multiplier = 4.8
-	fmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	fmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	fmat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	fmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	_muzzle_flash_mesh.mesh = _build_muzzle_flash_starburst_mesh()
-	_muzzle_flash_mesh.material_override = fmat
+	_muzzle_flash_shader_mat = null
+	if ResourceLoader.exists(GameConstants.MUZZLE_FLASH_SHADER_PATH):
+		var flash_shader: Shader = load(GameConstants.MUZZLE_FLASH_SHADER_PATH) as Shader
+		if flash_shader != null:
+			var smat: ShaderMaterial = ShaderMaterial.new()
+			smat.shader = flash_shader
+			smat.set_shader_parameter("u_flash_intensity", 0.0)
+			smat.set_shader_parameter("u_seed", 0.0)
+			smat.set_shader_parameter("u_core_color", Color(5.4, 4.7, 3.0, 1.0))
+			smat.set_shader_parameter("u_outer_color", Color(3.4, 1.25, 0.20, 1.0))
+			_muzzle_flash_shader_mat = smat
+			_muzzle_flash_mesh.material_override = smat
+
+	if _muzzle_flash_shader_mat == null:
+		var fmat: StandardMaterial3D = StandardMaterial3D.new()
+		fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		fmat.vertex_color_use_as_albedo = true
+		fmat.albedo_color = Color(2.6, 1.85, 0.78, 0.96)
+		fmat.emission_enabled = true
+		fmat.emission = Color(1.0, 0.66, 0.24)
+		fmat.emission_energy_multiplier = 4.8
+		fmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		fmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		fmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		fmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		_muzzle_flash_mesh.material_override = fmat
+
 	_muzzle_flash_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_muzzle_flash_mesh.visible = false
 	muzzle_point.add_child(_muzzle_flash_mesh)
+
+	_muzzle_smoke_mesh = MeshInstance3D.new()
+	_muzzle_smoke_mesh.name = "MuzzleSmokeWisp"
+	_muzzle_smoke_mesh.mesh = _build_muzzle_smoke_wisp_mesh()
+	_muzzle_smoke_mat = StandardMaterial3D.new()
+	_muzzle_smoke_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_muzzle_smoke_mat.vertex_color_use_as_albedo = true
+	_muzzle_smoke_mat.albedo_color = Color(0.84, 0.82, 0.78, 0.0)
+	_muzzle_smoke_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_muzzle_smoke_mat.blend_mode = BaseMaterial3D.BLEND_MODE_MIX
+	_muzzle_smoke_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_muzzle_smoke_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_muzzle_smoke_mesh.material_override = _muzzle_smoke_mat
+	_muzzle_smoke_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_muzzle_smoke_mesh.visible = false
+	muzzle_point.add_child(_muzzle_smoke_mesh)
 
 
 func _build_muzzle_flash_starburst_mesh() -> ArrayMesh:
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	var col_core: Color = Color(1.0, 0.97, 0.84, 1.0)
-	var col_mid: Color = Color(1.0, 0.66, 0.16, 0.88)
-	var col_tip: Color = Color(1.0, 0.28, 0.04, 0.0)
+	var col_core: Color = Color(1.0, 0.97, 0.85, 1.0)
+	var col_edge: Color = Color(1.0, 0.56, 0.14, 0.92)
+	var col_jet_core: Color = Color(1.0, 0.92, 0.72, 0.96)
+	var col_jet_edge: Color = Color(1.0, 0.46, 0.10, 0.88)
 
-	# 3 crossed elongated diamond flame fins along -Z (0, 60, 120 deg around barrel axis)
-	var fin_angles: Array[float] = [0.0, PI / 3.0, 2.0 * PI / 3.0]
-	var fin_len: float = 0.21
-	var fin_half_w: float = 0.046
-	var z_root: float = 0.008
-	var z_mid: float = -0.058
-	var z_tip: float = -fin_len
+	# 1 & 2. Two crossed longitudinal forward flame tongues along -Z (horizontal + vertical)
+	# UV=(0.5, 0.5) placed close to muzzle root (z=-0.052) so shader core glows right at barrel exit
+	# while turbulent FBM flame petals stretch 25cm forward along -Z with zero hard edges.
+	var fwd_z_back: float = 0.024
+	var fwd_z_core: float = -0.052
+	var fwd_z_tip: float = -0.265
+	var fwd_hw: float = 0.064
+	var fwd_angles: Array[float] = [0.0, PI * 0.5]
+	for ang in fwd_angles:
+		var ax: Vector3 = Vector3(cos(ang), sin(ang), 0.0) * fwd_hw
+		_push_uv_flame_quad(
+			st,
+			-ax + Vector3(0.0, 0.0, fwd_z_back),
+			ax + Vector3(0.0, 0.0, fwd_z_back),
+			ax * 1.12 + Vector3(0.0, 0.0, fwd_z_tip),
+			-ax * 1.12 + Vector3(0.0, 0.0, fwd_z_tip),
+			Vector3(0.0, 0.0, fwd_z_core),
+			col_core,
+			col_edge
+		)
 
-	for ang in fin_angles:
-		var axis_x: float = cos(ang) * fin_half_w
-		var axis_y: float = sin(ang) * fin_half_w
-		var p_root: Vector3 = Vector3(0.0, 0.0, z_root)
-		var p_center: Vector3 = Vector3(0.0, 0.0, z_mid)
-		var p_wing_a: Vector3 = Vector3(axis_x, axis_y, z_mid)
-		var p_wing_b: Vector3 = Vector3(-axis_x, -axis_y, z_mid)
-		var p_tip: Vector3 = Vector3(0.0, 0.0, z_tip)
+	# 3 & 4. Two asymmetric side muzzle-brake gas-jet plumes (slant compensator & side ports)
+	var jet_specs: Array = [
+		{"dir": Vector3(0.86, 0.42, -0.28).normalized(), "up": Vector3(-0.36, 0.90, 0.24).normalized(), "len": 0.155, "hw": 0.044, "z0": -0.022},
+		{"dir": Vector3(-0.88, -0.34, -0.32).normalized(), "up": Vector3(0.28, -0.92, 0.26).normalized(), "len": 0.145, "hw": 0.042, "z0": -0.026},
+	]
+	for jspec_v in jet_specs:
+		var js: Dictionary = jspec_v as Dictionary
+		var jdir: Vector3 = js["dir"] as Vector3
+		var jup: Vector3 = (js["up"] as Vector3) * float(js["hw"])
+		var jlen: float = float(js["len"])
+		var root_p: Vector3 = Vector3(0.0, 0.0, float(js["z0"])) - jdir * 0.014
+		var core_p: Vector3 = Vector3(0.0, 0.0, float(js["z0"])) + jdir * (jlen * 0.26)
+		var tip_p: Vector3 = Vector3(0.0, 0.0, float(js["z0"])) + jdir * jlen
+		_push_uv_flame_quad(
+			st,
+			root_p - jup * 0.85,
+			root_p + jup * 0.85,
+			tip_p + jup * 1.15,
+			tip_p - jup * 1.15,
+			core_p,
+			col_jet_core,
+			col_jet_edge
+		)
 
-		_push_flash_tri(st, p_root, col_core, p_wing_a, col_mid, p_center, col_core)
-		_push_flash_tri(st, p_root, col_core, p_center, col_core, p_wing_b, col_mid)
-		_push_flash_tri(st, p_center, col_core, p_wing_a, col_mid, p_tip, col_tip)
-		_push_flash_tri(st, p_center, col_core, p_tip, col_tip, p_wing_b, col_mid)
-
-	# 6-point radial cross-starburst disc right at muzzle exit
-	var spike_count: int = 6
-	var p_disc_center: Vector3 = Vector3(0.0, 0.0, -0.018)
-	var inner_r: float = 0.016
-	for idx in range(spike_count):
-		var a0: float = (float(idx) / float(spike_count)) * TAU
-		var a_mid: float = a0 + (PI / float(spike_count))
-		var a1: float = ((float(idx) + 1.0) / float(spike_count)) * TAU
-		var outer_r: float = 0.074 if (idx % 2 == 0) else 0.056
-
-		var v_in0: Vector3 = Vector3(cos(a0) * inner_r, sin(a0) * inner_r, -0.024)
-		var v_tip: Vector3 = Vector3(cos(a_mid) * outer_r, sin(a_mid) * outer_r, -0.042)
-		var v_in1: Vector3 = Vector3(cos(a1) * inner_r, sin(a1) * inner_r, -0.024)
-
-		_push_flash_tri(st, p_disc_center, col_core, v_in0, col_mid, v_tip, col_tip)
-		_push_flash_tri(st, p_disc_center, col_core, v_tip, col_tip, v_in1, col_mid)
+	# 5. Compact incandescent muzzle-crown star disc facing camera in XY plane
+	var crown_r: float = 0.094
+	var crown_z: float = -0.022
+	_push_uv_flame_quad(
+		st,
+		Vector3(-crown_r, -crown_r, crown_z),
+		Vector3(crown_r, -crown_r, crown_z),
+		Vector3(crown_r, crown_r, crown_z),
+		Vector3(-crown_r, crown_r, crown_z),
+		Vector3(0.0, 0.0, crown_z - 0.008),
+		col_core,
+		col_edge
+	)
 
 	return st.commit()
 
 
-func _push_flash_tri(
+func _build_muzzle_smoke_wisp_mesh() -> ArrayMesh:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var c_mid: Color = Color(0.86, 0.84, 0.80, 1.0)
+	var c_out: Color = Color(0.74, 0.72, 0.68, 0.0)
+	var hw: float = 0.048
+	var hh: float = 0.068
+	var planes: Array[float] = [0.0, PI * 0.5]
+	for ang in planes:
+		var ax: Vector3 = Vector3(cos(ang), 0.0, sin(ang)) * hw
+		_push_uv_flame_quad(
+			st,
+			-ax + Vector3(0.0, -hh * 0.6, 0.0),
+			ax + Vector3(0.0, -hh * 0.6, 0.0),
+			ax * 1.25 + Vector3(0.0, hh, 0.0),
+			-ax * 1.25 + Vector3(0.0, hh, 0.0),
+			Vector3(0.0, hh * 0.15, 0.0),
+			c_mid,
+			c_out
+		)
+	return st.commit()
+
+
+func _push_uv_flame_quad(
+	st: SurfaceTool,
+	p_bl: Vector3,
+	p_br: Vector3,
+	p_tr: Vector3,
+	p_tl: Vector3,
+	p_center: Vector3,
+	c_center: Color,
+	c_edge: Color
+) -> void:
+	var uv_c: Vector2 = Vector2(0.5, 0.5)
+	var uv_bl: Vector2 = Vector2(0.0, 0.0)
+	var uv_br: Vector2 = Vector2(1.0, 0.0)
+	var uv_tr: Vector2 = Vector2(1.0, 1.0)
+	var uv_tl: Vector2 = Vector2(0.0, 1.0)
+
+	_push_flash_tri_uv(st, p_center, uv_c, c_center, p_bl, uv_bl, c_edge, p_br, uv_br, c_edge)
+	_push_flash_tri_uv(st, p_center, uv_c, c_center, p_br, uv_br, c_edge, p_tr, uv_tr, c_edge)
+	_push_flash_tri_uv(st, p_center, uv_c, c_center, p_tr, uv_tr, c_edge, p_tl, uv_tl, c_edge)
+	_push_flash_tri_uv(st, p_center, uv_c, c_center, p_tl, uv_tl, c_edge, p_bl, uv_bl, c_edge)
+
+
+func _push_flash_tri_uv(
 	st: SurfaceTool,
 	v0: Vector3,
+	uv0: Vector2,
 	c0: Color,
 	v1: Vector3,
+	uv1: Vector2,
 	c1: Color,
 	v2: Vector3,
+	uv2: Vector2,
 	c2: Color
 ) -> void:
+	st.set_uv(uv0)
 	st.set_color(c0)
 	st.add_vertex(v0)
+	st.set_uv(uv1)
 	st.set_color(c1)
 	st.add_vertex(v1)
+	st.set_uv(uv2)
 	st.set_color(c2)
 	st.add_vertex(v2)
+
+
+func _get_muzzle_flash_profile(w_id: String) -> Dictionary:
+	match w_id:
+		GameConstants.WEAPON_RPD:
+			return {
+				"scale": Vector3(1.24, 1.24, 1.28),
+				"light_energy": 4.8,
+				"light_color": Color(1.0, 0.68, 0.28),
+				"core_color": Color(6.0, 5.2, 3.4, 1.0),
+				"outer_color": Color(3.8, 1.35, 0.22, 1.0),
+				"intensity": 1.38,
+				"smoke_scale": 1.25,
+			}
+		GameConstants.WEAPON_K54:
+			return {
+				"scale": Vector3(0.64, 0.64, 0.72),
+				"light_energy": 3.2,
+				"light_color": Color(1.0, 0.72, 0.34),
+				"core_color": Color(5.2, 4.8, 3.3, 1.0),
+				"outer_color": Color(3.0, 1.35, 0.26, 1.0),
+				"intensity": 1.05,
+				"smoke_scale": 0.72,
+			}
+		GameConstants.WEAPON_M79:
+			return {
+				"scale": Vector3(0.88, 0.88, 0.78),
+				"light_energy": 2.6,
+				"light_color": Color(1.0, 0.58, 0.22),
+				"core_color": Color(3.4, 2.4, 1.2, 1.0),
+				"outer_color": Color(2.2, 0.82, 0.16, 1.0),
+				"intensity": 0.78,
+				"smoke_scale": 1.45,
+			}
+		GameConstants.WEAPON_B41:
+			return {
+				"scale": Vector3(1.52, 1.52, 1.60),
+				"light_energy": 5.6,
+				"light_color": Color(1.0, 0.62, 0.20),
+				"core_color": Color(6.4, 5.1, 2.8, 1.0),
+				"outer_color": Color(4.2, 1.15, 0.14, 1.0),
+				"intensity": 1.55,
+				"smoke_scale": 1.75,
+			}
+		_:
+			return {
+				"scale": Vector3(1.05, 1.05, 1.12),
+				"light_energy": 4.2,
+				"light_color": Color(1.0, 0.659, 0.267),
+				"core_color": Color(5.4, 4.7, 3.0, 1.0),
+				"outer_color": Color(3.4, 1.25, 0.20, 1.0),
+				"intensity": 1.20,
+				"smoke_scale": 1.0,
+			}
+
+
+func _reset_muzzle_vfx() -> void:
+	_muzzle_flash_timer = 0.0
+	_muzzle_smoke_timer = 0.0
+	if is_instance_valid(muzzle_light):
+		muzzle_light.light_energy = 0.0
+	if is_instance_valid(_muzzle_flash_mesh):
+		_muzzle_flash_mesh.visible = false
+	if _muzzle_flash_shader_mat != null:
+		_muzzle_flash_shader_mat.set_shader_parameter("u_flash_intensity", 0.0)
+	if is_instance_valid(_muzzle_smoke_mesh):
+		_muzzle_smoke_mesh.visible = false
+	if _muzzle_smoke_mat != null:
+		_muzzle_smoke_mat.albedo_color.a = 0.0
 
 
 # ==============================================================================
@@ -387,9 +583,11 @@ func configure_loadout(primary_id: String, secondary_id: String) -> void:
 	is_tactical_reload = false
 	is_inspecting = false
 	_reload_timer = 0.0
+	_auto_reload_timer = 0.0
 	_draw_timer = 0.0
 	_inspect_timer = 0.0
 	_fire_cooldown = 0.0
+	_reset_muzzle_vfx()
 	_pending_grenade_type = -1
 	_pending_grenade_timer = 0.0
 	frag_count = 3
@@ -417,6 +615,8 @@ func equip_slot(slot_idx: int) -> void:
 	is_reloading = false
 	is_tactical_reload = false
 	_reload_timer = 0.0
+	_auto_reload_timer = 0.0
+	_reset_muzzle_vfx()
 	cancel_inspect()
 	_fire_cooldown = 0.0
 	_semi_trigger_locked = false
@@ -536,6 +736,8 @@ func swap_active_weapon_direct(weapon_id: String) -> bool:
 	is_reloading = false
 	is_tactical_reload = false
 	_reload_timer = 0.0
+	_auto_reload_timer = 0.0
+	_reset_muzzle_vfx()
 	cancel_inspect()
 	_fire_cooldown = 0.0
 	_semi_trigger_locked = false
@@ -695,6 +897,7 @@ func throw_selected_grenade() -> bool:
 
 	# Cancel active reload or inspect safely if player commits to throwing a grenade
 	cancel_inspect()
+	_auto_reload_timer = 0.0
 	if is_reloading:
 		is_reloading = false
 		is_tactical_reload = false
@@ -767,6 +970,7 @@ func set_actions_blocked(blocked: bool) -> void:
 		_fire_held = false
 		_ads_requested = false
 		_hold_ads_active = false
+		_auto_reload_timer = 0.0
 		cancel_inspect()
 		if _last_emitted_ads:
 			_last_emitted_ads = false
@@ -812,6 +1016,7 @@ func set_mortar_ready_ratio(ratio: float) -> void:
 
 
 func start_reload() -> void:
+	_auto_reload_timer = 0.0
 	if is_reloading or _actions_blocked or _is_player_bandaging_live() or _is_mortar_active_live() or _pending_grenade_type != -1:
 		return
 	var w_id: String = get_current_weapon_id()
@@ -855,6 +1060,7 @@ func throw_frag() -> bool:
 		return false
 
 	cancel_inspect()
+	_auto_reload_timer = 0.0
 	frag_count = maxi(frag_count - 1, 0)
 	_throw_cooldown = GRENADE_THROW_COOLDOWN
 
@@ -880,6 +1086,7 @@ func throw_smoke() -> bool:
 		return false
 
 	cancel_inspect()
+	_auto_reload_timer = 0.0
 	smoke_count = maxi(smoke_count - 1, 0)
 	_throw_cooldown = GRENADE_THROW_COOLDOWN
 
@@ -950,6 +1157,8 @@ func restore_checkpoint_state(state_dict: Dictionary) -> bool:
 	is_reloading = false
 	is_tactical_reload = false
 	_reload_timer = 0.0
+	_auto_reload_timer = 0.0
+	_reset_muzzle_vfx()
 	cancel_inspect()
 	_fire_held = false
 	_semi_trigger_locked = false
@@ -1128,6 +1337,18 @@ func is_drawing_weapon() -> bool:
 	return _draw_timer > 0.0
 
 
+func is_auto_reload_pending() -> bool:
+	return _auto_reload_timer > 0.0
+
+
+func has_volumetric_muzzle_flash() -> bool:
+	if not is_instance_valid(_muzzle_flash_mesh) or not (_muzzle_flash_mesh.mesh is ArrayMesh):
+		return false
+	if _muzzle_flash_shader_mat != null and _muzzle_flash_shader_mat.shader != null:
+		return is_instance_valid(_muzzle_smoke_mesh)
+	return _muzzle_flash_mesh.material_override != null and is_instance_valid(_muzzle_smoke_mesh)
+
+
 func notify_landing_impact(strength: float) -> void:
 	if is_instance_valid(fp_animator):
 		fp_animator.notify_landing_impact(strength)
@@ -1240,8 +1461,32 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	_update_auto_reload(delta)
 	_update_muzzle_flash(delta)
 	_update_viewmodel_kinesthetics(delta)
+
+
+func _update_auto_reload(delta: float) -> void:
+	if _auto_reload_timer <= 0.0:
+		return
+	var entry: Dictionary = _get_current_ammo_entry()
+	var mag: int = int(entry.get("mag", 0))
+	var reserve: int = int(entry.get("reserve", 0))
+	if (
+		is_reloading
+		or _draw_timer > 0.0
+		or _actions_blocked
+		or _pending_grenade_type != -1
+		or _is_player_bandaging_live()
+		or _is_mortar_active_live()
+		or mag > 0
+		or reserve <= 0
+	):
+		_auto_reload_timer = 0.0
+		return
+	_auto_reload_timer = maxf(_auto_reload_timer - maxf(delta, 0.0), 0.0)
+	if _auto_reload_timer <= 0.0:
+		start_reload()
 
 
 func _can_fire_now(sprinting_now: bool) -> bool:
@@ -1286,6 +1531,8 @@ func _try_fire() -> void:
 	var reserve: int = int(entry.get("reserve", 0))
 
 	if mag <= 0:
+		if _auto_reload_timer > 0.0:
+			return
 		if reserve > 0:
 			start_reload()
 		elif not _semi_trigger_locked:
@@ -1303,6 +1550,8 @@ func _try_fire() -> void:
 	entry["mag"] = mag
 	_ammo_store[w_id] = entry
 	_semi_trigger_locked = true
+	if mag <= 0 and reserve > 0:
+		_auto_reload_timer = GameConstants.AUTO_RELOAD_EMPTY_DELAY_SEC
 
 	var rpm: float = maxf(float(st.get("fire_rate_rpm", st.get("rpm", 600.0))), 1.0)
 	_fire_cooldown = 60.0 / rpm
@@ -1352,31 +1601,36 @@ func _try_fire() -> void:
 	var muzzle_pos: Vector3 = get_muzzle_world_pos()
 	var disp_name: String = str(st.get("display_name", w_id.to_upper()))
 
-	# Trigger muzzle flash & sound
+	# Trigger volumetric 1st-person muzzle flash, warm amber light, pooled barrel smoke & sound
+	var flash_prof: Dictionary = _get_muzzle_flash_profile(w_id)
+	var base_sc: Vector3 = flash_prof.get("scale", Vector3.ONE) as Vector3
+	var rand_xy: float = randf_range(0.88, 1.18)
+	var rand_z: float = randf_range(0.90, 1.18)
 	_muzzle_flash_timer = MUZZLE_FLASH_DURATION
+	_muzzle_flash_base_scale = base_sc.x * rand_xy
+	_muzzle_flash_base_scale_vec = Vector3(base_sc.x * rand_xy, base_sc.y * rand_xy, base_sc.z * rand_z)
+	_muzzle_flash_peak_intensity = float(flash_prof.get("intensity", 1.20)) * randf_range(0.92, 1.12)
+	_muzzle_light_peak_energy = float(flash_prof.get("light_energy", 4.2))
 	if is_instance_valid(muzzle_light):
-		muzzle_light.light_energy = 2.8
+		muzzle_light.light_color = flash_prof.get("light_color", Color(1.0, 0.659, 0.267)) as Color
+		muzzle_light.light_energy = _muzzle_light_peak_energy
 	if is_instance_valid(_muzzle_flash_mesh):
-		var w_flash_scale: float = 1.0
-		match w_id:
-			GameConstants.WEAPON_K54:
-				w_flash_scale = 0.62
-			GameConstants.WEAPON_M79:
-				w_flash_scale = 0.85
-			GameConstants.WEAPON_RPD:
-				w_flash_scale = 1.15
-			GameConstants.WEAPON_B41:
-				w_flash_scale = 1.35
-			_:
-				w_flash_scale = 1.0
-		_muzzle_flash_base_scale = w_flash_scale * randf_range(0.88, 1.18)
 		_muzzle_flash_mesh.visible = true
-		_muzzle_flash_mesh.rotation.z = randf() * TAU
-		_muzzle_flash_mesh.scale = Vector3(
-			_muzzle_flash_base_scale,
-			_muzzle_flash_base_scale,
-			_muzzle_flash_base_scale * randf_range(0.92, 1.16)
-		)
+		_muzzle_flash_mesh.rotation = Vector3(randf_range(-0.06, 0.06), randf_range(-0.06, 0.06), randf() * TAU)
+		_muzzle_flash_mesh.scale = _muzzle_flash_base_scale_vec
+	if _muzzle_flash_shader_mat != null:
+		_muzzle_flash_shader_mat.set_shader_parameter("u_seed", randf() * 97.0)
+		_muzzle_flash_shader_mat.set_shader_parameter("u_core_color", flash_prof.get("core_color", Color(5.4, 4.7, 3.0, 1.0)) as Color)
+		_muzzle_flash_shader_mat.set_shader_parameter("u_outer_color", flash_prof.get("outer_color", Color(3.4, 1.25, 0.20, 1.0)) as Color)
+		_muzzle_flash_shader_mat.set_shader_parameter("u_flash_intensity", _muzzle_flash_peak_intensity)
+	if is_instance_valid(_muzzle_smoke_mesh) and _muzzle_smoke_mat != null:
+		_muzzle_smoke_timer = MUZZLE_SMOKE_DURATION
+		_muzzle_smoke_scale = float(flash_prof.get("smoke_scale", 1.0))
+		_muzzle_smoke_mesh.position = Vector3(0.0, 0.006, -0.032)
+		_muzzle_smoke_mesh.rotation = Vector3(0.0, randf() * TAU, randf_range(-0.22, 0.22))
+		_muzzle_smoke_mesh.scale = Vector3.ONE * (0.55 * _muzzle_smoke_scale)
+		_muzzle_smoke_mat.albedo_color.a = 0.0
+		_muzzle_smoke_mesh.visible = true
 
 	if eb != null:
 		eb.emit_signal("weapon_fired", w_id, muzzle_pos, shoot_dir, true)
@@ -1673,19 +1927,38 @@ func _complete_reload() -> void:
 
 
 func _update_muzzle_flash(delta: float) -> void:
+	var safe_dt: float = maxf(delta, 0.0)
 	if _muzzle_flash_timer > 0.0:
-		_muzzle_flash_timer = maxf(_muzzle_flash_timer - delta, 0.0)
-		var ratio: float = _muzzle_flash_timer / MUZZLE_FLASH_DURATION
+		_muzzle_flash_timer = maxf(_muzzle_flash_timer - safe_dt, 0.0)
+		var ratio: float = clampf(_muzzle_flash_timer / MUZZLE_FLASH_DURATION, 0.0, 1.0)
 		if is_instance_valid(muzzle_light):
-			muzzle_light.light_energy = 2.8 * ratio
+			muzzle_light.light_energy = _muzzle_light_peak_energy * pow(ratio, 0.75)
+		if _muzzle_flash_shader_mat != null:
+			_muzzle_flash_shader_mat.set_shader_parameter("u_flash_intensity", _muzzle_flash_peak_intensity * ratio)
 		if is_instance_valid(_muzzle_flash_mesh):
-			var dyn_s: float = _muzzle_flash_base_scale * lerpf(0.62, 1.0, ratio)
-			_muzzle_flash_mesh.scale = Vector3(dyn_s, dyn_s, dyn_s)
+			var dyn_m: float = lerpf(0.68, 1.08, ratio)
+			_muzzle_flash_mesh.scale = _muzzle_flash_base_scale_vec * dyn_m
 			if _muzzle_flash_timer <= 0.0:
 				_muzzle_flash_mesh.visible = false
 	else:
 		if is_instance_valid(muzzle_light) and muzzle_light.light_energy > 0.0:
 			muzzle_light.light_energy = 0.0
+		if _muzzle_flash_shader_mat != null and is_instance_valid(_muzzle_flash_mesh) and _muzzle_flash_mesh.visible:
+			_muzzle_flash_shader_mat.set_shader_parameter("u_flash_intensity", 0.0)
+			_muzzle_flash_mesh.visible = false
+
+	if _muzzle_smoke_timer > 0.0 and is_instance_valid(_muzzle_smoke_mesh) and _muzzle_smoke_mat != null:
+		_muzzle_smoke_timer = maxf(_muzzle_smoke_timer - safe_dt, 0.0)
+		var st: float = clampf(1.0 - (_muzzle_smoke_timer / MUZZLE_SMOKE_DURATION), 0.0, 1.0)
+		_muzzle_smoke_mesh.position += Vector3(sin(st * 7.5) * 0.022 * safe_dt, 0.16 * safe_dt, -0.045 * safe_dt)
+		var sc: float = lerpf(0.55, 1.85, st) * _muzzle_smoke_scale
+		_muzzle_smoke_mesh.scale = Vector3(sc, sc * 1.25, sc)
+		var fade_in: float = smoothstep(0.0, 0.14, st)
+		var fade_out: float = (1.0 - st) * (1.0 - st)
+		_muzzle_smoke_mat.albedo_color.a = fade_in * fade_out * 0.42
+		if _muzzle_smoke_timer <= 0.0:
+			_muzzle_smoke_mat.albedo_color.a = 0.0
+			_muzzle_smoke_mesh.visible = false
 
 
 func _update_viewmodel_kinesthetics(delta: float) -> void:
@@ -1803,7 +2076,20 @@ func _on_touch_grenade_cycle_pressed() -> void:
 func _on_touch_ads_state(is_holding: bool) -> void:
 	if not is_holding:
 		_hold_ads_active = false
-		set_ads(false)
+		var cs: Node = _state()
+		var auto_ads_on: bool = true
+		if cs != null:
+			var av: Variant = cs.get("auto_ads_on_fire")
+			if av != null:
+				auto_ads_on = bool(av)
+		var player_n: Node = _get_player_node()
+		var sustained_by_fire: bool = false
+		if _fire_held and auto_ads_on and not is_reloading and not _actions_blocked and not _is_player_bandaging_live() and not _is_mortar_active_live():
+			sustained_by_fire = true
+		elif player_n != null and player_n.has_method("is_auto_ads_from_fire") and bool(player_n.call("is_auto_ads_from_fire")):
+			sustained_by_fire = true
+		if not sustained_by_fire:
+			set_ads(false)
 		return
 	if is_reloading or _actions_blocked or _is_player_bandaging_live() or _is_mortar_active_live():
 		_hold_ads_active = false
@@ -2264,13 +2550,13 @@ func _build_fallback_stats() -> void:
 			"damage": 42.0, "headshot_mult": 2.5, "rpm": 600.0, "fire_rate_rpm": 600.0,
 			"automatic": true, "supports_fire_mode": true, "default_fire_mode": "auto",
 			"mag_size": 30, "reserve_max": 180, "reload_time": 2.35, "reload_time_tac": 1.85,
-			"supports_chamber_round": true, "ads_speed": 10.5, "draw_time": 0.55,
+			"supports_chamber_round": true, "ads_speed": 12.5, "draw_time": 0.55,
 			"weight_inertia": 1.00, "inspect_time": 2.5,
 			"spread_hip": 2.5, "spread_ads": 0.30, "recoil_pitch": 0.72, "recoil_yaw": 0.34,
 			"recoil_right_bias": 0.14, "kick_z": 0.018, "recoil_kick_z": 0.018,
 			"camera_roll_kick": 0.42, "ads_fov": 54.0,
 			"muzzle_offset": [0.0, 0.0064, -0.5454], "hip_pos": [0.145, -0.155, -0.34],
-			"ads_pos": [0.0, -0.0655, -0.225], "eject_offset": [0.028, 0.018, -0.06],
+			"ads_pos": [0.0, -0.058, -0.225], "eject_offset": [0.028, 0.018, -0.06],
 			"arms_offset": [0.0, 0.0, 0.0], "is_projectile": false,
 			"projectile_speed": 295.0, "tracer_every_n": 4, "blast_radius": 0.0,
 			"blast_damage": 0.0, "penetration_power": 1.25, "range_max": 260.0, "damage_type": 0,
@@ -2282,13 +2568,13 @@ func _build_fallback_stats() -> void:
 			"automatic": true, "supports_fire_mode": false, "default_fire_mode": "auto",
 			"has_bipod": true, "bipod_recoil_mult": 0.28,
 			"mag_size": 100, "reserve_max": 300, "reload_time": 3.9, "reload_time_tac": 3.90,
-			"supports_chamber_round": false, "ads_speed": 6.8, "draw_time": 0.88,
+			"supports_chamber_round": false, "ads_speed": 8.2, "draw_time": 0.88,
 			"weight_inertia": 1.48, "inspect_time": 2.8,
 			"spread_hip": 3.6, "spread_ads": 0.58, "recoil_pitch": 0.78, "recoil_yaw": 0.42,
 			"recoil_right_bias": 0.10, "kick_z": 0.016, "recoil_kick_z": 0.016,
 			"camera_roll_kick": 0.48, "ads_fov": 56.0,
 			"muzzle_offset": [0.0, 0.015, -0.7351], "hip_pos": [0.16, -0.175, -0.36],
-			"ads_pos": [0.0, -0.075, -0.26], "eject_offset": [0.032, -0.012, -0.10],
+			"ads_pos": [0.0, -0.066, -0.255], "eject_offset": [0.032, -0.012, -0.10],
 			"arms_offset": [0.0, 0.0, 0.0], "is_projectile": false,
 			"projectile_speed": 300.0, "tracer_every_n": 3, "blast_radius": 0.0,
 			"blast_damage": 0.0, "penetration_power": 1.45, "range_max": 290.0, "damage_type": 0,
@@ -2299,13 +2585,13 @@ func _build_fallback_stats() -> void:
 			"damage": 340.0, "headshot_mult": 1.0, "rpm": 24.0, "fire_rate_rpm": 24.0,
 			"automatic": false, "supports_fire_mode": false, "default_fire_mode": "semi",
 			"mag_size": 1, "reserve_max": 5, "reload_time": 3.4, "reload_time_tac": 3.40,
-			"supports_chamber_round": false, "ads_speed": 6.2, "draw_time": 0.95,
+			"supports_chamber_round": false, "ads_speed": 7.5, "draw_time": 0.95,
 			"weight_inertia": 1.60, "inspect_time": 2.7,
 			"spread_hip": 1.8, "spread_ads": 0.25, "recoil_pitch": 2.8, "recoil_yaw": 0.45,
 			"recoil_right_bias": 0.0, "kick_z": 0.042, "recoil_kick_z": 0.042,
 			"camera_roll_kick": 1.05, "ads_fov": 50.0,
 			"muzzle_offset": [0.0, 0.0, -0.8015], "hip_pos": [0.17, -0.18, -0.28],
-			"ads_pos": [0.0, -0.124, -0.18], "rear_vent_offset": [0.0, 0.0, 0.48],
+			"ads_pos": [0.0357, -0.114, -0.22], "rear_vent_offset": [0.0, 0.0, 0.48],
 			"arms_offset": [0.0, 0.0, 0.0], "is_projectile": true,
 			"projectile_speed": 105.0, "tracer_every_n": 0, "blast_radius": 7.5,
 			"blast_damage": 340.0, "backblast_radius": 4.5, "penetration_power": 4.5,
@@ -2317,13 +2603,13 @@ func _build_fallback_stats() -> void:
 			"damage": 145.0, "headshot_mult": 1.2, "rpm": 35.0, "fire_rate_rpm": 35.0,
 			"automatic": false, "supports_fire_mode": false, "default_fire_mode": "semi",
 			"mag_size": 1, "reserve_max": 12, "reload_time": 2.25, "reload_time_tac": 2.25,
-			"supports_chamber_round": false, "ads_speed": 8.6, "draw_time": 0.68,
+			"supports_chamber_round": false, "ads_speed": 10.5, "draw_time": 0.68,
 			"weight_inertia": 1.18, "inspect_time": 2.4,
 			"spread_hip": 2.1, "spread_ads": 0.42, "recoil_pitch": 2.2, "recoil_yaw": 0.35,
 			"recoil_right_bias": 0.0, "kick_z": 0.032, "recoil_kick_z": 0.032,
 			"camera_roll_kick": 0.80, "ads_fov": 56.0,
 			"muzzle_offset": [0.0, 0.004, -0.382], "hip_pos": [0.15, -0.165, -0.31],
-			"ads_pos": [0.0, -0.120, -0.18], "arms_offset": [0.0, 0.0, 0.0],
+			"ads_pos": [0.0, -0.0515, -0.21], "arms_offset": [0.0, 0.0, 0.0],
 			"is_projectile": true, "projectile_speed": 58.0, "gravity": 13.5,
 			"safe_arm_dist": 6.0, "tracer_every_n": 0, "blast_radius": 5.5,
 			"blast_damage": 145.0, "penetration_power": 2.4, "range_max": 180.0, "damage_type": 1,
@@ -2334,13 +2620,13 @@ func _build_fallback_stats() -> void:
 			"damage": 36.0, "headshot_mult": 2.4, "rpm": 360.0, "fire_rate_rpm": 360.0,
 			"automatic": false, "supports_fire_mode": false, "default_fire_mode": "semi",
 			"mag_size": 8, "reserve_max": 48, "reload_time": 1.55, "reload_time_tac": 1.25,
-			"supports_chamber_round": true, "ads_speed": 14.5, "draw_time": 0.36,
+			"supports_chamber_round": true, "ads_speed": 16.0, "draw_time": 0.36,
 			"weight_inertia": 0.62, "inspect_time": 2.2,
 			"spread_hip": 1.9, "spread_ads": 0.36, "recoil_pitch": 1.05, "recoil_yaw": 0.28,
 			"recoil_right_bias": 0.15, "kick_z": 0.020, "recoil_kick_z": 0.020,
 			"camera_roll_kick": 0.35, "ads_fov": 62.0,
 			"muzzle_offset": [0.0, 0.028, -0.152], "hip_pos": [0.135, -0.145, -0.32],
-			"ads_pos": [0.0, -0.044, -0.22], "eject_offset": [0.018, 0.030, -0.04],
+			"ads_pos": [0.0, -0.0432, -0.23], "eject_offset": [0.018, 0.030, -0.04],
 			"arms_offset": [0.0, 0.0, 0.0], "is_projectile": false,
 			"projectile_speed": 210.0, "tracer_every_n": 0, "blast_radius": 0.0,
 			"blast_damage": 0.0, "penetration_power": 0.65, "range_max": 100.0, "damage_type": 0,

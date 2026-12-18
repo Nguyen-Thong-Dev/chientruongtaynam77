@@ -253,6 +253,10 @@ func is_fps_counter_visible() -> bool:
 	return false
 
 
+func is_virtual_crosshair_enabled() -> bool:
+	return GameConstants.SHOW_VIRTUAL_CROSSHAIR
+
+
 func get_last_range_hit_text() -> String:
 	return _range_hit_text
 
@@ -679,7 +683,8 @@ func _draw() -> void:
 	_draw_kill_feed(vp, s, font)
 
 	if not _mortar_active:
-		_draw_dynamic_crosshair(vp, s)
+		if GameConstants.SHOW_VIRTUAL_CROSSHAIR:
+			_draw_dynamic_crosshair(vp, s)
 	else:
 		_draw_mortar_reticle(vp, s, font, player_pos)
 
@@ -1393,9 +1398,29 @@ func _draw_radio_toast_bottom_left(vp: Vector2, s: float, font: Font) -> void:
 	var lines: PackedStringArray = _wrap_two_lines(font, full_line, fs, bw - 34.0 * s)
 	var bh: float = (38.0 if lines.size() > 1 else 26.0) * s
 
-	# Subtle bottom-left toast neatly positioned clear of joystick & center crosshair
+	# Subtle bottom-left toast neatly positioned clear ABOVE elevated 1.85r "XUNG KICH" sprint zone & label
 	var rx: float = _safe_left + 8.0 * s
-	var ry: float = clampf(vp.y - _safe_bottom - 242.0 * s - bh, _safe_top + 46.0 * s, vp.y * 0.62)
+	var target_bottom_y: float = vp.y - _safe_bottom - 300.0 * s
+	var cs: Node = _state()
+	if cs != null and cs.has_method("get_hud_control_config"):
+		var joy_cfg: Dictionary = cs.call("get_hud_control_config", "joystick") as Dictionary
+		if bool(joy_cfg.get("visible", true)):
+			var joy_x_norm: float = clampf(float(joy_cfg.get("x", 0.12)), 0.0, 1.0)
+			var joy_y_norm: float = clampf(float(joy_cfg.get("y", 0.78)), 0.0, 1.0)
+			if joy_x_norm < 0.45 and joy_y_norm > 0.45:
+				var joy_sc: float = clampf(float(joy_cfg.get("scale", 1.0)), 0.6, 1.6)
+				var touch_s: float = clampf(minf(vp.x / 1280.0, vp.y / 720.0), 0.72, 1.35)
+				var joy_r: float = 70.0 * touch_s * joy_sc
+				var safe_h: float = maxf(vp.y - _safe_top - _safe_bottom, 120.0)
+				var joy_cy: float = clampf(_safe_top + joy_y_norm * safe_h, maxf(6.0, joy_r + 4.0), maxf(6.0, vp.y - joy_r - 4.0))
+				var sprint_cy: float = maxf(joy_cy - joy_r * GameConstants.SPRINT_ZONE_OFFSET_RATIO, 52.0 * touch_s)
+				var sprint_r: float = maxf(joy_r * 0.34, 22.0 * touch_s)
+				var sprint_label_top_y: float = sprint_cy - sprint_r - 26.0 * touch_s
+				target_bottom_y = minf(target_bottom_y, sprint_label_top_y - 10.0 * s)
+
+	var min_ry: float = _safe_top + 46.0 * s
+	var max_ry: float = maxf(min_ry, vp.y * 0.56 - bh)
+	var ry: float = clampf(target_bottom_y - bh, min_ry, max_ry)
 	var rect: Rect2 = Rect2(rx, ry, bw, bh)
 
 	var accent: Color = COL_GOLD if _radio_priority >= 3 else COL_AMBER
@@ -1421,6 +1446,8 @@ func _draw_radio_toast_bottom_left(vp: Vector2, s: float, font: Font) -> void:
 # ==============================================================================
 
 func _draw_dynamic_crosshair(vp: Vector2, s: float) -> void:
+	if not GameConstants.SHOW_VIRTUAL_CROSSHAIR:
+		return
 	var alpha: float = clampf(1.0 - _ads_blend * 1.18, 0.0, 1.0)
 	if alpha <= 0.02 or _is_downed:
 		return

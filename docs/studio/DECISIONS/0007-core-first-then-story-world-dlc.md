@@ -41,3 +41,10 @@ Adopt a strict **2-Stage Sequenced Production Doctrine** with an explicit **Foun
 - Every engineering Wave focuses deeply on one core layer at a time with maximum MilSim craft and zero cross-chapter rework.
 - Settings UI stays clean, fast, and uncluttered on iPhone while real engine knobs do heavy lifting under the hood.
 - Future Stage B historical campaign DLCs plug into a thoroughly battle-tested AAA mobile FPS engine without dragging Base `.ipa` past `150 MB`.
+
+## Amendment (v3.10.3 -- Founder Combat Feel Directive)
+- **Date:** `2026-12-18`
+- **Clarification:** While **Auto-Fire** (`auto_fire_on_target` -- automatic firing without pressing the trigger) and **Arcade Slide** remain permanently banned from the codebase and `CampaignState`, the Founder explicitly directed three mobile gunplay refinements for Stage A (`v3.10.3`) to deliver responsive, authentic iPhone touch combat:
+  1. **Crosshair-Free True 3D Iron Sights (`GameConstants.SHOW_VIRTUAL_CROSSHAIR = false`):** removes the floating 4-line virtual hipfire crosshair so players aim directly through 3D weapon iron sights (retaining clean hitmarker feedback).
+  2. **Call of Duty-Style Fire-Triggers-ADS (`CampaignState.auto_ads_on_fire = true`, persisted default `true`):** holding the Fire trigger smoothly raises true 3D iron sights and releasing Fire returns to hipfire (unless manual ADS is toggled/held), superseding the original ban on 1-Tap ADS+Fire while preserving full manual trigger discipline (the weapon NEVER fires without the player pressing Fire).
+  3. **Auto-Reload When Empty (`GameConstants.AUTO_RELOAD_EMPTY_DELAY_SEC = 0.16s`):** automatically initiates reload when an equipped weapon reaches `mag == 0 and reserve > 0`.

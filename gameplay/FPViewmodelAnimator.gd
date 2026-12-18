@@ -1123,7 +1123,7 @@ func _animate_weapon_reload(w_id: String, p: float, is_tactical: bool = false) -
 		GameConstants.WEAPON_AKM:
 			if is_tactical:
 				# Tactical Reload (+1 chambered): Tilt -> Remove partial mag -> Rock-in fresh mag -> Return (NO BoltCarrier rack)
-				var cant_t: float = _phase_trapezoid(p, 0.0, 0.16, 0.82, 1.0)
+				var cant_t: float = _phase_trapezoid(p, 0.0, 0.15, 0.82, 1.0)
 				pos = Vector3(-0.026 * cant_t, 0.034 * cant_t, 0.014 * cant_t)
 				rot = Vector3(deg_to_rad(-7.0) * cant_t, deg_to_rad(13.0) * cant_t, deg_to_rad(26.0) * cant_t)
 
@@ -1131,14 +1131,14 @@ func _animate_weapon_reload(w_id: String, p: float, is_tactical: bool = false) -
 				if tmag != null and _rest_pos.has("Magazine") and _rest_rot.has("Magazine"):
 					var tmrp: Vector3 = _rest_pos["Magazine"] as Vector3
 					var tmrr: Vector3 = _rest_rot["Magazine"] as Vector3
-					if p >= 0.16 and p < 0.48:
-						var tt_out: float = _smooth01((p - 0.16) / 0.32)
-						tmag.visible = (p < 0.46)
+					if p >= 0.15 and p < 0.45:
+						var tt_out: float = _smooth01((p - 0.15) / 0.30)
+						tmag.visible = (p < 0.43)
 						tmag.rotation = tmrr + Vector3(deg_to_rad(24.0) * minf(tt_out * 1.8, 1.0), 0.0, 0.0)
 						tmag.position = tmrp + Vector3(0.0, -0.24 * tt_out * tt_out, -0.04 * tt_out)
-					elif p >= 0.48 and p < 0.80:
-						var tt_in: float = _smooth01((p - 0.48) / 0.32)
-						tmag.visible = (p > 0.50)
+					elif p >= 0.45 and p < 0.76:
+						var tt_in: float = _smooth01((p - 0.45) / 0.31)
+						tmag.visible = (p > 0.47)
 						var tinv: float = 1.0 - tt_in
 						tmag.rotation = tmrr + Vector3(deg_to_rad(22.0) * tinv, 0.0, 0.0)
 						tmag.position = tmrp + Vector3(0.0, -0.24 * tinv, -0.03 * tinv)
@@ -1148,16 +1148,17 @@ func _animate_weapon_reload(w_id: String, p: float, is_tactical: bool = false) -
 						tmag.rotation = tmrr
 
 				# Crisp seating bump at magazine lock
-				if p >= 0.75 and p <= 0.83:
-					pos.y += sin(((p - 0.75) / 0.08) * PI) * 0.016
+				if p >= 0.72 and p <= 0.80:
+					pos.y += sin(((p - 0.72) / 0.08) * PI) * 0.016
 
 				# Keep BoltCarrier closed and forward (round already chambered)
 				var tbolt: Node3D = get_cached_part("BoltCarrier")
 				if tbolt != null and _rest_pos.has("BoltCarrier"):
 					tbolt.position = _rest_pos["BoltCarrier"] as Vector3
 			else:
-				# Empty Reload: Tilt rifle left -> Drop Magazine -> Rock-in fresh Magazine -> Rack BoltCarrier -> Return
-				var cant_w: float = _phase_trapezoid(p, 0.0, 0.16, 0.86, 1.0)
+				# v3.10.3 Empty Reload (Exact 1:1 fp_arms.glb Sync): Magazine out 0.18-0.42, in 0.42-0.64 (bump 0.62-0.68),
+				# Right-hand BoltCarrier pull back 0.76-0.84 and slam forward 0.84-0.89
+				var cant_w: float = _phase_trapezoid(p, 0.0, 0.14, 0.89, 1.0)
 				pos = Vector3(-0.028 * cant_w, 0.036 * cant_w, 0.015 * cant_w)
 				rot = Vector3(deg_to_rad(-8.0) * cant_w, deg_to_rad(14.0) * cant_w, deg_to_rad(28.0) * cant_w)
 
@@ -1165,14 +1166,14 @@ func _animate_weapon_reload(w_id: String, p: float, is_tactical: bool = false) -
 				if mag != null and _rest_pos.has("Magazine") and _rest_rot.has("Magazine"):
 					var mrp: Vector3 = _rest_pos["Magazine"] as Vector3
 					var mrr: Vector3 = _rest_rot["Magazine"] as Vector3
-					if p >= 0.18 and p < 0.45:
-						var t_out: float = _smooth01((p - 0.18) / 0.27)
-						mag.visible = (p < 0.43)
+					if p >= 0.18 and p < 0.42:
+						var t_out: float = _smooth01((p - 0.18) / 0.24)
+						mag.visible = (p < 0.40)
 						mag.rotation = mrr + Vector3(deg_to_rad(24.0) * minf(t_out * 1.8, 1.0), 0.0, 0.0)
 						mag.position = mrp + Vector3(0.0, -0.24 * t_out * t_out, -0.04 * t_out)
-					elif p >= 0.45 and p < 0.74:
-						var t_in: float = _smooth01((p - 0.45) / 0.27)
-						mag.visible = (p > 0.47)
+					elif p >= 0.42 and p < 0.64:
+						var t_in: float = _smooth01((p - 0.42) / 0.22)
+						mag.visible = (p > 0.44)
 						var inv: float = 1.0 - t_in
 						mag.rotation = mrr + Vector3(deg_to_rad(22.0) * inv, 0.0, 0.0)
 						mag.position = mrp + Vector3(0.0, -0.24 * inv, -0.03 * inv)
@@ -1181,43 +1182,46 @@ func _animate_weapon_reload(w_id: String, p: float, is_tactical: bool = false) -
 						mag.position = mrp
 						mag.rotation = mrr
 
-				# Seating bump at mag lock
-				if p >= 0.69 and p <= 0.76:
-					pos.y += sin(((p - 0.69) / 0.07) * PI) * 0.016
+				# Crisp seating bump at magazine lock (0.62-0.68)
+				if p >= 0.62 and p <= 0.68:
+					pos.y += sin(((p - 0.62) / 0.06) * PI) * 0.016
 
 				var bolt: Node3D = get_cached_part("BoltCarrier")
 				if bolt != null and _rest_pos.has("BoltCarrier"):
 					var brp: Vector3 = _rest_pos["BoltCarrier"] as Vector3
 					var rack_w: float = 0.0
-					if p >= 0.75 and p <= 0.92:
-						rack_w = sin(((p - 0.75) / 0.17) * PI)
+					if p >= 0.76 and p < 0.84:
+						rack_w = _smooth01((p - 0.76) / 0.08)
+					elif p >= 0.84 and p <= 0.89:
+						rack_w = 1.0 - _smooth01((p - 0.84) / 0.05)
+					if rack_w > 0.001:
 						pos.z += rack_w * 0.018
 						rot.z -= rack_w * deg_to_rad(8.0)
 					bolt.position = brp + Vector3(0.0, 0.0, 0.075 * rack_w)
 
 		GameConstants.WEAPON_RPD:
-			# Phase 1 (0.0-0.20): Open TopCover upward 58 deg; Phase 2 (0.20-0.48): Drop DrumMag;
-			# Phase 3 (0.48-0.74): Seat DrumMag; Phase 4 (0.76-0.90): Slam TopCover shut; Phase 5: Rack BoltCarrier
-			var cant_r: float = _phase_trapezoid(p, 0.0, 0.14, 0.88, 1.0)
+			# v3.10.3 Exact 1:1 fp_arms.glb Sync: TopCover open 0.08-0.20, hold 0.20-0.79, close 0.79-0.87 (jolt 0.85-0.90);
+			# DrumMag out 0.30-0.48, in 0.48-0.71 (bump 0.69-0.75); BoltCarrier pull 0.91-0.95, slam 0.95-0.99
+			var cant_r: float = _phase_trapezoid(p, 0.0, 0.10, 0.96, 1.0)
 			pos = Vector3(-0.024 * cant_r, 0.038 * cant_r, 0.015 * cant_r)
 			rot = Vector3(deg_to_rad(-8.0) * cant_r, deg_to_rad(12.0) * cant_r, deg_to_rad(22.0) * cant_r)
 
 			var cover: Node3D = get_cached_part("TopCover")
 			if cover != null and _rest_rot.has("TopCover"):
 				var crr: Vector3 = _rest_rot["TopCover"] as Vector3
-				var open_w: float = _phase_trapezoid(p, 0.02, 0.20, 0.76, 0.89)
+				var open_w: float = _phase_trapezoid(p, 0.08, 0.20, 0.79, 0.87)
 				# Rear-extending TopCover rotates around -X to swing upward +58 deg cleanly
 				cover.rotation = crr + Vector3(deg_to_rad(-58.0) * open_w, 0.0, 0.0)
 
 			var drum: Node3D = get_cached_part("DrumMag")
 			if drum != null and _rest_pos.has("DrumMag"):
 				var drp: Vector3 = _rest_pos["DrumMag"] as Vector3
-				if p >= 0.20 and p < 0.48:
-					var td_out: float = _smooth01((p - 0.20) / 0.28)
+				if p >= 0.30 and p < 0.48:
+					var td_out: float = _smooth01((p - 0.30) / 0.18)
 					drum.visible = (p < 0.46)
 					drum.position = drp + Vector3(-0.04 * td_out, -0.26 * td_out, 0.02 * td_out)
-				elif p >= 0.48 and p < 0.75:
-					var td_in: float = _smooth01((p - 0.48) / 0.26)
+				elif p >= 0.48 and p < 0.71:
+					var td_in: float = _smooth01((p - 0.48) / 0.23)
 					drum.visible = (p > 0.50)
 					var dinv: float = 1.0 - td_in
 					drum.position = drp + Vector3(-0.03 * dinv, -0.26 * dinv, 0.02 * dinv)
@@ -1225,21 +1229,26 @@ func _animate_weapon_reload(w_id: String, p: float, is_tactical: bool = false) -
 					drum.visible = true
 					drum.position = drp
 
-			if p >= 0.86 and p <= 0.92:
-				pos.y -= sin(((p - 0.86) / 0.06) * PI) * 0.020
+			# Drum seating bump (0.69-0.75) & TopCover slam jolt (0.85-0.90)
+			if p >= 0.69 and p <= 0.75:
+				pos.y += sin(((p - 0.69) / 0.06) * PI) * 0.014
+			if p >= 0.85 and p <= 0.90:
+				pos.y -= sin(((p - 0.85) / 0.05) * PI) * 0.020
 
 			var bolt_r: Node3D = get_cached_part("BoltCarrier")
 			if bolt_r != null and _rest_pos.has("BoltCarrier"):
 				var brp_r: Vector3 = _rest_pos["BoltCarrier"] as Vector3
 				var rack_r: float = 0.0
-				if p >= 0.90 and p <= 0.98:
-					rack_r = sin(((p - 0.90) / 0.08) * PI)
+				if p >= 0.91 and p < 0.95:
+					rack_r = _smooth01((p - 0.91) / 0.04)
+				elif p >= 0.95 and p <= 0.99:
+					rack_r = 1.0 - _smooth01((p - 0.95) / 0.04)
+				if rack_r > 0.001:
 					pos.z += rack_r * 0.022
 				bolt_r.position = brp_r + Vector3(0.0, 0.0, 0.085 * rack_r)
 
 		GameConstants.WEAPON_B41:
-			# Phase 1 (0.0-0.25): Tilt launcher downward; Phase 2 (0.30-0.78): Slide PG7_Warhead into bore;
-			# Phase 3 (0.78-1.0): Shoulder lock
+			# v3.10.3 Exact 1:1 fp_arms.glb Sync: PG7_Warhead slides 0.30-0.76 (twist 0.62-0.76), seat bump 0.72-0.78
 			var tilt_w: float = _phase_trapezoid(p, 0.0, 0.24, 0.78, 1.0)
 			pos = Vector3(-0.04 * tilt_w, 0.055 * tilt_w, 0.06 * tilt_w)
 			rot = Vector3(deg_to_rad(-24.0) * tilt_w, deg_to_rad(18.0) * tilt_w, deg_to_rad(12.0) * tilt_w)
@@ -1248,45 +1257,45 @@ func _animate_weapon_reload(w_id: String, p: float, is_tactical: bool = false) -
 			if warhead != null and _rest_pos.has("PG7_Warhead") and _rest_rot.has("PG7_Warhead"):
 				var wrp: Vector3 = _rest_pos["PG7_Warhead"] as Vector3
 				var wrr: Vector3 = _rest_rot["PG7_Warhead"] as Vector3
-				if p < 0.29:
+				if p < 0.30:
 					warhead.visible = false
-				elif p <= 0.78:
+				elif p <= 0.76:
 					warhead.visible = true
-					var tw: float = _smooth01((p - 0.29) / 0.49)
-					warhead.position = wrp + Vector3(0.0, 0.0, -0.46 * (1.0 - tw))
-					warhead.rotation = wrr + Vector3(0.0, 0.0, deg_to_rad(28.0) * (1.0 - tw))
+					var slide_t: float = _smooth01((p - 0.30) / 0.36)
+					var twist_t: float = _smooth01((p - 0.62) / 0.14) if p >= 0.62 else 0.0
+					warhead.position = wrp + Vector3(0.0, 0.0, -0.46 * (1.0 - slide_t))
+					warhead.rotation = wrr + Vector3(0.0, 0.0, deg_to_rad(32.0) * (1.0 - twist_t))
 				else:
 					warhead.visible = true
 					warhead.position = wrp
 					warhead.rotation = wrr
 
-			if p >= 0.74 and p <= 0.82:
-				pos.z += sin(((p - 0.74) / 0.08) * PI) * 0.025
+			if p >= 0.72 and p <= 0.78:
+				pos.z += sin(((p - 0.72) / 0.06) * PI) * 0.025
 
 		GameConstants.WEAPON_M79:
-			# Phase 1 (0.0-0.25): Break-open HingedBarrel downward 42 deg;
-			# Phase 2 (0.25-0.45): Eject Shell40mm backward; Phase 3 (0.48-0.75): Insert fresh Shell40mm;
-			# Phase 4 (0.78-1.0): Snap HingedBarrel shut
-			var cant_m: float = _phase_trapezoid(p, 0.0, 0.18, 0.80, 1.0)
+			# v3.10.3 Exact 1:1 fp_arms.glb Sync: HingedBarrel open 0.10-0.22, hold 0.22-0.78, close 0.78-0.89 (pulse 0.85-0.92);
+			# Shell40mm out 0.30-0.48, in 0.48-0.74
+			var cant_m: float = _phase_trapezoid(p, 0.0, 0.14, 0.89, 1.0)
 			pos = Vector3(-0.02 * cant_m, -0.034 * cant_m, 0.02 * cant_m)
 			rot = Vector3(deg_to_rad(-6.0) * cant_m, deg_to_rad(10.0) * cant_m, deg_to_rad(14.0) * cant_m)
 
 			var barrel: Node3D = get_cached_part("HingedBarrel")
 			if barrel != null and _rest_rot.has("HingedBarrel"):
 				var brr: Vector3 = _rest_rot["HingedBarrel"] as Vector3
-				var break_w: float = _phase_trapezoid(p, 0.02, 0.24, 0.78, 0.94)
+				var break_w: float = _phase_trapezoid(p, 0.10, 0.22, 0.78, 0.89)
 				# Forward-extending HingedBarrel rotates around -X to break downward 42 deg cleanly
 				barrel.rotation = brr + Vector3(deg_to_rad(-42.0) * break_w, 0.0, 0.0)
 
 			var shell: Node3D = get_cached_part("Shell40mm")
 			if shell != null and _rest_pos.has("Shell40mm"):
 				var srp: Vector3 = _rest_pos["Shell40mm"] as Vector3
-				if p >= 0.25 and p < 0.46:
-					var ts_out: float = _smooth01((p - 0.25) / 0.21)
-					shell.visible = (p < 0.44)
+				if p >= 0.30 and p < 0.48:
+					var ts_out: float = _smooth01((p - 0.30) / 0.18)
+					shell.visible = (p < 0.46)
 					shell.position = srp + Vector3(0.0, -0.03 * ts_out, 0.19 * ts_out)
-				elif p >= 0.48 and p < 0.76:
-					var ts_in: float = _smooth01((p - 0.48) / 0.27)
+				elif p >= 0.48 and p < 0.74:
+					var ts_in: float = _smooth01((p - 0.48) / 0.26)
 					shell.visible = (p > 0.50)
 					var sinv: float = 1.0 - ts_in
 					shell.position = srp + Vector3(0.0, 0.015 * sinv, 0.18 * sinv)
@@ -1294,9 +1303,9 @@ func _animate_weapon_reload(w_id: String, p: float, is_tactical: bool = false) -
 					shell.visible = true
 					shell.position = srp
 
-			# Crisp barrel-snap shut pulse
-			if p >= 0.90 and p <= 0.98:
-				rot.x += sin(((p - 0.90) / 0.08) * PI) * deg_to_rad(6.5)
+			# Crisp barrel-snap shut pulse (0.85-0.92)
+			if p >= 0.85 and p <= 0.92:
+				rot.x += sin(((p - 0.85) / 0.07) * PI) * deg_to_rad(6.5)
 
 		GameConstants.WEAPON_K54:
 			if is_tactical:
@@ -1308,12 +1317,12 @@ func _animate_weapon_reload(w_id: String, p: float, is_tactical: bool = false) -
 				var ktmag: Node3D = get_cached_part("Magazine")
 				if ktmag != null and _rest_pos.has("Magazine"):
 					var ktmrp: Vector3 = _rest_pos["Magazine"] as Vector3
-					if p < 0.40:
-						var tkt_out: float = _smooth01(p / 0.38)
-						ktmag.visible = (p < 0.38)
+					if p >= 0.18 and p < 0.44:
+						var tkt_out: float = _smooth01((p - 0.18) / 0.26)
+						ktmag.visible = (p < 0.42)
 						ktmag.position = ktmrp + Vector3(0.0, -0.17 * tkt_out, 0.045 * tkt_out)
-					elif p >= 0.44 and p < 0.80:
-						var tkt_in: float = _smooth01((p - 0.44) / 0.35)
+					elif p >= 0.44 and p < 0.74:
+						var tkt_in: float = _smooth01((p - 0.44) / 0.30)
 						ktmag.visible = (p > 0.46)
 						var ktinv: float = 1.0 - tkt_in
 						ktmag.position = ktmrp + Vector3(0.0, -0.17 * ktinv, 0.045 * ktinv)
@@ -1321,42 +1330,52 @@ func _animate_weapon_reload(w_id: String, p: float, is_tactical: bool = false) -
 						ktmag.visible = true
 						ktmag.position = ktmrp
 
-				if p >= 0.76 and p <= 0.84:
-					pos.y += sin(((p - 0.76) / 0.08) * PI) * 0.012
+				if p >= 0.70 and p <= 0.78:
+					pos.y += sin(((p - 0.70) / 0.08) * PI) * 0.012
 
 				# Keep Slide fully forward (no slide-lock release needed when round is chambered)
 				var ktslide: Node3D = get_cached_part("Slide")
 				if ktslide != null and _rest_pos.has("Slide"):
 					ktslide.position = _rest_pos["Slide"] as Vector3
 			else:
-				# Empty Reload: Drop Magazine -> Slam fresh Magazine -> Release locked Slide forward
-				var cant_k: float = _phase_trapezoid(p, 0.0, 0.16, 0.84, 1.0)
+				# v3.10.3 Empty Reload (Exact 1:1 fp_arms.glb Sync): Magazine out 0.18-0.44, in 0.44-0.73 (bump 0.71-0.77);
+				# Empty Slide stays locked back < 0.82, pull back 0.82-0.88, slam forward 0.88-0.93 (pulse 0.90-0.96)
+				var cant_k: float = _phase_trapezoid(p, 0.0, 0.16, 0.92, 1.0)
 				pos = Vector3(-0.022 * cant_k, 0.032 * cant_k, 0.012 * cant_k)
 				rot = Vector3(deg_to_rad(12.0) * cant_k, deg_to_rad(14.0) * cant_k, deg_to_rad(24.0) * cant_k)
 
 				var kmag: Node3D = get_cached_part("Magazine")
 				if kmag != null and _rest_pos.has("Magazine"):
 					var kmrp: Vector3 = _rest_pos["Magazine"] as Vector3
-					if p < 0.38:
-						var tk_out: float = _smooth01(p / 0.36)
-						kmag.visible = (p < 0.36)
+					if p >= 0.18 and p < 0.44:
+						var tk_out: float = _smooth01((p - 0.18) / 0.26)
+						kmag.visible = (p < 0.42)
 						kmag.position = kmrp + Vector3(0.0, -0.17 * tk_out, 0.045 * tk_out)
-					elif p >= 0.42 and p < 0.76:
-						var tk_in: float = _smooth01((p - 0.42) / 0.33)
-						kmag.visible = (p > 0.44)
+					elif p >= 0.44 and p < 0.73:
+						var tk_in: float = _smooth01((p - 0.44) / 0.29)
+						kmag.visible = (p > 0.46)
 						var kinv: float = 1.0 - tk_in
 						kmag.position = kmrp + Vector3(0.0, -0.17 * kinv, 0.045 * kinv)
 					else:
 						kmag.visible = true
 						kmag.position = kmrp
 
+				if p >= 0.71 and p <= 0.77:
+					pos.y += sin(((p - 0.71) / 0.06) * PI) * 0.012
+
 				var kslide: Node3D = get_cached_part("Slide")
 				if kslide != null and _rest_pos.has("Slide"):
 					var ksrp: Vector3 = _rest_pos["Slide"] as Vector3
-					var slide_w: float = 1.0 if p < 0.78 else (1.0 - _smooth01((p - 0.78) / 0.14))
+					var slide_w: float = 0.0
+					if p < 0.82:
+						slide_w = 1.0
+					elif p < 0.88:
+						slide_w = lerpf(1.0, 1.08, _smooth01((p - 0.82) / 0.06))
+					elif p <= 0.93:
+						slide_w = lerpf(1.08, 0.0, _smooth01((p - 0.88) / 0.05))
 					kslide.position = ksrp + Vector3(0.0, 0.0, 0.038 * slide_w)
-					if p >= 0.88 and p <= 0.96:
-						pos.z -= sin(((p - 0.88) / 0.08) * PI) * 0.012
+					if p >= 0.90 and p <= 0.96:
+						pos.z -= sin(((p - 0.90) / 0.06) * PI) * 0.012
 
 		_:
 			var curve: float = pow(sin(p * PI), 0.85)

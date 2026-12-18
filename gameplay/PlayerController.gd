@@ -129,6 +129,7 @@ var _active_ping_timer: float = 0.0
 # Mortar input lock & ADS single source of truth
 var _mortar_active: bool = false
 var _mortar_fire_lockout: bool = false
+var _auto_ads_from_fire: bool = false
 var _level_builder: Node = null
 var _mortar_designator: MortarDesignator = null
 
@@ -293,6 +294,7 @@ func _exit_tree() -> void:
 	_touch_lean_right_held = false
 	_touch_lean_from_state = false
 	_kb_lean_active = false
+	_auto_ads_from_fire = false
 	_sim_gyro_active = false
 	_sim_gyro_vec = Vector3.ZERO
 	_was_on_floor = true
@@ -502,11 +504,24 @@ func set_simulated_input(move_vec: Vector2, sprint: bool, crouch: bool, fire: bo
 	_sim_fire = fire
 	_sim_ads = ads
 	if is_instance_valid(weapon_system) and not is_downed and not _mortar_active and stance != GameConstants.Stance.BANDAGING:
+		var auto_ads_enabled: bool = _get_prop_bool(_state(), "auto_ads_on_fire", true)
+		var can_auto_ads: bool = (
+			auto_ads_enabled
+			and fire
+			and stance != GameConstants.Stance.VAULTING
+			and stance != GameConstants.Stance.DRAGGING_ALLY
+			and not weapon_system.is_reloading
+			and not weapon_system.is_drawing_weapon()
+		)
+		if can_auto_ads:
+			_is_sprinting = false
+		_auto_ads_from_fire = can_auto_ads and not ads
+		var eff_ads: bool = (ads or _auto_ads_from_fire) and not weapon_system.is_reloading and not _is_sprinting
 		_prev_want_fire = fire
-		_prev_want_ads = ads
-		is_ads = ads and not weapon_system.is_reloading and not _is_sprinting
+		_prev_want_ads = eff_ads
+		is_ads = eff_ads
 		weapon_system.set_firing(fire)
-		weapon_system.set_ads(ads)
+		weapon_system.set_ads(eff_ads)
 
 
 func clear_simulated_input() -> void:
@@ -518,6 +533,7 @@ func clear_simulated_input() -> void:
 	_sim_fire = false
 	_sim_ads = false
 	_sim_interact = false
+	_auto_ads_from_fire = false
 
 
 func trigger_simulated_jump() -> void:
@@ -586,6 +602,10 @@ func is_sprinting() -> bool:
 	return _is_sprinting
 
 
+func is_auto_ads_from_fire() -> bool:
+	return _auto_ads_from_fire
+
+
 func is_prone() -> bool:
 	return stance == GameConstants.Stance.PRONE
 
@@ -646,6 +666,7 @@ func revive_player(by_callsign: String = "MINH-33") -> void:
 	_crouch_toggled = false
 	_is_sprinting = false
 	_touch_ads_held = false
+	_auto_ads_from_fire = false
 	_manual_lean_dir = 0
 	_touch_lean_left_held = false
 	_touch_lean_right_held = false
@@ -1009,17 +1030,36 @@ func _process_locomotion(delta: float) -> void:
 		velocity.y = -0.1
 
 	# Resolve tactical sprint state (strictly stamina-gated; blocked in crouch/prone/ADS/bandage/drag)
+	var want_fire_now: bool = false
+	if _use_simulated_input:
+		want_fire_now = _sim_fire
+	else:
+		want_fire_now = (InputMap.has_action("fire") and Input.is_action_pressed("fire")) or _touch_firing
+	if _mortar_fire_lockout:
+		want_fire_now = false
+	var auto_ads_breaks_sprint: bool = (
+		want_fire_now
+		and _get_prop_bool(_state(), "auto_ads_on_fire", true)
+		and not is_downed
+		and not _mortar_active
+		and not is_dragging
+		and not is_bandaging_now
+		and is_instance_valid(weapon_system)
+		and not weapon_system.is_reloading
+		and not weapon_system.is_drawing_weapon()
+	)
 	var can_sprint: bool = (
 		sprint_intent
 		and not is_dragging
 		and not is_bandaging_now
 		and not is_ads
+		and not auto_ads_breaks_sprint
 		and stance == GameConstants.Stance.STANDING
 		and current_stamina > 4.0
 		and is_on_floor()
 	)
 	_is_sprinting = can_sprint
-	if _is_sprinting and (_touch_ads or is_ads):
+	if _is_sprinting and (_touch_ads or is_ads or _auto_ads_from_fire):
 		_force_drop_ads()
 	_update_stamina(delta, _is_sprinting)
 
@@ -2210,8 +2250,9 @@ func force_drop_ads() -> void:
 
 
 func _force_drop_ads() -> void:
-	var had_ads: bool = _touch_ads or is_ads or _prev_want_ads
+	var had_ads: bool = _touch_ads or is_ads or _prev_want_ads or _auto_ads_from_fire
 	_touch_ads = false
+	_auto_ads_from_fire = false
 	is_ads = false
 	_prev_want_ads = false
 	var w_id: String = GameConstants.WEAPON_AKM
@@ -2247,13 +2288,13 @@ func _sync_weapon_controls() -> void:
 	weapon_system.set_actions_blocked(blocked)
 
 	var want_fire: bool = false
-	var want_ads: bool = false
+	var manual_ads: bool = false
 	if _use_simulated_input:
 		want_fire = _sim_fire
-		want_ads = _sim_ads
+		manual_ads = _sim_ads
 	else:
 		want_fire = (InputMap.has_action("fire") and Input.is_action_pressed("fire")) or _touch_firing
-		want_ads = (InputMap.has_action("ads") and Input.is_action_pressed("ads")) or _touch_ads or _touch_ads_held
+		manual_ads = (InputMap.has_action("ads") and Input.is_action_pressed("ads")) or _touch_ads or _touch_ads_held
 
 	if _mortar_fire_lockout:
 		if not want_fire:
@@ -2261,12 +2302,27 @@ func _sync_weapon_controls() -> void:
 		else:
 			want_fire = false
 
+	var auto_ads_enabled: bool = _get_prop_bool(_state(), "auto_ads_on_fire", true)
 	var reloading_now: bool = weapon_system.is_reloading
+	var swapping_now: bool = weapon_system.is_drawing_weapon()
+	var can_auto_ads: bool = (
+		auto_ads_enabled
+		and want_fire
+		and not blocked
+		and not reloading_now
+		and not swapping_now
+	)
+	if can_auto_ads:
+		_is_sprinting = false
+
 	if blocked or _is_sprinting or reloading_now:
-		if _touch_ads or is_ads or _prev_want_ads:
+		if _touch_ads or is_ads or _prev_want_ads or _auto_ads_from_fire:
 			_force_drop_ads()
+		_auto_ads_from_fire = false
 		is_ads = false
 	else:
+		_auto_ads_from_fire = can_auto_ads and not manual_ads
+		var want_ads: bool = manual_ads or _auto_ads_from_fire
 		is_ads = want_ads
 		if is_ads != _prev_want_ads:
 			_prev_want_ads = is_ads
@@ -2517,7 +2573,28 @@ func _on_touch_ads_toggled() -> void:
 func _on_touch_ads_state(is_holding: bool) -> void:
 	_touch_ads_held = is_holding
 	if not is_holding:
-		_force_drop_ads()
+		_touch_ads = false
+		var sustained_by_fire: bool = (
+			_auto_ads_from_fire
+			or (
+				_touch_firing
+				and _get_prop_bool(_state(), "auto_ads_on_fire", true)
+				and not is_downed
+				and not _mortar_active
+				and stance != GameConstants.Stance.BANDAGING
+				and stance != GameConstants.Stance.VAULTING
+				and stance != GameConstants.Stance.DRAGGING_ALLY
+				and is_instance_valid(weapon_system)
+				and not weapon_system.is_reloading
+				and not weapon_system.is_drawing_weapon()
+			)
+		)
+		if sustained_by_fire:
+			_auto_ads_from_fire = true
+			is_ads = true
+			_prev_want_ads = true
+		else:
+			_force_drop_ads()
 		return
 	if is_downed or _mortar_active or stance == GameConstants.Stance.BANDAGING or stance == GameConstants.Stance.VAULTING or stance == GameConstants.Stance.DRAGGING_ALLY:
 		_touch_ads_held = false

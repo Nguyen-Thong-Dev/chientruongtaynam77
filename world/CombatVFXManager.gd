@@ -2,14 +2,19 @@ class_name CombatVFXManager
 extends Node3D
 
 # High-Performance Pooled Combat VFX Manager (60 FPS Mobile Forward/Metal Budget)
-# Calibrated for ACES Filmic + Poly Haven HDRIs:
+# Calibrated for ACES Filmic + Poly Haven HDRIs (v3.10.3 Volumetric VFX Upgrade):
+# - Volumetric shader-driven 3D muzzle flash crowns (res://assets/shaders/muzzle_flash.gdshader)
 # - Authentic 9-material surface impact matrix (DIRT, WOOD, BRICK, SANDBAG, METAL, FLESH, WATER, ROCK, FOLIAGE)
+# - Single-draw-call pooled MultiMeshInstance3D jagged organic debris shards (MAX_DEBRIS = 72, ArrayMesh)
+# - Single-draw-call pooled MultiMeshInstance3D velocity-aligned incandescent streak sparks (MAX_SPARKS = 64, ArrayMesh)
+# - Single-draw-call pooled MultiMeshInstance3D 5-layer explosion rising smoke columns (MAX_SMOKE_PUFFS = 72)
 # - Single-draw-call pooled MultiMeshInstance3D persistent bullet decals (MAX_DECALS = 48)
 # - Single-draw-call pooled MultiMeshInstance3D ejected brass shell casings (MAX_SHELLS = 36)
-# - Single-draw-call pooled MultiMeshInstance3D incandescent ricochet sparks & cordite smoke wisps
-# - B41 RPG-7 backblast cone, natural ballistic tracer cadence (zero laser spam), and zero-leak teardown.
+# - Single-draw-call pooled MultiMeshInstance3D cordite & surface dust wisps (MAX_WISPS = 64)
+# - B41 RPG-7 backblast cone, natural ballistic tracer cadence, zero parachute flares, and zero-leak teardown.
 
 const VOLUMETRIC_SMOKE_SHADER: Shader = preload("res://assets/shaders/volumetric_smoke.gdshader")
+const MUZZLE_FLASH_SHADER: Shader = preload("res://assets/shaders/muzzle_flash.gdshader")
 
 const MAX_TRACERS: int = 36
 const MAX_MUZZLE_FLASHES: int = 16
@@ -19,10 +24,11 @@ const MAX_ACTIVE_BLAST_LIGHTS: int = 4
 const MAX_SMOKE_SCREENS: int = 6
 const SMOKE_PUFFS_PER_SCREEN: int = 7
 const MAX_DEBRIS: int = 72
-const MAX_SPARKS: int = 48
+const MAX_SPARKS: int = 64
+const MAX_SMOKE_PUFFS: int = 72
 const MAX_DECALS: int = 48
 const MAX_SHELLS: int = 36
-const MAX_WISPS: int = 48
+const MAX_WISPS: int = 64
 
 const GRAVITY: float = 16.8
 const SHELL_GRAVITY: float = 9.8
@@ -45,12 +51,15 @@ class TracerSlot extends RefCounted:
 
 class MuzzleFlashSlot extends RefCounted:
 	var mesh: MeshInstance3D
+	var mat: ShaderMaterial
 	var active: bool = false
 	var age: float = 0.0
 	var max_age: float = 0.048
 	var pos: Vector3 = Vector3.ZERO
 	var orient: Basis = Basis.IDENTITY
 	var base_scale: float = 1.0
+	var peak_intensity: float = 1.25
+	var seed_val: float = 0.0
 
 
 class ImpactSlot extends RefCounted:
@@ -90,6 +99,9 @@ class ExplosionSlot extends RefCounted:
 	var column_delays: Array[float] = []
 	var flash_light: OmniLight3D
 	var scorch_mesh: MeshInstance3D
+	var shockwave_mesh: MeshInstance3D
+	var shockwave_mat: StandardMaterial3D
+	var shockwave_dur: float = 0.56
 
 
 class SmokeScreenSlot extends RefCounted:
@@ -116,7 +128,7 @@ class DebrisSlot extends RefCounted:
 	var scale_vec: Vector3 = Vector3.ONE
 	var color: Color = Color(0.35, 0.22, 0.14, 1.0)
 	var ground_y: float = 0.0
-	var bounced: bool = false
+	var bounce_count: int = 0
 	var is_leaf: bool = false
 	var flutter_phase: float = 0.0
 	var flutter_freq: float = 4.5
@@ -129,10 +141,31 @@ class SparkSlot extends RefCounted:
 	var max_age: float = 0.22
 	var pos: Vector3 = Vector3.ZERO
 	var vel: Vector3 = Vector3.ZERO
+	var last_dir: Vector3 = Vector3.UP
 	var scale_vec: Vector3 = Vector3(0.016, 0.016, 0.26)
+	var length_mult: float = 0.032
 	var color: Color = Color(1.0, 0.85, 0.42, 1.0)
+	var cool_color: Color = Color(0.95, 0.26, 0.04, 1.0)
 	var ground_y: float = 0.0
 	var bounced: bool = false
+	var grav_scale: float = 0.85
+
+
+class ExplosionSmokeSlot extends RefCounted:
+	var active: bool = false
+	var age: float = 0.0
+	var max_age: float = 2.6
+	var pos: Vector3 = Vector3.ZERO
+	var vel: Vector3 = Vector3.ZERO
+	var accel_y: float = 0.85
+	var drag: float = 1.45
+	var start_scale: float = 0.55
+	var end_scale: float = 3.2
+	var aspect_y: float = 1.0
+	var hot_color: Color = Color(1.45, 0.52, 0.10, 0.88)
+	var cool_color: Color = Color(0.08, 0.075, 0.070, 0.84)
+	var cool_time: float = 0.55
+	var peak_alpha: float = 0.84
 
 
 class DecalSlot extends RefCounted:
@@ -175,22 +208,26 @@ var _muzzle_mesh: ArrayMesh = null
 var _puff_sphere_mesh: SphereMesh = null
 var _fireball_sphere_mesh: SphereMesh = null
 var _scorch_disc_mesh: CylinderMesh = null
-var _debris_box_mesh: BoxMesh = null
-var _spark_box_mesh: BoxMesh = null
+var _shockwave_ring_mesh: ArrayMesh = null
+var _debris_shard_mesh: ArrayMesh = null
+var _spark_streak_mesh: ArrayMesh = null
+var _smoke_quad_mesh: QuadMesh = null
 var _decal_quad_mesh: QuadMesh = null
 var _shell_cyl_mesh: CylinderMesh = null
 var _wisp_quad_mesh: QuadMesh = null
 
 var _decal_texture: ImageTexture = null
 var _wisp_texture: ImageTexture = null
+var _smoke_puff_texture: ImageTexture = null
 
 var _mat_tracer_vn: StandardMaterial3D = null
 var _mat_tracer_kr: StandardMaterial3D = null
 var _mat_tracer_rocket: StandardMaterial3D = null
-var _mat_muzzle_flash: StandardMaterial3D = null
+var _mat_muzzle_flash: ShaderMaterial = null
 var _mat_scorch: StandardMaterial3D = null
 var _mat_debris: StandardMaterial3D = null
 var _mat_spark: StandardMaterial3D = null
+var _mat_smoke_puff: StandardMaterial3D = null
 var _mat_decal: StandardMaterial3D = null
 var _mat_shell: StandardMaterial3D = null
 var _mat_wisp: StandardMaterial3D = null
@@ -203,6 +240,7 @@ var _explosions: Array[ExplosionSlot] = []
 var _smoke_screens: Array[SmokeScreenSlot] = []
 var _debris_slots: Array[DebrisSlot] = []
 var _spark_slots: Array[SparkSlot] = []
+var _smoke_slots: Array[ExplosionSmokeSlot] = []
 var _decal_slots: Array[DecalSlot] = []
 var _shell_slots: Array[ShellSlot] = []
 var _wisp_slots: Array[WispSlot] = []
@@ -211,6 +249,8 @@ var _debris_multimesh_node: MultiMeshInstance3D = null
 var _debris_multimesh: MultiMesh = null
 var _spark_multimesh_node: MultiMeshInstance3D = null
 var _spark_multimesh: MultiMesh = null
+var _smoke_multimesh_node: MultiMeshInstance3D = null
+var _smoke_multimesh: MultiMesh = null
 var _decal_multimesh_node: MultiMeshInstance3D = null
 var _decal_multimesh: MultiMesh = null
 var _shell_multimesh_node: MultiMeshInstance3D = null
@@ -225,6 +265,7 @@ var _explosion_cursor: int = 0
 var _smoke_cursor: int = 0
 var _debris_cursor: int = 0
 var _spark_cursor: int = 0
+var _smoke_puff_cursor: int = 0
 var _decal_cursor: int = 0
 var _shell_cursor: int = 0
 var _wisp_cursor: int = 0
@@ -235,6 +276,10 @@ var _vfx_density_scale: float = 1.0
 
 
 func _ready() -> void:
+	if not is_in_group("combat_vfx"):
+		add_to_group("combat_vfx")
+	if not is_in_group("vfx_manager"):
+		add_to_group("vfx_manager")
 	_ensure_pools()
 	_sync_vfx_density_from_state()
 	_connect_event_bus()
@@ -301,6 +346,12 @@ func _release_pools() -> void:
 	_spark_multimesh_node = null
 	_spark_multimesh = null
 
+	if is_instance_valid(_smoke_multimesh_node):
+		_smoke_multimesh_node.multimesh = null
+		_smoke_multimesh_node.queue_free()
+	_smoke_multimesh_node = null
+	_smoke_multimesh = null
+
 	if is_instance_valid(_decal_multimesh_node):
 		_decal_multimesh_node.multimesh = null
 		_decal_multimesh_node.queue_free()
@@ -319,6 +370,25 @@ func _release_pools() -> void:
 	_wisp_multimesh_node = null
 	_wisp_multimesh = null
 
+	for mf in _muzzle_flashes:
+		mf.mat = null
+		mf.mesh = null
+	for imp in _impacts:
+		imp.mat = null
+		imp.mesh = null
+	for ex in _explosions:
+		ex.fireball_mesh = null
+		ex.fireball_mat = null
+		ex.column_meshes.clear()
+		ex.column_mats.clear()
+		ex.flash_light = null
+		ex.scorch_mesh = null
+		ex.shockwave_mesh = null
+		ex.shockwave_mat = null
+	for sm in _smoke_screens:
+		sm.puff_meshes.clear()
+		sm.puff_mats.clear()
+
 	_tracers.clear()
 	_muzzle_flashes.clear()
 	_impacts.clear()
@@ -326,6 +396,7 @@ func _release_pools() -> void:
 	_smoke_screens.clear()
 	_debris_slots.clear()
 	_spark_slots.clear()
+	_smoke_slots.clear()
 	_decal_slots.clear()
 	_shell_slots.clear()
 	_wisp_slots.clear()
@@ -335,14 +406,17 @@ func _release_pools() -> void:
 	_puff_sphere_mesh = null
 	_fireball_sphere_mesh = null
 	_scorch_disc_mesh = null
-	_debris_box_mesh = null
-	_spark_box_mesh = null
+	_shockwave_ring_mesh = null
+	_debris_shard_mesh = null
+	_spark_streak_mesh = null
+	_smoke_quad_mesh = null
 	_decal_quad_mesh = null
 	_shell_cyl_mesh = null
 	_wisp_quad_mesh = null
 
 	_decal_texture = null
 	_wisp_texture = null
+	_smoke_puff_texture = null
 
 	_mat_tracer_vn = null
 	_mat_tracer_kr = null
@@ -351,6 +425,7 @@ func _release_pools() -> void:
 	_mat_scorch = null
 	_mat_debris = null
 	_mat_spark = null
+	_mat_smoke_puff = null
 	_mat_decal = null
 	_mat_shell = null
 	_mat_wisp = null
@@ -362,6 +437,7 @@ func _release_pools() -> void:
 	_smoke_cursor = 0
 	_debris_cursor = 0
 	_spark_cursor = 0
+	_smoke_puff_cursor = 0
 	_decal_cursor = 0
 	_shell_cursor = 0
 	_wisp_cursor = 0
@@ -424,6 +500,7 @@ func _ensure_pools() -> void:
 	_init_smoke_screen_pool()
 	_init_debris_pool()
 	_init_spark_pool()
+	_init_smoke_puff_pool()
 	_init_decal_pool()
 	_init_shell_pool()
 	_init_wisp_pool()
@@ -431,9 +508,11 @@ func _ensure_pools() -> void:
 
 func _build_shared_meshes_and_materials() -> void:
 	_tracer_mesh = _create_tracer_streak_mesh()
-	_muzzle_mesh = _create_muzzle_star_mesh()
+	_muzzle_mesh = _create_muzzle_volumetric_mesh()
+	_shockwave_ring_mesh = _create_shockwave_ring_mesh()
 	_decal_texture = _create_bullet_decal_texture()
 	_wisp_texture = _create_soft_wisp_texture()
+	_smoke_puff_texture = _create_billow_smoke_texture()
 
 	_puff_sphere_mesh = SphereMesh.new()
 	_puff_sphere_mesh.radius = 0.5
@@ -479,13 +558,8 @@ func _build_shared_meshes_and_materials() -> void:
 	_mat_tracer_rocket.vertex_color_use_as_albedo = true
 	_mat_tracer_rocket.albedo_color = Color(4.9, 2.05, 0.46, 0.96)
 
-	# Crisp HDR Muzzle Flash Star Material (vertex-faded tips for photorealistic snap)
-	_mat_muzzle_flash = StandardMaterial3D.new()
-	_mat_muzzle_flash.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mat_muzzle_flash.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_mat_muzzle_flash.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_mat_muzzle_flash.vertex_color_use_as_albedo = true
-	_mat_muzzle_flash.albedo_color = Color(4.8, 3.05, 0.98, 0.90)
+	# Volumetric Procedural Muzzle Flash ShaderMaterial (res://assets/shaders/muzzle_flash.gdshader)
+	_mat_muzzle_flash = _create_muzzle_flash_shader_mat()
 
 	# Dark Charred Ground Scorch Mark Material
 	_mat_scorch = StandardMaterial3D.new()
@@ -519,33 +593,289 @@ func _create_tracer_streak_mesh() -> ArrayMesh:
 	return st.commit()
 
 
-func _create_muzzle_star_mesh() -> ArrayMesh:
+func _create_muzzle_flash_shader_mat(seed_val: float = 0.0) -> ShaderMaterial:
+	var mat: ShaderMaterial = ShaderMaterial.new()
+	mat.shader = MUZZLE_FLASH_SHADER
+	mat.set_shader_parameter("u_flash_intensity", 1.0)
+	mat.set_shader_parameter("u_seed", seed_val)
+	mat.set_shader_parameter("u_core_color", Color(5.2, 4.5, 2.8, 1.0))
+	mat.set_shader_parameter("u_outer_color", Color(3.2, 1.15, 0.18, 1.0))
+	return mat
+
+
+func _create_muzzle_volumetric_mesh() -> ArrayMesh:
+	# UV-mapped multi-card 3D volumetric flame crown (20 triangles total):
+	# - 3 crossed longitudinal flame tongues along -Z (UV midpoint sits at barrel blast core z=-0.10)
+	# - 2 offset front-facing radial gas-port crowns (full 360-deg thickness head-on)
+	# - 2 angled side compensator gas-port petals
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	var col_core: Color = Color(1.0, 0.96, 0.88, 1.0)
-	var col_mid: Color = Color(0.88, 0.62, 0.28, 0.72)
-	var col_tip: Color = Color(0.28, 0.10, 0.02, 0.0)
+	var fin_angles: Array[float] = [0.0, PI / 3.0, 2.0 * PI / 3.0]
+	var z_rear: float = 0.045
+	var z_core: float = -0.105
+	var z_tip: float = -0.52
+	var hw_rear: float = 0.125
+	var hw_core: float = 0.155
+	var hw_tip: float = 0.165
 
-	# Forward 3D flame tongue along -Z (2 perpendicular tapered fins)
-	var f_len: float = 0.44
-	var f_rad: float = 0.105
-	var f_mid: float = -0.14
-	_add_colored_tri(st, Vector3.ZERO, col_core, Vector3(-f_rad, 0.0, f_mid), col_mid, Vector3(0.0, 0.0, -f_len), col_tip)
-	_add_colored_tri(st, Vector3.ZERO, col_core, Vector3(0.0, 0.0, -f_len), col_tip, Vector3(f_rad, 0.0, f_mid), col_mid)
-	_add_colored_tri(st, Vector3.ZERO, col_core, Vector3(0.0, -f_rad, f_mid), col_mid, Vector3(0.0, 0.0, -f_len), col_tip)
-	_add_colored_tri(st, Vector3.ZERO, col_core, Vector3(0.0, 0.0, -f_len), col_tip, Vector3(0.0, f_rad, f_mid), col_mid)
+	for ang in fin_angles:
+		var cx: float = cos(ang)
+		var sy: float = sin(ang)
+		var r_a: Vector3 = Vector3(-cx * hw_rear, -sy * hw_rear, z_rear)
+		var r_b: Vector3 = Vector3(cx * hw_rear, sy * hw_rear, z_rear)
+		var c_a: Vector3 = Vector3(-cx * hw_core, -sy * hw_core, z_core)
+		var c_b: Vector3 = Vector3(cx * hw_core, sy * hw_core, z_core)
+		var t_a: Vector3 = Vector3(-cx * hw_tip, -sy * hw_tip, z_tip)
+		var t_b: Vector3 = Vector3(cx * hw_tip, sy * hw_tip, z_tip)
 
-	# Crisp front-facing 4-point star flare (XY plane)
-	var s_out: float = 0.25
-	var s_in: float = 0.046
-	var z_off: float = -0.05
-	_add_colored_tri(st, Vector3(0.0, s_in, z_off), col_core, Vector3(s_out, 0.0, z_off), col_tip, Vector3(0.0, -s_in, z_off), col_core)
-	_add_colored_tri(st, Vector3(0.0, -s_in, z_off), col_core, Vector3(-s_out, 0.0, z_off), col_tip, Vector3(0.0, s_in, z_off), col_core)
-	_add_colored_tri(st, Vector3(-s_in, 0.0, z_off), col_core, Vector3(0.0, s_out, z_off), col_tip, Vector3(s_in, 0.0, z_off), col_core)
-	_add_colored_tri(st, Vector3(s_in, 0.0, z_off), col_core, Vector3(0.0, -s_out, z_off), col_tip, Vector3(-s_in, 0.0, z_off), col_core)
+		# Rear wrap into barrel exit (v=0.04..0.50) & long forward fiery flame tongue (v=0.50..0.98)
+		_add_uv_quad(st, r_a, Vector2(0.02, 0.04), r_b, Vector2(0.98, 0.04), c_b, Vector2(0.98, 0.50), c_a, Vector2(0.02, 0.50))
+		_add_uv_quad(st, c_a, Vector2(0.02, 0.50), c_b, Vector2(0.98, 0.50), t_b, Vector2(0.98, 0.98), t_a, Vector2(0.02, 0.98))
+
+	# Front-facing radial gas-port crown cards (2 offset rotated planes)
+	var crown_specs: Array = [
+		{"z": -0.042, "rad": 0.275, "rot": 0.0},
+		{"z": -0.095, "rad": 0.215, "rot": 0.62},
+	]
+	for spec_v in crown_specs:
+		var spec: Dictionary = spec_v as Dictionary
+		var zc: float = float(spec["z"])
+		var cr: float = float(spec["rad"])
+		var rot: float = float(spec["rot"])
+		var ux: Vector3 = Vector3(cos(rot) * cr, sin(rot) * cr, 0.0)
+		var uy: Vector3 = Vector3(-sin(rot) * cr, cos(rot) * cr, 0.0)
+		var center: Vector3 = Vector3(0.0, 0.0, zc)
+		_add_uv_quad(
+			st,
+			center - ux - uy, Vector2(0.0, 0.0),
+			center + ux - uy, Vector2(1.0, 0.0),
+			center + ux + uy, Vector2(1.0, 1.0),
+			center - ux + uy, Vector2(0.0, 1.0)
+		)
+
+	# 2 Diagonal side compensator gas-port flame jets
+	for side_sign in [-1.0, 1.0]:
+		var sx: float = float(side_sign)
+		var side_dir: Vector3 = Vector3(sx * 0.78, 0.16, -0.60).normalized()
+		var side_up: Vector3 = Vector3(0.0, 1.0, 0.0)
+		var side_right: Vector3 = side_dir.cross(side_up).normalized()
+		var p_base: Vector3 = Vector3(sx * 0.015, 0.0, -0.045)
+		var p_end: Vector3 = p_base + side_dir * 0.29
+		var jw: float = 0.115
+		_add_uv_quad(
+			st,
+			p_base - side_right * jw, Vector2(0.02, 0.06),
+			p_base + side_right * jw, Vector2(0.98, 0.06),
+			p_end + side_right * (jw * 1.15), Vector2(0.98, 0.96),
+			p_end - side_right * (jw * 1.15), Vector2(0.02, 0.96)
+		)
 
 	return st.commit()
+
+
+func _create_debris_shard_mesh() -> ArrayMesh:
+	# Asymmetric jagged 12-face irregular stone/brick/shrapnel wedge ArrayMesh (ZERO BoxMesh).
+	# Sharp fractured angles, uneven ridges, explicit outward faceted normals & subtle facet shading.
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var v_front: Vector3 = Vector3(0.018, 0.014, 0.118)
+	var v_back: Vector3 = Vector3(-0.024, -0.018, -0.092)
+	var ring: Array[Vector3] = [
+		Vector3(0.016, 0.064, -0.036),   # dorsal fractured spine
+		Vector3(0.088, 0.036, 0.028),    # sharp upper-right ridge
+		Vector3(0.062, -0.044, -0.024),  # chipped lower-right bevel
+		Vector3(-0.012, -0.058, 0.034),  # deep irregular bottom keel
+		Vector3(-0.094, -0.016, -0.012), # jagged wide left fin
+		Vector3(-0.056, 0.052, 0.018),   # high upper-left fracture crest
+	]
+
+	var centroid: Vector3 = (v_front + v_back)
+	for rv in ring:
+		centroid += rv
+	centroid /= float(ring.size() + 2)
+
+	var front_shades: Array[float] = [1.04, 0.94, 0.82, 0.86, 0.98, 1.02]
+	var back_shades: Array[float] = [0.92, 0.84, 0.78, 0.80, 0.90, 0.96]
+
+	var n_ring: int = ring.size()
+	for i in range(n_ring):
+		var a: Vector3 = ring[i]
+		var b: Vector3 = ring[(i + 1) % n_ring]
+		_add_faceted_tri(st, v_front, a, b, centroid, front_shades[i])
+		_add_faceted_tri(st, v_back, b, a, centroid, back_shades[i])
+
+	return st.commit()
+
+
+func _create_spark_streak_mesh() -> ArrayMesh:
+	# Tapered 8-face 3D incandescent diamond/needle streak oriented along -Z (ZERO BoxMesh).
+	# Blinding white-hot leading tip at z=-0.50, glowing core shoulder at z=-0.22, fading tail at z=+0.50.
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var p_head: Vector3 = Vector3(0.0, 0.0, -0.50)
+	var p_tail: Vector3 = Vector3(0.0, 0.0, 0.50)
+	var shoulder: Array[Vector3] = [
+		Vector3(0.50, 0.0, -0.22),
+		Vector3(0.0, -0.50, -0.22),
+		Vector3(-0.50, 0.0, -0.22),
+		Vector3(0.0, 0.50, -0.22),
+	]
+
+	var col_head: Color = Color(1.0, 0.99, 0.94, 1.0)
+	var col_core: Color = Color(1.0, 0.90, 0.66, 1.0)
+	var col_tail: Color = Color(0.24, 0.06, 0.01, 0.0)
+
+	for i in range(4):
+		var s0: Vector3 = shoulder[i]
+		var s1: Vector3 = shoulder[(i + 1) % 4]
+		_add_colored_tri(st, p_head, col_head, s0, col_core, s1, col_core)
+		_add_colored_tri(st, s0, col_core, p_tail, col_tail, s1, col_core)
+
+	return st.commit()
+
+
+func _create_shockwave_ring_mesh() -> ArrayMesh:
+	# Smooth 24-segment tapered ground-level dust shockwave annulus in XZ plane (0 alpha at inner & outer rims).
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var segs: int = 24
+	var r_in: float = 0.42
+	var r_mid: float = 0.78
+	var r_out: float = 1.00
+
+	var col_in: Color = Color(0.76, 0.60, 0.44, 0.0)
+	var col_mid: Color = Color(0.88, 0.72, 0.54, 0.85)
+	var col_out: Color = Color(0.70, 0.54, 0.38, 0.0)
+
+	for i in range(segs):
+		var a0: float = (float(i) / float(segs)) * TAU
+		var a1: float = (float(i + 1) / float(segs)) * TAU
+		var c0: float = cos(a0)
+		var s0: float = sin(a0)
+		var c1: float = cos(a1)
+		var s1: float = sin(a1)
+
+		var in0: Vector3 = Vector3(c0 * r_in, 0.02, s0 * r_in)
+		var in1: Vector3 = Vector3(c1 * r_in, 0.02, s1 * r_in)
+		var mid0: Vector3 = Vector3(c0 * r_mid, 0.14, s0 * r_mid)
+		var mid1: Vector3 = Vector3(c1 * r_mid, 0.14, s1 * r_mid)
+		var out0: Vector3 = Vector3(c0 * r_out, 0.01, s0 * r_out)
+		var out1: Vector3 = Vector3(c1 * r_out, 0.01, s1 * r_out)
+
+		# Inner rising slope
+		_add_colored_tri(st, in0, col_in, mid0, col_mid, mid1, col_mid)
+		_add_colored_tri(st, in0, col_in, mid1, col_mid, in1, col_in)
+		# Outer trailing dust crest
+		_add_colored_tri(st, mid0, col_mid, out0, col_out, out1, col_out)
+		_add_colored_tri(st, mid0, col_mid, out1, col_out, mid1, col_mid)
+
+	return st.commit()
+
+
+func _create_billow_smoke_texture() -> ImageTexture:
+	# Procedural 64x64 RGBA dense multi-lobe billowing explosion cloud texture (zero hard card borders).
+	var sz: int = 64
+	var img: Image = Image.create_empty(sz, sz, false, Image.FORMAT_RGBA8)
+	var half: float = float(sz - 1) * 0.5
+
+	var lobes: Array[Vector3] = [
+		Vector3(0.0, 0.0, 0.62),
+		Vector3(-0.24, -0.14, 0.44),
+		Vector3(0.25, -0.10, 0.43),
+		Vector3(-0.18, 0.22, 0.42),
+		Vector3(0.20, 0.21, 0.40),
+	]
+
+	for y in range(sz):
+		var dy: float = (float(y) - half) / half
+		for x in range(sz):
+			var dx: float = (float(x) - half) / half
+			var r_center: float = sqrt(dx * dx + dy * dy)
+			if r_center >= 0.98:
+				img.set_pixel(x, y, Color(1.0, 1.0, 1.0, 0.0))
+				continue
+
+			var density: float = 0.0
+			for lb in lobes:
+				var ldx: float = dx - lb.x
+				var ldy: float = dy - lb.y
+				var lr: float = sqrt(ldx * ldx + ldy * ldy) / lb.z
+				if lr < 1.0:
+					var w: float = 1.0 - lr
+					density = maxf(density, w * w * (3.0 - 2.0 * w))
+
+			var ang: float = atan2(dy, dx)
+			var edge_warp: float = 0.88 + 0.07 * sin(ang * 5.0 + 0.4) + 0.05 * cos(ang * 8.0 - 1.1)
+			var bound_fade: float = clampf(1.0 - (r_center / edge_warp), 0.0, 1.0)
+			bound_fade = bound_fade * bound_fade * (3.0 - 2.0 * bound_fade)
+
+			var alpha: float = clampf(density * bound_fade, 0.0, 1.0)
+			var shade: float = clampf(0.76 + 0.24 * (1.0 - dy * 0.55) + 0.08 * density, 0.62, 1.0)
+			img.set_pixel(x, y, Color(shade, shade, shade, alpha))
+
+	return ImageTexture.create_from_image(img)
+
+
+func _add_uv_quad(
+	st: SurfaceTool,
+	p0: Vector3, uv0: Vector2,
+	p1: Vector3, uv1: Vector2,
+	p2: Vector3, uv2: Vector2,
+	p3: Vector3, uv3: Vector2
+) -> void:
+	st.set_color(Color.WHITE)
+	st.set_uv(uv0)
+	st.add_vertex(p0)
+	st.set_color(Color.WHITE)
+	st.set_uv(uv1)
+	st.add_vertex(p1)
+	st.set_color(Color.WHITE)
+	st.set_uv(uv2)
+	st.add_vertex(p2)
+
+	st.set_color(Color.WHITE)
+	st.set_uv(uv0)
+	st.add_vertex(p0)
+	st.set_color(Color.WHITE)
+	st.set_uv(uv2)
+	st.add_vertex(p2)
+	st.set_color(Color.WHITE)
+	st.set_uv(uv3)
+	st.add_vertex(p3)
+
+
+func _add_faceted_tri(
+	st: SurfaceTool,
+	a: Vector3,
+	b: Vector3,
+	c: Vector3,
+	centroid: Vector3,
+	shade: float
+) -> void:
+	var v1: Vector3 = b
+	var v2: Vector3 = c
+	var nrm: Vector3 = (v2 - a).cross(v1 - a)
+	var fc: Vector3 = (a + v1 + v2) / 3.0
+	if nrm.dot(fc - centroid) < 0.0:
+		var tmp: Vector3 = v1
+		v1 = v2
+		v2 = tmp
+		nrm = -nrm
+	var unit_n: Vector3 = nrm.normalized() if nrm.length_squared() > 0.0000001 else Vector3.UP
+	var col: Color = Color(shade, shade, shade, 1.0)
+	st.set_normal(unit_n)
+	st.set_color(col)
+	st.add_vertex(a)
+	st.set_normal(unit_n)
+	st.set_color(col)
+	st.add_vertex(v1)
+	st.set_normal(unit_n)
+	st.set_color(col)
+	st.add_vertex(v2)
 
 
 func _create_bullet_decal_texture() -> ImageTexture:
@@ -678,15 +1008,17 @@ func _init_muzzle_flash_pool() -> void:
 	add_child(container)
 	_pool_containers.append(container)
 	for i in range(MAX_MUZZLE_FLASHES):
+		var mat: ShaderMaterial = _create_muzzle_flash_shader_mat(float(i) * 3.17)
 		var mi: MeshInstance3D = MeshInstance3D.new()
 		mi.mesh = _muzzle_mesh
-		mi.material_override = _mat_muzzle_flash
+		mi.material_override = mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.visible = false
 		container.add_child(mi)
 
 		var slot: MuzzleFlashSlot = MuzzleFlashSlot.new()
 		slot.mesh = mi
+		slot.mat = mat
 		_muzzle_flashes.append(slot)
 
 
@@ -764,6 +1096,27 @@ func _init_explosion_pool() -> void:
 		container.add_child(scorch_mi)
 		slot.scorch_mesh = scorch_mi
 
+		# Layer 3: Rapidly expanding ground-level dust shockwave ring
+		var sw_mat: StandardMaterial3D = StandardMaterial3D.new()
+		sw_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		sw_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		sw_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		sw_mat.vertex_color_use_as_albedo = true
+		sw_mat.albedo_color = Color(0.92, 0.78, 0.62, 0.0)
+		sw_mat.roughness = 1.0
+		sw_mat.metallic = 0.0
+		sw_mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+		sw_mat.disable_receive_shadows = true
+
+		var sw_mi: MeshInstance3D = MeshInstance3D.new()
+		sw_mi.mesh = _shockwave_ring_mesh
+		sw_mi.material_override = sw_mat
+		sw_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sw_mi.visible = false
+		container.add_child(sw_mi)
+		slot.shockwave_mesh = sw_mi
+		slot.shockwave_mat = sw_mat
+
 		_explosions.append(slot)
 
 
@@ -798,21 +1151,21 @@ func _init_smoke_screen_pool() -> void:
 
 
 func _init_debris_pool() -> void:
-	_debris_box_mesh = BoxMesh.new()
-	_debris_box_mesh.size = Vector3(0.16, 0.10, 0.20)
+	_debris_shard_mesh = _create_debris_shard_mesh()
 
 	_mat_debris = StandardMaterial3D.new()
 	_mat_debris.vertex_color_use_as_albedo = true
-	_mat_debris.roughness = 0.88
-	_mat_debris.metallic = 0.08
+	_mat_debris.roughness = 0.86
+	_mat_debris.metallic = 0.12
 	_mat_debris.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_debris_box_mesh.material = _mat_debris
+	if _debris_shard_mesh != null and _debris_shard_mesh.get_surface_count() > 0:
+		_debris_shard_mesh.surface_set_material(0, _mat_debris)
 
 	_debris_multimesh = MultiMesh.new()
 	_debris_multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	_debris_multimesh.use_colors = true
 	_debris_multimesh.instance_count = MAX_DEBRIS
-	_debris_multimesh.mesh = _debris_box_mesh
+	_debris_multimesh.mesh = _debris_shard_mesh
 
 	var hidden_xform: Transform3D = _hidden_xform()
 	for i in range(MAX_DEBRIS):
@@ -830,27 +1183,28 @@ func _init_debris_pool() -> void:
 
 
 func _init_spark_pool() -> void:
-	_spark_box_mesh = BoxMesh.new()
-	_spark_box_mesh.size = Vector3(1.0, 1.0, 1.0)
+	_spark_streak_mesh = _create_spark_streak_mesh()
 
 	_mat_spark = StandardMaterial3D.new()
 	_mat_spark.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_mat_spark.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_mat_spark.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	_mat_spark.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_mat_spark.vertex_color_use_as_albedo = true
-	_mat_spark.albedo_color = Color(4.2, 3.6, 2.4, 1.0)
-	_spark_box_mesh.material = _mat_spark
+	_mat_spark.albedo_color = Color(4.6, 3.8, 2.4, 1.0)
+	if _spark_streak_mesh != null and _spark_streak_mesh.get_surface_count() > 0:
+		_spark_streak_mesh.surface_set_material(0, _mat_spark)
 
 	_spark_multimesh = MultiMesh.new()
 	_spark_multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	_spark_multimesh.use_colors = true
 	_spark_multimesh.instance_count = MAX_SPARKS
-	_spark_multimesh.mesh = _spark_box_mesh
+	_spark_multimesh.mesh = _spark_streak_mesh
 
 	var hidden_xform: Transform3D = _hidden_xform()
 	for i in range(MAX_SPARKS):
 		_spark_multimesh.set_instance_transform(i, hidden_xform)
-		_spark_multimesh.set_instance_color(i, Color(1.0, 0.85, 0.42, 1.0))
+		_spark_multimesh.set_instance_color(i, Color(1.0, 0.88, 0.52, 1.0))
 		_spark_slots.append(SparkSlot.new())
 
 	_spark_multimesh_node = MultiMeshInstance3D.new()
@@ -860,6 +1214,42 @@ func _init_spark_pool() -> void:
 	_spark_multimesh_node.custom_aabb = POOL_CULL_AABB
 	_spark_multimesh_node.visible = false
 	add_child(_spark_multimesh_node)
+
+
+func _init_smoke_puff_pool() -> void:
+	_smoke_quad_mesh = QuadMesh.new()
+	_smoke_quad_mesh.size = Vector2(1.0, 1.0)
+
+	_mat_smoke_puff = StandardMaterial3D.new()
+	_mat_smoke_puff.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_mat_smoke_puff.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_mat_smoke_puff.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_mat_smoke_puff.vertex_color_use_as_albedo = true
+	_mat_smoke_puff.albedo_texture = _smoke_puff_texture
+	_mat_smoke_puff.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	_mat_smoke_puff.billboard_keep_scale = true
+	_mat_smoke_puff.disable_receive_shadows = true
+	_smoke_quad_mesh.material = _mat_smoke_puff
+
+	_smoke_multimesh = MultiMesh.new()
+	_smoke_multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	_smoke_multimesh.use_colors = true
+	_smoke_multimesh.instance_count = MAX_SMOKE_PUFFS
+	_smoke_multimesh.mesh = _smoke_quad_mesh
+
+	var hidden_xform: Transform3D = _hidden_xform()
+	for i in range(MAX_SMOKE_PUFFS):
+		_smoke_multimesh.set_instance_transform(i, hidden_xform)
+		_smoke_multimesh.set_instance_color(i, Color(0.08, 0.075, 0.070, 0.0))
+		_smoke_slots.append(ExplosionSmokeSlot.new())
+
+	_smoke_multimesh_node = MultiMeshInstance3D.new()
+	_smoke_multimesh_node.name = "ExplosionSmokeMultiMesh"
+	_smoke_multimesh_node.multimesh = _smoke_multimesh
+	_smoke_multimesh_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_smoke_multimesh_node.custom_aabb = POOL_CULL_AABB
+	_smoke_multimesh_node.visible = false
+	add_child(_smoke_multimesh_node)
 
 
 func _init_decal_pool() -> void:
@@ -988,22 +1378,23 @@ func _on_weapon_fired(weapon_id: String, muzzle_pos: Vector3, direction: Vector3
 
 	var flash_scale: float = _weapon_flash_scale(wid_lower)
 
-	# B41 RPG-7 backblast cone behind launcher tube
-	if is_b41:
-		var rear_pos: Vector3 = muzzle_pos - dir * 1.15
-		spawn_backblast(rear_pos, -dir)
-	elif not is_ordnance:
-		# Eject metallic brass shell casing from right breech port on every ballistic shot
-		var right: Vector3 = dir.cross(Vector3.UP)
-		if right.length_squared() < 0.0001:
-			right = Vector3.RIGHT
-		else:
-			right = right.normalized()
-		var eject_origin: Vector3 = muzzle_pos - dir * 0.30 + right * 0.08
-		var eject_dir: Vector3 = (right * 0.88 + Vector3.UP * 0.42 - dir * 0.22).normalized()
-		spawn_shell_casing(eject_origin, eject_dir, wid_lower)
+	# 3P AI/squad backblast & shell ejection (WeaponSystem drives calibrated 1P player VFX directly)
+	if not is_player:
+		if is_b41:
+			var rear_pos: Vector3 = muzzle_pos - dir * 1.15
+			spawn_backblast(rear_pos, -dir)
+		elif not is_ordnance:
+			# Eject metallic brass shell casing from right breech port on every ballistic shot
+			var right: Vector3 = dir.cross(Vector3.UP)
+			if right.length_squared() < 0.0001:
+				right = Vector3.RIGHT
+			else:
+				right = right.normalized()
+			var eject_origin: Vector3 = muzzle_pos - dir * 0.30 + right * 0.08
+			var eject_dir: Vector3 = (right * 0.88 + Vector3.UP * 0.42 - dir * 0.22).normalized()
+			spawn_shell_casing(eject_origin, eject_dir, wid_lower)
 
-	# Natural ballistic tracer cadence (NO laser spam — 1-in-3 rifles/LMG, 1-in-2 DShK, 1-in-4 pistol; every shot for ordnance)
+	# Natural ballistic tracer cadence (NO laser spam - 1-in-3 rifles/LMG, 1-in-2 DShK, 1-in-4 pistol; every shot for ordnance)
 	var emit_tracer: bool = true
 	if not is_ordnance:
 		var cadence: int = 3
@@ -1019,9 +1410,9 @@ func _on_weapon_fired(weapon_id: String, muzzle_pos: Vector3, direction: Vector3
 			emit_tracer = (_enemy_shot_counter % cadence) == 1
 
 	if emit_tracer:
-		spawn_tracer(muzzle_pos, dir, is_friendly, wid_lower, true)
-	else:
-		# Non-tracer rounds still produce crisp muzzle flash + rising cordite gunsmoke wisp
+		spawn_tracer(muzzle_pos, dir, is_friendly, wid_lower, not is_player)
+	elif not is_player:
+		# Non-tracer 3P rounds still produce crisp volumetric muzzle flash + rising cordite gunsmoke wisp
 		spawn_muzzle_flash(muzzle_pos, dir, flash_scale)
 
 
@@ -1170,31 +1561,38 @@ func spawn_muzzle_flash(origin: Vector3, dir: Vector3, scale_mult: float = 1.0) 
 	orient = orient.rotated(fwd, randf() * TAU)
 	slot.active = true
 	slot.age = 0.0
-	slot.max_age = randf_range(0.036, 0.054)
+	slot.max_age = randf_range(0.040, 0.060)
 	slot.pos = origin
 	slot.orient = orient
-	slot.base_scale = scale_mult * randf_range(0.84, 1.14)
+	slot.base_scale = scale_mult * randf_range(0.86, 1.18)
+	slot.peak_intensity = randf_range(1.15, 1.42)
+	slot.seed_val = randf() * 100.0
+	if slot.mat != null:
+		slot.mat.set_shader_parameter("u_seed", slot.seed_val)
+		slot.mat.set_shader_parameter("u_flash_intensity", slot.peak_intensity)
+		slot.mat.set_shader_parameter("u_core_color", Color(5.2, 4.5, 2.8, 1.0))
+		slot.mat.set_shader_parameter("u_outer_color", Color(3.2, 1.15, 0.18, 1.0))
 	_set_world_xform(slot.mesh, Transform3D(orient.scaled(Vector3(slot.base_scale, slot.base_scale, slot.base_scale)), origin))
 	slot.mesh.visible = true
 
-	# Warm translucent cordite gunsmoke wisp drifting gently upward from muzzle (0.35s - 0.60s)
-	if _vfx_density_scale >= 0.60 or (_muzzle_cursor % 2) == 0:
+	# Warm translucent cordite gunsmoke puff drifting gently upward from muzzle (0.38s - 0.65s)
+	if _vfx_density_scale >= 0.50 or (_muzzle_cursor % 2) == 0:
 		var wisp_pos: Vector3 = origin + fwd * 0.14
-		var wisp_vel: Vector3 = fwd * randf_range(0.55, 1.15) + Vector3(
-			randf_range(-0.18, 0.18),
-			randf_range(0.50, 0.90),
-			randf_range(-0.18, 0.18)
+		var wisp_vel: Vector3 = fwd * randf_range(0.55, 1.18) + Vector3(
+			randf_range(-0.20, 0.20),
+			randf_range(0.52, 0.94),
+			randf_range(-0.20, 0.20)
 		)
-		var wisp_scale: float = clampf(scale_mult, 0.55, 1.6)
+		var wisp_scale: float = clampf(scale_mult, 0.55, 1.65)
 		_spawn_wisp(
 			wisp_pos,
 			wisp_vel,
-			Color(0.68, 0.66, 0.62, 0.34),
-			0.09 * wisp_scale,
-			0.38 * wisp_scale,
-			randf_range(0.35, 0.60),
-			0.85,
-			2.6
+			Color(0.70, 0.68, 0.64, 0.36),
+			0.10 * wisp_scale,
+			0.42 * wisp_scale,
+			randf_range(0.38, 0.65),
+			0.88,
+			2.5
 		)
 
 
@@ -1210,11 +1608,18 @@ func spawn_backblast(rear_pos: Vector3, rear_dir: Vector3) -> void:
 	var orient: Basis = _safe_basis_looking_at(bdir).rotated(bdir, randf() * TAU)
 	slot.active = true
 	slot.age = 0.0
-	slot.max_age = 0.088
+	slot.max_age = 0.095
 	slot.pos = rear_pos
 	slot.orient = orient
-	slot.base_scale = 2.15
-	_set_world_xform(slot.mesh, Transform3D(orient.scaled(Vector3(2.15, 2.15, 2.55)), rear_pos))
+	slot.base_scale = 2.20
+	slot.peak_intensity = 1.80
+	slot.seed_val = randf() * 100.0
+	if slot.mat != null:
+		slot.mat.set_shader_parameter("u_seed", slot.seed_val)
+		slot.mat.set_shader_parameter("u_flash_intensity", slot.peak_intensity)
+		slot.mat.set_shader_parameter("u_core_color", Color(5.6, 4.1, 2.0, 1.0))
+		slot.mat.set_shader_parameter("u_outer_color", Color(3.8, 0.96, 0.12, 1.0))
+	_set_world_xform(slot.mesh, Transform3D(orient.scaled(Vector3(2.20, 2.20, 2.65)), rear_pos))
 	slot.mesh.visible = true
 
 	# Fiery incandescent propellant blast cone
@@ -1346,258 +1751,268 @@ func spawn_impact(
 
 	match surface_material:
 		GameConstants.SurfaceMaterial.DIRT:
-			# Rich Tay Ninh red-laterite dirt clods + lingering ochre dust plume + dark earth pockmark decal
+			# Rich Tay Ninh red-laterite dirt clods + billowing ochre dirt plume + dark earth pockmark decal
 			_spawn_custom_puff(
 				puff_pos,
 				n * randf_range(1.6, 2.8) + Vector3(0.0, 0.95, 0.0),
 				Color(0.42, 0.20, 0.11, 1.0),
 				0.0,
 				Color(1.0, 0.5, 0.15),
-				0.17 * boost,
-				0.96 * boost,
-				0.80,
-				0.88,
-				1.18
+				0.18 * boost,
+				1.04 * boost,
+				0.82,
+				0.92,
+				1.22
 			)
-			for _w in range(_scaled_vfx_count(2, 1)):
+			for _w in range(_scaled_vfx_count(3, 1)):
 				_spawn_wisp(
-					puff_pos + Vector3(randf_range(-0.08, 0.08), 0.06, randf_range(-0.08, 0.08)),
-					n * randf_range(0.9, 1.8) + Vector3(randf_range(-0.45, 0.45), randf_range(0.55, 1.15), randf_range(-0.45, 0.45)),
-					Color(0.52, 0.29, 0.16, 0.54),
-					0.16 * boost,
-					0.72 * boost,
-					randf_range(0.75, 1.15),
+					puff_pos + Vector3(randf_range(-0.10, 0.10), 0.06, randf_range(-0.10, 0.10)),
+					n * randf_range(0.9, 2.0) + Vector3(randf_range(-0.55, 0.55), randf_range(0.55, 1.25), randf_range(-0.55, 0.55)),
+					Color(0.54, 0.30, 0.16, 0.56),
+					0.17 * boost,
+					0.78 * boost,
+					randf_range(0.75, 1.20),
 					0.35,
 					2.1
 				)
-			spawn_debris_burst(puff_pos, GameConstants.SurfaceMaterial.DIRT, 5, 5.2 * boost, n)
+			spawn_debris_burst(puff_pos, GameConstants.SurfaceMaterial.DIRT, 6 if not is_explosive else 10, 5.6 * boost, n)
 			_spawn_bullet_decal(world_pos, n, surface_material, is_explosive)
 
 		GameConstants.SurfaceMaterial.WOOD:
-			# Warm brown bark splinters + tan sawdust puff + dark wood gouge decal
+			# Thin jagged bark splinters + warm tan sawdust cloud + dark wood gouge decal
 			_spawn_custom_puff(
 				puff_pos,
 				n * randf_range(1.2, 2.2) + Vector3(0.0, 0.45, 0.0),
 				Color(0.54, 0.39, 0.23, 1.0),
 				0.0,
 				Color(1.0, 0.6, 0.2),
-				0.13 * boost,
-				0.68 * boost,
-				0.74,
-				0.66,
+				0.14 * boost,
+				0.74 * boost,
+				0.76,
+				0.70,
 				1.0
 			)
-			for _w in range(_scaled_vfx_count(2, 1)):
-				_spawn_wisp(
-					puff_pos,
-					n * randf_range(1.1, 2.2) + Vector3(randf_range(-0.5, 0.5), randf_range(0.2, 0.6), randf_range(-0.5, 0.5)),
-					Color(0.62, 0.47, 0.29, 0.50),
-					0.12 * boost,
-					0.54 * boost,
-					randf_range(0.45, 0.78),
-					-0.45,
-					2.8
-				)
-			spawn_debris_burst(puff_pos, GameConstants.SurfaceMaterial.WOOD, 6, 5.8 * boost, n)
-			_spawn_bullet_decal(world_pos, n, surface_material, is_explosive)
-
-		GameConstants.SurfaceMaterial.BRICK:
-			# Terracotta masonry chunks + dense plaster/mortar dust puff + chipped brick decal
-			_spawn_custom_puff(
-				puff_pos,
-				n * randf_range(1.5, 2.6) + Vector3(0.0, 0.70, 0.0),
-				Color(0.58, 0.36, 0.26, 1.0),
-				0.0,
-				Color(1.0, 0.5, 0.18),
-				0.18 * boost,
-				0.98 * boost,
-				0.84,
-				0.90,
-				1.0
-			)
-			for _w in range(_scaled_vfx_count(2, 1)):
-				_spawn_wisp(
-					puff_pos,
-					n * randf_range(1.0, 2.0) + Vector3(randf_range(-0.5, 0.5), randf_range(0.35, 0.85), randf_range(-0.5, 0.5)),
-					Color(0.74, 0.66, 0.58, 0.56),
-					0.16 * boost,
-					0.74 * boost,
-					randf_range(0.70, 1.10),
-					0.20,
-					2.3
-				)
-			spawn_debris_burst(puff_pos, GameConstants.SurfaceMaterial.BRICK, 6, 6.2 * boost, n)
-			_spawn_bullet_decal(world_pos, n, surface_material, is_explosive)
-
-		GameConstants.SurfaceMaterial.SANDBAG:
-			# Burst of beige burlap fibers + fine sand stream + torn cloth hole decal
-			_spawn_custom_puff(
-				puff_pos,
-				n * randf_range(1.3, 2.2) + Vector3(0.0, 0.45, 0.0),
-				Color(0.62, 0.52, 0.36, 1.0),
-				0.0,
-				Color(1.0, 0.6, 0.2),
-				0.16 * boost,
-				0.88 * boost,
-				0.80,
-				0.82,
-				1.0
-			)
-			# Fine pouring sand stream wisps drifting outward and settling downward
 			for _w in range(_scaled_vfx_count(3, 1)):
 				_spawn_wisp(
 					puff_pos,
-					n * randf_range(0.8, 1.8) + Vector3(randf_range(-0.35, 0.35), randf_range(-0.25, 0.35), randf_range(-0.35, 0.35)),
-					Color(0.72, 0.62, 0.44, 0.55),
-					0.11 * boost,
-					0.46 * boost,
-					randf_range(0.55, 0.92),
-					-2.6,
-					1.6
+					n * randf_range(1.1, 2.3) + Vector3(randf_range(-0.55, 0.55), randf_range(0.20, 0.65), randf_range(-0.55, 0.55)),
+					Color(0.64, 0.48, 0.30, 0.54),
+					0.13 * boost,
+					0.58 * boost,
+					randf_range(0.48, 0.82),
+					-0.45,
+					2.7
 				)
-			spawn_debris_burst(puff_pos, GameConstants.SurfaceMaterial.SANDBAG, 5, 4.6 * boost, n)
+			spawn_debris_burst(puff_pos, GameConstants.SurfaceMaterial.WOOD, 7 if not is_explosive else 11, 6.2 * boost, n)
 			_spawn_bullet_decal(world_pos, n, surface_material, is_explosive)
 
-		GameConstants.SurfaceMaterial.METAL:
-			# High-velocity incandescent orange-white spark spray + metallic flash + dark scorched dent decal
+		GameConstants.SurfaceMaterial.BRICK:
+			# Sharp angular terracotta brick chips + hot grit spark streaks + red-brick & mortar dust cloud
 			_spawn_custom_puff(
 				puff_pos,
-				n * randf_range(0.9, 1.6),
-				Color(0.24, 0.22, 0.20, 1.0),
-				3.8,
-				Color(1.0, 0.84, 0.44, 1.0),
-				0.045 * boost,
-				0.17 * boost,
+				n * randf_range(1.5, 2.6) + Vector3(0.0, 0.72, 0.0),
+				Color(0.60, 0.34, 0.23, 1.0),
+				0.0,
+				Color(1.0, 0.5, 0.18),
+				0.19 * boost,
+				1.05 * boost,
 				0.86,
-				0.09,
+				0.96,
 				1.0
 			)
-			if _vfx_density_scale >= 0.60 or is_explosive:
+			for w_idx in range(_scaled_vfx_count(3, 1)):
+				var brick_dust_col: Color = Color(0.68, 0.34, 0.22, 0.56) if (w_idx % 2 == 0) else Color(0.76, 0.68, 0.60, 0.54)
 				_spawn_wisp(
 					puff_pos,
-					n * randf_range(0.8, 1.5) + Vector3(0.0, 0.45, 0.0),
-					Color(0.28, 0.28, 0.30, 0.42),
-					0.09 * boost,
-					0.38 * boost,
-					0.42,
-					0.60,
-					2.5
+					n * randf_range(1.0, 2.1) + Vector3(randf_range(-0.55, 0.55), randf_range(0.35, 0.90), randf_range(-0.55, 0.55)),
+					brick_dust_col,
+					0.17 * boost,
+					0.80 * boost,
+					randf_range(0.72, 1.15),
+					0.22,
+					2.2
 				)
 			_spawn_spark_burst(
 				puff_pos,
 				n,
-				10 if not is_explosive else 14,
-				14.5 * boost,
-				Color(1.0, 0.72, 0.24, 1.0),
-				Color(1.0, 0.97, 0.84, 1.0)
+				4 if not is_explosive else 7,
+				12.5 * boost,
+				Color(1.0, 0.76, 0.34, 1.0),
+				Color(1.0, 0.94, 0.72, 1.0)
 			)
+			spawn_debris_burst(puff_pos, GameConstants.SurfaceMaterial.BRICK, 7 if not is_explosive else 11, 6.6 * boost, n)
 			_spawn_bullet_decal(world_pos, n, surface_material, is_explosive)
 
-		GameConstants.SurfaceMaterial.FLESH:
-			# Subtle realistic crimson mist puff (no decal)
+		GameConstants.SurfaceMaterial.SANDBAG:
+			# Tattered beige burlap fibers + billowing fine sandbag dust cloud + torn cloth hole decal
 			_spawn_custom_puff(
 				puff_pos,
-				n * randf_range(0.85, 1.5) + Vector3(0.0, 0.18, 0.0),
-				Color(0.28, 0.03, 0.03, 1.0),
+				n * randf_range(1.3, 2.2) + Vector3(0.0, 0.45, 0.0),
+				Color(0.64, 0.54, 0.38, 1.0),
 				0.0,
-				Color(0.4, 0.04, 0.04),
-				0.10 * boost,
-				0.46 * boost,
-				0.72,
-				0.40,
+				Color(1.0, 0.6, 0.2),
+				0.17 * boost,
+				0.94 * boost,
+				0.82,
+				0.88,
 				1.0
 			)
-			if _vfx_density_scale >= 0.60 or is_explosive:
+			# Fine pouring sand stream & billowing beige cloud wisps
+			for _w in range(_scaled_vfx_count(4, 1)):
 				_spawn_wisp(
 					puff_pos,
-					n * randf_range(0.6, 1.2) + Vector3(0.0, 0.15, 0.0),
-					Color(0.34, 0.04, 0.04, 0.42),
-					0.10 * boost,
-					0.38 * boost,
-					0.36,
-					-0.8,
-					3.0
+					n * randf_range(0.8, 1.9) + Vector3(randf_range(-0.40, 0.40), randf_range(-0.20, 0.40), randf_range(-0.40, 0.40)),
+					Color(0.74, 0.64, 0.46, 0.58),
+					0.12 * boost,
+					0.54 * boost,
+					randf_range(0.58, 0.98),
+					-2.4,
+					1.6
 				)
+			spawn_debris_burst(puff_pos, GameConstants.SurfaceMaterial.SANDBAG, 6 if not is_explosive else 9, 4.9 * boost, n)
+			_spawn_bullet_decal(world_pos, n, surface_material, is_explosive)
 
-		GameConstants.SurfaceMaterial.WATER:
-			# Tall white-cyan vertical water splash column + expanding spray mist (no decal)
+		GameConstants.SurfaceMaterial.METAL:
+			# High-speed velocity-aligned orange-white ricochet spark streaks + jagged steel chips + scorch decal
 			_spawn_custom_puff(
 				puff_pos,
-				Vector3(n.x * 0.45, randf_range(3.2, 4.6) * boost, n.z * 0.45),
-				Color(0.78, 0.90, 0.92, 1.0),
-				0.0,
-				Color(0.9, 0.96, 0.98),
-				0.15 * boost,
-				0.88 * boost,
-				0.78,
-				0.72,
-				2.45
-			)
-			for _w in range(_scaled_vfx_count(3, 1)):
-				_spawn_wisp(
-					puff_pos + Vector3(randf_range(-0.12, 0.12), 0.10, randf_range(-0.12, 0.12)),
-					Vector3(randf_range(-1.2, 1.2), randf_range(1.6, 3.2), randf_range(-1.2, 1.2)) * boost,
-					Color(0.82, 0.93, 0.96, 0.56),
-					0.16 * boost,
-					0.74 * boost,
-					randf_range(0.52, 0.86),
-					-4.8,
-					1.8
-				)
-			spawn_debris_burst(puff_pos, GameConstants.SurfaceMaterial.WATER, 4, 5.4 * boost, Vector3.UP)
-
-		GameConstants.SurfaceMaterial.ROCK:
-			# Bright white-gold ricochet sparks + pale limestone dust cloud + dark stone chips + chipped stone crater decal
-			_spawn_custom_puff(
-				puff_pos,
-				n * randf_range(1.4, 2.3) + Vector3(0.0, 0.55, 0.0),
-				Color(0.72, 0.70, 0.65, 1.0),
-				0.0,
-				Color(1.0, 0.92, 0.68),
-				0.16 * boost,
-				0.90 * boost,
-				0.78,
-				0.84,
+				n * randf_range(0.9, 1.6),
+				Color(0.24, 0.22, 0.20, 1.0),
+				4.2,
+				Color(1.0, 0.86, 0.46, 1.0),
+				0.048 * boost,
+				0.19 * boost,
+				0.88,
+				0.095,
 				1.0
 			)
 			for _w in range(_scaled_vfx_count(2, 1)):
 				_spawn_wisp(
 					puff_pos,
-					n * randf_range(1.0, 2.0) + Vector3(randf_range(-0.45, 0.45), randf_range(0.35, 0.80), randf_range(-0.45, 0.45)),
-					Color(0.78, 0.76, 0.71, 0.52),
-					0.15 * boost,
-					0.68 * boost,
-					randf_range(0.65, 1.05),
+					n * randf_range(0.8, 1.6) + Vector3(randf_range(-0.25, 0.25), randf_range(0.35, 0.65), randf_range(-0.25, 0.25)),
+					Color(0.30, 0.30, 0.32, 0.44),
+					0.10 * boost,
+					0.42 * boost,
+					0.46,
+					0.62,
+					2.4
+				)
+			_spawn_spark_burst(
+				puff_pos,
+				n,
+				12 if not is_explosive else 18,
+				16.5 * boost,
+				Color(1.0, 0.72, 0.22, 1.0),
+				Color(1.0, 0.98, 0.88, 1.0)
+			)
+			spawn_debris_burst(puff_pos, GameConstants.SurfaceMaterial.METAL, 3 if not is_explosive else 6, 7.2 * boost, n)
+			_spawn_bullet_decal(world_pos, n, surface_material, is_explosive)
+
+		GameConstants.SurfaceMaterial.FLESH:
+			# Realistic dark crimson blood mist puff + subtle spray wisps (no decal)
+			_spawn_custom_puff(
+				puff_pos,
+				n * randf_range(0.85, 1.5) + Vector3(0.0, 0.18, 0.0),
+				Color(0.26, 0.028, 0.028, 1.0),
+				0.0,
+				Color(0.4, 0.04, 0.04),
+				0.10 * boost,
+				0.48 * boost,
+				0.74,
+				0.42,
+				1.0
+			)
+			for _w in range(_scaled_vfx_count(2, 1)):
+				_spawn_wisp(
+					puff_pos,
+					n * randf_range(0.65, 1.35) + Vector3(randf_range(-0.25, 0.25), randf_range(0.05, 0.28), randf_range(-0.25, 0.25)),
+					Color(0.32, 0.035, 0.035, 0.46),
+					0.10 * boost,
+					0.42 * boost,
+					0.38,
+					-0.85,
+					2.9
+				)
+
+		GameConstants.SurfaceMaterial.WATER:
+			# Tall vertical frothy white water splash column + expanding frothy spray mist + arcing droplets (no decal)
+			_spawn_custom_puff(
+				puff_pos,
+				Vector3(n.x * 0.45, randf_range(3.3, 4.8) * boost, n.z * 0.45),
+				Color(0.84, 0.93, 0.95, 1.0),
+				0.0,
+				Color(0.92, 0.97, 0.99),
+				0.16 * boost,
+				0.94 * boost,
+				0.80,
+				0.76,
+				2.55
+			)
+			for _w in range(_scaled_vfx_count(4, 1)):
+				_spawn_wisp(
+					puff_pos + Vector3(randf_range(-0.14, 0.14), 0.10, randf_range(-0.14, 0.14)),
+					Vector3(randf_range(-1.35, 1.35), randf_range(1.8, 3.5), randf_range(-1.35, 1.35)) * boost,
+					Color(0.88, 0.95, 0.98, 0.60),
+					0.17 * boost,
+					0.82 * boost,
+					randf_range(0.54, 0.90),
+					-4.8,
+					1.8
+				)
+			spawn_debris_burst(puff_pos, GameConstants.SurfaceMaterial.WATER, 6 if not is_explosive else 9, 5.8 * boost, Vector3.UP)
+
+		GameConstants.SurfaceMaterial.ROCK:
+			# High-speed white-gold ricochet spark streaks + pale limestone dust cloud + sharp dark stone chips
+			_spawn_custom_puff(
+				puff_pos,
+				n * randf_range(1.4, 2.4) + Vector3(0.0, 0.58, 0.0),
+				Color(0.72, 0.70, 0.65, 1.0),
+				0.0,
+				Color(1.0, 0.92, 0.68),
+				0.17 * boost,
+				0.96 * boost,
+				0.80,
+				0.88,
+				1.0
+			)
+			for _w in range(_scaled_vfx_count(3, 1)):
+				_spawn_wisp(
+					puff_pos,
+					n * randf_range(1.0, 2.1) + Vector3(randf_range(-0.50, 0.50), randf_range(0.35, 0.85), randf_range(-0.50, 0.50)),
+					Color(0.78, 0.76, 0.71, 0.56),
+					0.16 * boost,
+					0.74 * boost,
+					randf_range(0.68, 1.08),
 					0.25,
 					2.2
 				)
 			_spawn_spark_burst(
 				puff_pos,
 				n,
-				7 if not is_explosive else 11,
-				14.2 * boost,
-				Color(1.0, 0.94, 0.68, 1.0),
-				Color(1.0, 0.99, 0.90, 1.0)
+				9 if not is_explosive else 13,
+				15.8 * boost,
+				Color(1.0, 0.92, 0.62, 1.0),
+				Color(1.0, 0.99, 0.92, 1.0)
 			)
-			spawn_debris_burst(puff_pos, GameConstants.SurfaceMaterial.ROCK, 5, 6.4 * boost, n)
+			spawn_debris_burst(puff_pos, GameConstants.SurfaceMaterial.ROCK, 6 if not is_explosive else 10, 6.8 * boost, n)
 			_spawn_bullet_decal(world_pos, n, surface_material, is_explosive)
 
 		GameConstants.SurfaceMaterial.FOLIAGE:
-			# Burst of 6-10 fluttering green torn leaf shreds tumbling downward with gentle gravity & air drag (no decal)
-			var leaf_count: int = randi_range(6, 10)
+			# Burst of 7-11 fluttering thin torn green leaf shards + soft green foliage mist (no decal)
+			var leaf_count: int = randi_range(7, 11)
 			if is_explosive:
-				leaf_count = 12
-			spawn_debris_burst(puff_pos, GameConstants.SurfaceMaterial.FOLIAGE, leaf_count, 3.6 * boost, n)
-			if _vfx_density_scale >= 0.60 or is_explosive:
+				leaf_count = 14
+			spawn_debris_burst(puff_pos, GameConstants.SurfaceMaterial.FOLIAGE, leaf_count, 3.8 * boost, n)
+			for _w in range(_scaled_vfx_count(2, 1)):
 				_spawn_wisp(
 					puff_pos,
-					n * randf_range(0.7, 1.3) + Vector3(0.0, 0.35, 0.0),
-					Color(0.34, 0.46, 0.24, 0.36),
-					0.12 * boost,
-					0.48 * boost,
-					0.55,
-					0.15,
-					2.8
+					n * randf_range(0.7, 1.4) + Vector3(randf_range(-0.30, 0.30), randf_range(0.25, 0.55), randf_range(-0.30, 0.30)),
+					Color(0.32, 0.48, 0.22, 0.40),
+					0.13 * boost,
+					0.54 * boost,
+					0.58,
+					0.18,
+					2.7
 				)
 
 		_:
@@ -1632,29 +2047,30 @@ func spawn_explosion(
 
 	slot.active = true
 	slot.age = 0.0
-	slot.max_age = clampf(2.8 + clamped_intensity * 0.85, 2.6, 4.4)
+	slot.max_age = clampf(3.0 + clamped_intensity * 0.90, 2.8, 4.6)
 	slot.scorch_active = true
 	slot.scorch_age = 0.0
 	slot.scorch_max_age = 14.0
 	slot.origin = world_pos
 	slot.radius = clamped_radius
 	slot.intensity = clamped_intensity
-	slot.peak_light_energy = 10.5 * clamped_intensity
+	slot.peak_light_energy = 11.2 * clamped_intensity
+	slot.shockwave_dur = clampf(0.46 + clamped_radius * 0.018, 0.48, 0.68)
 
-	# Stage 1: Blinding Hot-White-to-Orange Detonation Core -> Cooling into Dense Soot-Black Cloud
+	# Layer 1: Blinding White-Hot to Deep-Orange Expanding Fireball Core -> Dense Soot Cloud
 	slot.fireball_mat.set_shader_parameter("smoke_color", Color(0.042, 0.038, 0.036, 1.0))
-	slot.fireball_mat.set_shader_parameter("emission_color", Color(1.0, 0.94, 0.76, 1.0))
-	slot.fireball_mat.set_shader_parameter("emission_strength", 5.8 * clamped_intensity)
-	slot.fireball_mat.set_shader_parameter("opacity", 0.94)
-	slot.fireball_mat.set_shader_parameter("billow_speed", 1.65)
-	slot.fireball_mat.set_shader_parameter("edge_softness", 1.95)
+	slot.fireball_mat.set_shader_parameter("emission_color", Color(1.0, 0.96, 0.82, 1.0))
+	slot.fireball_mat.set_shader_parameter("emission_strength", 6.6 * clamped_intensity)
+	slot.fireball_mat.set_shader_parameter("opacity", 0.96)
+	slot.fireball_mat.set_shader_parameter("billow_speed", 1.75)
+	slot.fireball_mat.set_shader_parameter("edge_softness", 1.90)
 	slot.fireball_mat.set_shader_parameter("noise_scale", 3.2)
-	slot.fireball_mat.set_shader_parameter("displace_amount", 0.34)
+	slot.fireball_mat.set_shader_parameter("displace_amount", 0.36)
 	_set_world_pos(slot.fireball_mesh, world_pos + Vector3(0.0, 0.45, 0.0))
-	slot.fireball_mesh.scale = Vector3(0.5, 0.5, 0.5)
+	slot.fireball_mesh.scale = Vector3(0.52, 0.52, 0.52)
 	slot.fireball_mesh.visible = true
 
-	# Stage 2: Rising Turbulent Soot-Black Billowing Smoke Columns (high contrast vs bright HDRI skies)
+	# Layer 2A: Volumetric 3D Fresnel Rising Soot-Black Core Columns (high parallax contrast)
 	var soot_shades: Array[Color] = [
 		Color(0.040, 0.036, 0.034, 1.0),
 		Color(0.062, 0.056, 0.052, 1.0),
@@ -1665,16 +2081,16 @@ func spawn_explosion(
 		var ang: float = float(j) * 2.094 + randf_range(-0.4, 0.4)
 		var lateral: float = clamped_radius * randf_range(0.08, 0.22)
 		slot.column_offsets[j] = Vector3(cos(ang) * lateral, 0.35 + float(j) * 0.42, sin(ang) * lateral)
-		slot.column_rise_speeds[j] = randf_range(2.5, 3.9) * (0.85 + 0.35 * float(j))
-		slot.column_delays[j] = (0.08 + 0.08 * float(j)) if j < active_col_count else 999.0
+		slot.column_rise_speeds[j] = randf_range(2.6, 4.1) * (0.85 + 0.35 * float(j))
+		slot.column_delays[j] = (0.07 + 0.08 * float(j)) if j < active_col_count else 999.0
 
 		var c_mat: ShaderMaterial = slot.column_mats[j]
 		c_mat.set_shader_parameter("smoke_color", soot_shades[mini(j, soot_shades.size() - 1)])
-		c_mat.set_shader_parameter("emission_color", Color(1.0, 0.30, 0.05, 1.0))
-		var init_em: float = 0.85 * clamped_intensity if j == 0 else (0.25 * clamped_intensity if j == 1 else 0.0)
+		c_mat.set_shader_parameter("emission_color", Color(1.0, 0.34, 0.06, 1.0))
+		var init_em: float = 1.10 * clamped_intensity if j == 0 else (0.35 * clamped_intensity if j == 1 else 0.0)
 		c_mat.set_shader_parameter("emission_strength", init_em)
 		c_mat.set_shader_parameter("opacity", 0.0)
-		c_mat.set_shader_parameter("billow_speed", 1.05)
+		c_mat.set_shader_parameter("billow_speed", 1.10)
 		c_mat.set_shader_parameter("edge_softness", 1.85)
 		c_mat.set_shader_parameter("noise_scale", 3.0)
 		c_mat.set_shader_parameter("displace_amount", 0.32)
@@ -1684,7 +2100,62 @@ func spawn_explosion(
 		c_mi.scale = Vector3(0.3, 0.3, 0.3)
 		c_mi.visible = j < active_col_count
 
-	# Stage 3: OmniLight3D Blast Flash (non-shadowing, respects MAX_ACTIVE_BLAST_LIGHTS mobile cap)
+	# Layer 2B: Dense Multi-Puff Billowy Dark-Orange-to-Black Rising Smoke Column (1-DC _smoke_multimesh)
+	var smoke_col_count: int = _scaled_vfx_count(clampi(int(round(12.0 * clamped_intensity)), 10, 16), 6)
+	for s_idx in range(smoke_col_count):
+		var frac: float = float(s_idx) / float(maxi(smoke_col_count, 1))
+		var s_ang: float = frac * TAU * 2.3 + randf_range(-0.35, 0.35)
+		var ring_r: float = clamped_radius * randf_range(0.05, 0.28)
+		var puff_origin: Vector3 = world_pos + Vector3(cos(s_ang) * ring_r, 0.30 + frac * 1.15, sin(s_ang) * ring_r)
+		var rise_spd: float = randf_range(3.2, 6.8) * (0.78 + 0.38 * clamped_intensity)
+		var out_spd: float = randf_range(0.8, 2.8) * clamped_intensity
+		var puff_vel: Vector3 = Vector3(cos(s_ang) * out_spd, rise_spd, sin(s_ang) * out_spd)
+		var hot_col: Color = Color(1.65, 0.56, 0.10, 0.90) if (s_idx < smoke_col_count / 2) else Color(0.85, 0.28, 0.06, 0.84)
+		var soot_v: float = randf_range(0.055, 0.115)
+		var cool_col: Color = Color(soot_v, soot_v * 0.95, soot_v * 0.90, 0.84)
+		_spawn_explosion_smoke_puff(
+			puff_origin,
+			puff_vel,
+			hot_col,
+			cool_col,
+			randf_range(0.32, 0.72),
+			clamped_radius * randf_range(0.18, 0.34),
+			clamped_radius * randf_range(0.68, 1.12),
+			randf_range(2.2, 3.8),
+			randf_range(0.85, 1.45),
+			randf_range(1.15, 1.75),
+			randf_range(0.92, 1.18)
+		)
+
+	# Layer 3: Rapidly Expanding Ground-Level Dust Shockwave Ring + Rolling Ground Dust Skirt
+	if is_instance_valid(slot.shockwave_mesh) and slot.shockwave_mat != null:
+		_set_world_pos(slot.shockwave_mesh, world_pos + Vector3(0.0, 0.06, 0.0))
+		slot.shockwave_mesh.rotation = Vector3(0.0, randf() * TAU, 0.0)
+		slot.shockwave_mesh.scale = Vector3(0.55, 1.0, 0.55)
+		slot.shockwave_mat.albedo_color = Color(0.92, 0.76, 0.58, 0.76)
+		slot.shockwave_mesh.visible = true
+
+	var ground_ring_puffs: int = _scaled_vfx_count(clampi(int(round(8.0 * clamped_intensity)), 7, 10), 4)
+	for g_idx in range(ground_ring_puffs):
+		var g_ang: float = (float(g_idx) / float(maxi(ground_ring_puffs, 1))) * TAU + randf_range(-0.22, 0.22)
+		var g_dir: Vector3 = Vector3(cos(g_ang), 0.0, sin(g_ang))
+		var g_origin: Vector3 = world_pos + g_dir * (clamped_radius * 0.16) + Vector3(0.0, 0.24, 0.0)
+		var g_speed: float = clamped_radius * randf_range(1.65, 2.45)
+		_spawn_explosion_smoke_puff(
+			g_origin,
+			g_dir * g_speed + Vector3(0.0, randf_range(0.35, 1.05), 0.0),
+			Color(0.64, 0.44, 0.28, 0.72),
+			Color(0.46, 0.32, 0.22, 0.64),
+			0.35,
+			clamped_radius * randf_range(0.16, 0.26),
+			clamped_radius * randf_range(0.48, 0.78),
+			randf_range(0.95, 1.65),
+			0.35,
+			2.85,
+			0.74
+		)
+
+	# Pooled Non-Shadowing OmniLight3D Blast Flash (respects MAX_ACTIVE_BLAST_LIGHTS mobile cap)
 	var active_lights: int = 0
 	for other in _explosions:
 		if other != slot and other.has_light:
@@ -1698,23 +2169,29 @@ func spawn_explosion(
 	else:
 		slot.flash_light.visible = false
 
-	# Stage 4: Ground Charred Scorch Mark
-	var scorch_rad: float = clampf(clamped_radius * 0.42, 1.1, 4.8)
+	# Persistent Ground Charred Scorch Mark
+	var scorch_rad: float = clampf(clamped_radius * 0.44, 1.15, 4.9)
 	_set_world_pos(slot.scorch_mesh, world_pos + Vector3(0.0, 0.035, 0.0))
 	slot.scorch_mesh.scale = Vector3(scorch_rad, 1.0, scorch_rad)
 	slot.scorch_mesh.visible = true
 
-	# Stage 5: Flying Spinning Earth & Shrapnel Debris Chunks + Hot Shrapnel Sparks
-	var debris_count: int = clampi(int(round(8.0 * clamped_intensity)), 6, 14)
-	spawn_debris_burst(world_pos + Vector3(0.0, 0.35, 0.0), GameConstants.SurfaceMaterial.DIRT, debris_count, 9.8 * clamped_intensity, Vector3.UP)
-	_spawn_spark_burst(
-		world_pos + Vector3(0.0, 0.45, 0.0),
-		Vector3.UP,
-		clampi(int(round(7.0 * clamped_intensity)), 6, 12),
-		15.0 * clamped_intensity,
-		Color(1.0, 0.64, 0.20, 1.0),
-		Color(1.0, 0.94, 0.66, 1.0)
+	# Layer 4: Radial + Upward Shower of 20-32 High-Speed Velocity-Aligned Incandescent Sparks & Shrapnel Trails
+	var spark_total: int = clampi(int(round(24.0 * clamped_intensity)), 20, 32)
+	_spawn_explosion_shrapnel_sparks(
+		world_pos + Vector3(0.0, 0.42, 0.0),
+		spark_total,
+		17.5 * clamped_intensity
 	)
+
+	# Layer 5: Arcing Fountain of 18-28 Irregular Jagged Dirt, Stone & Steel Shrapnel Chunks (1-DC _debris_multimesh)
+	var debris_total: int = clampi(int(round(22.0 * clamped_intensity)), 18, 28)
+	var dirt_chunks: int = maxi(int(round(float(debris_total) * 0.45)), 6)
+	var rock_chunks: int = maxi(int(round(float(debris_total) * 0.25)), 4)
+	var metal_chunks: int = maxi(debris_total - dirt_chunks - rock_chunks, 4)
+	var blast_origin_up: Vector3 = world_pos + Vector3(0.0, 0.35, 0.0)
+	spawn_debris_burst(blast_origin_up, GameConstants.SurfaceMaterial.DIRT, dirt_chunks, 11.0 * clamped_intensity, Vector3.UP)
+	spawn_debris_burst(blast_origin_up, GameConstants.SurfaceMaterial.ROCK, rock_chunks, 12.2 * clamped_intensity, Vector3.UP)
+	spawn_debris_burst(blast_origin_up + Vector3(0.0, 0.15, 0.0), GameConstants.SurfaceMaterial.METAL, metal_chunks, 14.5 * clamped_intensity, Vector3.UP)
 
 
 func spawn_smoke_screen(world_pos: Vector3, radius: float = 6.5, duration: float = 14.0) -> void:
@@ -1777,23 +2254,27 @@ func spawn_debris_burst(
 	var spawn_count: int = clampi(_scaled_vfx_count(count, 1), 1, MAX_DEBRIS)
 	var base_col: Color = _surface_debris_color(surface_material)
 	var is_splinter: bool = surface_material == GameConstants.SurfaceMaterial.WOOD
+	var is_brick: bool = surface_material == GameConstants.SurfaceMaterial.BRICK
 	var is_fiber: bool = surface_material == GameConstants.SurfaceMaterial.SANDBAG
+	var is_metal: bool = surface_material == GameConstants.SurfaceMaterial.METAL
+	var is_rock: bool = surface_material == GameConstants.SurfaceMaterial.ROCK
 	var is_leaf: bool = surface_material == GameConstants.SurfaceMaterial.FOLIAGE
 	var is_water: bool = surface_material == GameConstants.SurfaceMaterial.WATER
 	var local_origin: Vector3 = _world_to_local_pos(world_pos)
 
 	for _i in range(spawn_count):
-		var slot: DebrisSlot = _debris_slots[_debris_cursor]
+		var idx: int = _debris_cursor
 		_debris_cursor = (_debris_cursor + 1) % MAX_DEBRIS
+		var slot: DebrisSlot = _debris_slots[idx]
 
-		var spread: Vector3 = Vector3(randf_range(-1.0, 1.0), randf_range(0.20, 1.15), randf_range(-1.0, 1.0)).normalized()
-		var launch_dir: Vector3 = (n * 0.55 + spread * 0.85).normalized()
-		var speed: float = force * randf_range(0.58, 1.28)
+		var spread: Vector3 = Vector3(randf_range(-1.0, 1.0), randf_range(0.22, 1.20), randf_range(-1.0, 1.0)).normalized()
+		var launch_dir: Vector3 = (n * 0.52 + spread * 0.88).normalized()
+		var speed: float = force * randf_range(0.56, 1.34)
 
 		slot.active = true
 		slot.age = 0.0
 		slot.is_leaf = is_leaf
-		slot.bounced = false
+		slot.bounce_count = 0
 		slot.pos = local_origin + Vector3(randf_range(-0.14, 0.14), randf_range(0.0, 0.18), randf_range(-0.14, 0.14))
 		slot.vel = launch_dir * speed
 		slot.rot = Vector3(randf() * TAU, randf() * TAU, randf() * TAU)
@@ -1801,13 +2282,13 @@ func spawn_debris_burst(
 
 		if is_leaf:
 			slot.max_age = randf_range(1.30, 2.15)
-			slot.ang_vel = Vector3(randf_range(-5.5, 5.5), randf_range(-4.0, 4.0), randf_range(-6.5, 6.5))
+			slot.ang_vel = Vector3(randf_range(-6.5, 6.5), randf_range(-4.5, 4.5), randf_range(-7.5, 7.5))
 			slot.flutter_phase = randf() * TAU
 			slot.flutter_freq = randf_range(3.6, 6.2)
 			slot.drag = 3.4
 			slot.ground_y = local_origin.y - 1.45
-			# Thin flat torn tropical leaf shred
-			slot.scale_vec = Vector3(randf_range(0.50, 1.05), 0.07, randf_range(0.65, 1.35))
+			# Thin flat torn tropical leaf chip
+			slot.scale_vec = Vector3(randf_range(0.48, 1.05), 0.06, randf_range(0.68, 1.40))
 			var green_mix: float = randf()
 			slot.color = Color(
 				lerpf(0.16, 0.34, green_mix),
@@ -1816,35 +2297,69 @@ func spawn_debris_burst(
 				1.0
 			)
 		elif is_splinter:
-			slot.max_age = randf_range(0.85, 1.45)
-			slot.ang_vel = Vector3(randf_range(-12.0, 12.0), randf_range(-12.0, 12.0), randf_range(-12.0, 12.0))
-			slot.drag = 0.35
-			slot.scale_vec = Vector3(randf_range(0.22, 0.42), randf_range(0.14, 0.30), randf_range(1.25, 2.35))
-			var tint_w: float = randf_range(0.78, 1.24)
+			slot.max_age = randf_range(0.88, 1.55)
+			slot.ang_vel = Vector3(randf_range(-16.0, 16.0), randf_range(-14.0, 14.0), randf_range(-16.0, 16.0))
+			slot.drag = 0.38
+			# Flat thin elongated broken wood splinter
+			slot.scale_vec = Vector3(randf_range(0.16, 0.34), randf_range(0.09, 0.20), randf_range(1.45, 2.65))
+			var tint_w: float = randf_range(0.76, 1.26)
 			slot.color = Color(clampf(base_col.r * tint_w, 0.0, 1.0), clampf(base_col.g * tint_w, 0.0, 1.0), clampf(base_col.b * tint_w, 0.0, 1.0), 1.0)
+		elif is_brick:
+			slot.max_age = randf_range(0.95, 1.68)
+			slot.ang_vel = Vector3(randf_range(-14.0, 14.0), randf_range(-13.0, 13.0), randf_range(-14.0, 14.0))
+			slot.drag = 0.18
+			# Sharp angular terracotta brick chips & pale mortar fragments
+			slot.scale_vec = Vector3(randf_range(0.45, 1.05), randf_range(0.32, 0.72), randf_range(0.55, 1.25))
+			if randf() < 0.22:
+				var m_shade: float = randf_range(0.66, 0.80)
+				slot.color = Color(m_shade, m_shade * 0.94, m_shade * 0.84, 1.0)
+			else:
+				var tint_b: float = randf_range(0.78, 1.24)
+				slot.color = Color(clampf(base_col.r * tint_b, 0.0, 1.0), clampf(base_col.g * tint_b, 0.0, 1.0), clampf(base_col.b * tint_b, 0.0, 1.0), 1.0)
+		elif is_metal:
+			slot.max_age = randf_range(0.85, 1.50)
+			slot.ang_vel = Vector3(randf_range(-20.0, 20.0), randf_range(-18.0, 18.0), randf_range(-20.0, 20.0))
+			slot.drag = 0.12
+			# Razor-thin jagged steel shrapnel shard
+			slot.scale_vec = Vector3(randf_range(0.24, 0.54), randf_range(0.10, 0.24), randf_range(0.95, 1.85))
+			var tint_m: float = randf_range(0.68, 1.28)
+			slot.color = Color(clampf(base_col.r * tint_m, 0.0, 1.0), clampf(base_col.g * tint_m, 0.0, 1.0), clampf(base_col.b * tint_m, 0.0, 1.0), 1.0)
+		elif is_rock:
+			slot.max_age = randf_range(0.95, 1.72)
+			slot.ang_vel = Vector3(randf_range(-14.0, 14.0), randf_range(-13.0, 13.0), randf_range(-14.0, 14.0))
+			slot.drag = 0.16
+			# Sharp fractured angular stone chip
+			slot.scale_vec = Vector3(randf_range(0.38, 0.95), randf_range(0.28, 0.75), randf_range(0.55, 1.35))
+			var tint_r: float = randf_range(0.74, 1.30)
+			slot.color = Color(clampf(base_col.r * tint_r, 0.0, 1.0), clampf(base_col.g * tint_r, 0.0, 1.0), clampf(base_col.b * tint_r, 0.0, 1.0), 1.0)
 		elif is_fiber:
-			slot.max_age = randf_range(0.75, 1.30)
-			slot.ang_vel = Vector3(randf_range(-10.0, 10.0), randf_range(-8.0, 8.0), randf_range(-10.0, 10.0))
+			slot.max_age = randf_range(0.75, 1.32)
+			slot.ang_vel = Vector3(randf_range(-11.0, 11.0), randf_range(-9.0, 9.0), randf_range(-11.0, 11.0))
 			slot.drag = 1.65
-			# Flat thin tattered burlap fibers
-			slot.scale_vec = Vector3(randf_range(0.30, 0.60), 0.09, randf_range(0.75, 1.45))
-			var tint_f: float = randf_range(0.85, 1.15)
+			# Flat thin tattered burlap fiber strips & sand clods
+			slot.scale_vec = Vector3(randf_range(0.28, 0.58), randf_range(0.08, 0.16), randf_range(0.80, 1.55))
+			var tint_f: float = randf_range(0.84, 1.16)
 			slot.color = Color(clampf(base_col.r * tint_f, 0.0, 1.0), clampf(base_col.g * tint_f, 0.0, 1.0), clampf(base_col.b * tint_f, 0.0, 1.0), 1.0)
 		elif is_water:
-			slot.max_age = randf_range(0.45, 0.80)
-			slot.ang_vel = Vector3(randf_range(-6.0, 6.0), randf_range(-6.0, 6.0), randf_range(-6.0, 6.0))
-			slot.drag = 0.4
-			var sw: float = randf_range(0.30, 0.65)
-			slot.scale_vec = Vector3(sw, sw * 1.4, sw)
-			slot.color = Color(0.80, 0.92, 0.96, 1.0)
+			slot.max_age = randf_range(0.42, 0.78)
+			slot.ang_vel = Vector3(randf_range(-7.0, 7.0), randf_range(-7.0, 7.0), randf_range(-7.0, 7.0))
+			slot.drag = 0.42
+			# Fine elongated water droplets
+			slot.scale_vec = Vector3(randf_range(0.18, 0.38), randf_range(0.48, 0.92), randf_range(0.18, 0.38))
+			slot.color = Color(0.84, 0.94, 0.98, 1.0)
 		else:
-			slot.max_age = randf_range(0.85, 1.60)
-			slot.ang_vel = Vector3(randf_range(-11.0, 11.0), randf_range(-11.0, 11.0), randf_range(-11.0, 11.0))
-			slot.drag = 0.2
-			var s: float = randf_range(0.42, 1.05)
-			slot.scale_vec = Vector3(s * randf_range(0.75, 1.25), s * randf_range(0.55, 1.10), s * randf_range(0.75, 1.25))
-			var tint: float = randf_range(0.80, 1.20)
+			slot.max_age = randf_range(0.92, 1.72)
+			slot.ang_vel = Vector3(randf_range(-13.0, 13.0), randf_range(-12.0, 12.0), randf_range(-13.0, 13.0))
+			slot.drag = 0.22
+			# Irregular dirt clod (varied non-uniform broken proportions)
+			slot.scale_vec = Vector3(randf_range(0.45, 1.18), randf_range(0.38, 0.92), randf_range(0.48, 1.22))
+			var tint: float = randf_range(0.76, 1.24)
 			slot.color = Color(clampf(base_col.r * tint, 0.0, 1.0), clampf(base_col.g * tint, 0.0, 1.0), clampf(base_col.b * tint, 0.0, 1.0), 1.0)
+
+		if _debris_multimesh != null:
+			var b0: Basis = Basis.from_euler(slot.rot).scaled(slot.scale_vec)
+			_debris_multimesh.set_instance_transform(idx, Transform3D(b0, slot.pos))
+			_debris_multimesh.set_instance_color(idx, slot.color)
 
 	if is_instance_valid(_debris_multimesh_node):
 		_debris_multimesh_node.visible = true
@@ -1887,6 +2402,8 @@ func clear_all_vfx() -> void:
 			ex.flash_light.light_energy = 0.0
 		if is_instance_valid(ex.scorch_mesh):
 			ex.scorch_mesh.visible = false
+		if is_instance_valid(ex.shockwave_mesh):
+			ex.shockwave_mesh.visible = false
 
 	for sm in _smoke_screens:
 		sm.active = false
@@ -1909,6 +2426,14 @@ func clear_all_vfx() -> void:
 			_spark_multimesh.set_instance_transform(i, hidden_xform)
 	if is_instance_valid(_spark_multimesh_node):
 		_spark_multimesh_node.visible = false
+
+	for i in range(_smoke_slots.size()):
+		_smoke_slots[i].active = false
+		if _smoke_multimesh != null:
+			_smoke_multimesh.set_instance_transform(i, hidden_xform)
+			_smoke_multimesh.set_instance_color(i, Color(0.08, 0.075, 0.070, 0.0))
+	if is_instance_valid(_smoke_multimesh_node):
+		_smoke_multimesh_node.visible = false
 
 	for i in range(_decal_slots.size()):
 		_decal_slots[i].active = false
@@ -1935,9 +2460,19 @@ func clear_all_vfx() -> void:
 	_decal_cursor = 0
 	_shell_cursor = 0
 	_spark_cursor = 0
+	_smoke_puff_cursor = 0
 	_wisp_cursor = 0
 	_friendly_shot_counter = 0
 	_enemy_shot_counter = 0
+
+
+func get_vfx_mesh_types() -> Dictionary:
+	_ensure_pools()
+	return {
+		"debris": _debris_shard_mesh.get_class() if _debris_shard_mesh != null else "",
+		"spark": _spark_streak_mesh.get_class() if _spark_streak_mesh != null else "",
+		"muzzle_flash_shader": GameConstants.MUZZLE_FLASH_SHADER_PATH if _mat_muzzle_flash is ShaderMaterial else "",
+	}
 
 
 func get_active_decal_count() -> int:
@@ -1981,6 +2516,10 @@ func get_active_counts() -> Dictionary:
 	for sp in _spark_slots:
 		if sp.active:
 			n_sparks += 1
+	var n_exp_smoke: int = 0
+	for esp in _smoke_slots:
+		if esp.active:
+			n_exp_smoke += 1
 	var n_wisps: int = 0
 	for w in _wisp_slots:
 		if w.active:
@@ -1992,6 +2531,7 @@ func get_active_counts() -> Dictionary:
 		"smoke_screens": n_smokes,
 		"debris": n_debris,
 		"sparks": n_sparks,
+		"explosion_smoke": n_exp_smoke,
 		"decals": get_active_decal_count(),
 		"shells": get_active_shell_count(),
 		"wisps": n_wisps,
@@ -2010,6 +2550,7 @@ func _process(delta: float) -> void:
 	_update_smoke_screens(delta)
 	_update_debris(delta)
 	_update_sparks(delta)
+	_update_smoke_puffs(delta)
 	_update_shells(delta)
 	_update_wisps(delta)
 
@@ -2039,11 +2580,16 @@ func _update_muzzle_flashes(delta: float) -> void:
 		slot.age += delta
 		if slot.age >= slot.max_age or not is_instance_valid(slot.mesh):
 			slot.active = false
+			if slot.mat != null:
+				slot.mat.set_shader_parameter("u_flash_intensity", 0.0)
 			if is_instance_valid(slot.mesh):
 				slot.mesh.visible = false
 			continue
-		var t: float = slot.age / slot.max_age
-		var s: float = slot.base_scale * (1.10 - t * 0.78)
+		var t: float = clampf(slot.age / slot.max_age, 0.0, 1.0)
+		var s: float = slot.base_scale * lerpf(1.06, 0.72, t)
+		if slot.mat != null:
+			var intensity_curve: float = slot.peak_intensity * pow(maxf(1.0 - t, 0.0), 1.35)
+			slot.mat.set_shader_parameter("u_flash_intensity", intensity_curve)
 		_set_world_xform(slot.mesh, Transform3D(slot.orient.scaled(Vector3(s, s, s)), slot.pos))
 
 
@@ -2086,6 +2632,8 @@ func _update_explosions(delta: float) -> void:
 					slot.fireball_mesh.visible = false
 				if is_instance_valid(slot.flash_light):
 					slot.flash_light.visible = false
+				if is_instance_valid(slot.shockwave_mesh):
+					slot.shockwave_mesh.visible = false
 				for cm in slot.column_meshes:
 					if is_instance_valid(cm):
 						cm.visible = false
@@ -2100,26 +2648,40 @@ func _update_explosions(delta: float) -> void:
 						slot.flash_light.light_energy = 0.0
 						slot.flash_light.visible = false
 
-				# Fireball core: blinding hot-white flash (0..0.18s) -> fiery orange -> dark soot cloud
+				# Layer 3: Rapidly expanding ground-level dust shockwave ring
+				if is_instance_valid(slot.shockwave_mesh) and slot.shockwave_mat != null:
+					if slot.age < slot.shockwave_dur:
+						var sw_t: float = clampf(slot.age / slot.shockwave_dur, 0.0, 1.0)
+						var sw_ease: float = 1.0 - pow(1.0 - sw_t, 3.0)
+						var sw_rad: float = lerpf(0.55, slot.radius * 1.48, sw_ease)
+						var sw_h: float = lerpf(1.25, 0.45, sw_t)
+						slot.shockwave_mesh.scale = Vector3(sw_rad, sw_h, sw_rad)
+						var sw_alpha: float = 0.76 * (1.0 - sw_t) * (1.0 - sw_t * 0.40)
+						slot.shockwave_mat.albedo_color = Color(0.92, 0.76, 0.58, sw_alpha)
+						slot.shockwave_mesh.visible = sw_alpha > 0.01
+					else:
+						slot.shockwave_mesh.visible = false
+
+				# Layer 1: Fireball core: blinding white-hot flash (0..0.15s) -> deep orange -> soot cloud
 				var fb_dur: float = minf(slot.max_age * 0.72, 2.2)
 				var fb_t: float = clampf(slot.age / fb_dur, 0.0, 1.0)
 				var fb_ease: float = 1.0 - pow(1.0 - fb_t, 3.0)
-				var fb_scale: float = lerpf(0.65, slot.radius * 1.18, fb_ease)
+				var fb_scale: float = lerpf(0.65, slot.radius * 1.22, fb_ease)
 				if is_instance_valid(slot.fireball_mesh):
 					_set_world_pos(slot.fireball_mesh, slot.origin + Vector3(0.0, 0.45 + fb_ease * slot.radius * 0.35, 0.0))
 					slot.fireball_mesh.scale = Vector3(fb_scale, fb_scale * 0.92, fb_scale)
 					slot.fireball_mesh.rotation.y += delta * 0.65
 
-				var cool_t: float = clampf(slot.age / 0.56, 0.0, 1.0)
-				var em_val: float = 5.8 * slot.intensity * pow(1.0 - cool_t, 2.6)
+				var cool_t: float = clampf(slot.age / 0.62, 0.0, 1.0)
+				var em_val: float = 6.6 * slot.intensity * pow(1.0 - cool_t, 2.5)
 				var em_col: Color
 				if slot.age < 0.15:
 					var flash_t: float = clampf(slot.age / 0.15, 0.0, 1.0)
-					em_col = Color(1.0, 0.95, 0.78, 1.0).lerp(Color(1.0, 0.50, 0.10, 1.0), flash_t)
+					em_col = Color(1.0, 0.96, 0.82, 1.0).lerp(Color(1.0, 0.46, 0.08, 1.0), flash_t)
 				else:
-					var ember_t: float = clampf((slot.age - 0.15) / 0.41, 0.0, 1.0)
-					em_col = Color(1.0, 0.50, 0.10, 1.0).lerp(Color(0.92, 0.20, 0.03, 1.0), ember_t)
-				var fb_alpha: float = 0.94 * (1.0 - smoothstep(0.36, 1.0, fb_t))
+					var ember_t: float = clampf((slot.age - 0.15) / 0.47, 0.0, 1.0)
+					em_col = Color(1.0, 0.46, 0.08, 1.0).lerp(Color(0.88, 0.16, 0.02, 1.0), ember_t)
+				var fb_alpha: float = 0.96 * (1.0 - smoothstep(0.36, 1.0, fb_t))
 				slot.fireball_mat.set_shader_parameter("emission_color", em_col)
 				slot.fireball_mat.set_shader_parameter("emission_strength", em_val)
 				slot.fireball_mat.set_shader_parameter("opacity", fb_alpha)
@@ -2247,15 +2809,20 @@ func _update_debris(delta: float) -> void:
 			slot.pos += slot.vel * delta
 			slot.rot += slot.ang_vel * delta
 
-			# Single ground bounce for physical weight
+			# Realistic 2-bounce damped ground impact with deflected tumbling spin
 			if slot.pos.y < slot.ground_y:
 				slot.pos.y = slot.ground_y
-				if not slot.bounced:
-					slot.bounced = true
-					slot.vel.y = absf(slot.vel.y) * 0.34
-					slot.vel.x *= 0.55
-					slot.vel.z *= 0.55
-					slot.ang_vel *= 0.65
+				slot.bounce_count += 1
+				if slot.bounce_count == 1:
+					slot.vel.y = absf(slot.vel.y) * 0.36
+					slot.vel.x *= 0.56
+					slot.vel.z *= 0.56
+					slot.ang_vel *= 0.68
+				elif slot.bounce_count == 2 and absf(slot.vel.y) > 0.75:
+					slot.vel.y = absf(slot.vel.y) * 0.24
+					slot.vel.x *= 0.42
+					slot.vel.z *= 0.42
+					slot.ang_vel *= 0.40
 				else:
 					slot.vel = Vector3.ZERO
 					slot.ang_vel = Vector3.ZERO
@@ -2290,28 +2857,80 @@ func _update_sparks(delta: float) -> void:
 			continue
 
 		any_active = true
-		slot.vel.y -= GRAVITY * 0.85 * delta
-		slot.vel *= maxf(0.0, 1.0 - delta * 1.4)
+		slot.vel.y -= GRAVITY * slot.grav_scale * delta
+		slot.vel *= maxf(0.0, 1.0 - delta * 1.25)
 		slot.pos += slot.vel * delta
 
 		if slot.pos.y < slot.ground_y:
 			slot.pos.y = slot.ground_y
 			if not slot.bounced:
 				slot.bounced = true
-				slot.vel.y = absf(slot.vel.y) * 0.45
-				slot.vel.x *= 0.65
-				slot.vel.z *= 0.65
+				slot.vel.y = absf(slot.vel.y) * 0.48
+				slot.vel.x *= 0.68
+				slot.vel.z *= 0.68
 
-		var life_t: float = slot.age / slot.max_age
-		var heat: float = pow(1.0 - life_t, 1.4)
-		var streak_len: float = clampf(slot.vel.length() * 0.022, 0.08, 0.36) * heat
-		var sc: Vector3 = Vector3(slot.scale_vec.x * heat, slot.scale_vec.y * heat, maxf(streak_len, 0.02))
-		var b: Basis = _safe_basis_looking_at(slot.vel) if slot.vel.length_squared() > 0.04 else Basis.IDENTITY
+		var speed_sq: float = slot.vel.length_squared()
+		var speed: float = sqrt(speed_sq)
+		if speed_sq > 0.01:
+			slot.last_dir = slot.vel / speed
+
+		var life_t: float = clampf(slot.age / slot.max_age, 0.0, 1.0)
+		var heat: float = pow(maxf(1.0 - life_t, 0.0), 1.32)
+		var streak_len: float = clampf(speed * slot.length_mult, 0.07, 0.96) * lerpf(0.32, 1.0, heat)
+		var thick_x: float = slot.scale_vec.x * lerpf(0.35, 1.0, heat)
+		var thick_y: float = slot.scale_vec.y * lerpf(0.35, 1.0, heat)
+		var sc: Vector3 = Vector3(maxf(thick_x, 0.004), maxf(thick_y, 0.004), maxf(streak_len, 0.04))
+		var b: Basis = _safe_basis_looking_at(slot.last_dir)
+		var cur_col: Color = slot.color.lerp(slot.cool_color, life_t * 0.85)
 		_spark_multimesh.set_instance_transform(i, Transform3D(b.scaled(sc), slot.pos))
-		_spark_multimesh.set_instance_color(i, Color(slot.color.r * heat, slot.color.g * heat, slot.color.b * heat, 1.0))
+		_spark_multimesh.set_instance_color(i, Color(cur_col.r * heat, cur_col.g * heat, cur_col.b * heat, 1.0))
 
 	if not any_active:
 		_spark_multimesh_node.visible = false
+
+
+func _update_smoke_puffs(delta: float) -> void:
+	if _smoke_multimesh == null or not is_instance_valid(_smoke_multimesh_node):
+		return
+	if not _smoke_multimesh_node.visible:
+		return
+
+	var any_active: bool = false
+	var hidden_xform: Transform3D = _hidden_xform()
+
+	for i in range(MAX_SMOKE_PUFFS):
+		var slot: ExplosionSmokeSlot = _smoke_slots[i]
+		if not slot.active:
+			continue
+		slot.age += delta
+		if slot.age >= slot.max_age:
+			slot.active = false
+			_smoke_multimesh.set_instance_transform(i, hidden_xform)
+			_smoke_multimesh.set_instance_color(i, Color(0.08, 0.075, 0.070, 0.0))
+			continue
+
+		any_active = true
+		var t: float = clampf(slot.age / slot.max_age, 0.0, 1.0)
+		var ease_out: float = 1.0 - (1.0 - t) * (1.0 - t)
+		var drag_f: float = maxf(0.0, 1.0 - slot.drag * delta)
+		slot.vel.x *= drag_f
+		slot.vel.z *= drag_f
+		slot.vel.y = slot.vel.y * drag_f + slot.accel_y * delta
+		slot.pos += slot.vel * delta
+
+		var s: float = lerpf(slot.start_scale, slot.end_scale, ease_out)
+		var cool_t: float = clampf(slot.age / maxf(slot.cool_time, 0.05), 0.0, 1.0)
+		var cool_ease: float = cool_t * cool_t * (3.0 - 2.0 * cool_t)
+		var col: Color = slot.hot_color.lerp(slot.cool_color, cool_ease)
+		var fade_in: float = clampf(t / 0.10, 0.0, 1.0)
+		var fade_out: float = 1.0 - smoothstep(0.42, 1.0, t)
+		var alpha: float = clampf(slot.peak_alpha * fade_in * fade_out, 0.0, 1.0)
+
+		_smoke_multimesh.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(s, s * slot.aspect_y, s)), slot.pos))
+		_smoke_multimesh.set_instance_color(i, Color(col.r, col.g, col.b, alpha))
+
+	if not any_active:
+		_smoke_multimesh_node.visible = false
 
 
 func _update_shells(delta: float) -> void:
@@ -2459,19 +3078,117 @@ func _spawn_spark_burst(
 
 		var spread: Vector3 = Vector3(randf_range(-1.0, 1.0), randf_range(-0.4, 1.0), randf_range(-1.0, 1.0)).normalized()
 		var launch_dir: Vector3 = (n * 0.58 + spread * 0.92).normalized()
-		var speed: float = speed_base * randf_range(0.62, 1.32)
+		var speed: float = speed_base * randf_range(0.62, 1.38)
+		var thickness: float = randf_range(0.013, 0.023)
 
 		slot.active = true
 		slot.age = 0.0
-		slot.max_age = randf_range(0.14, 0.28)
+		slot.max_age = randf_range(0.16, 0.34)
 		slot.pos = local_origin + n * 0.02
 		slot.vel = launch_dir * speed
-		slot.scale_vec = Vector3(randf_range(0.011, 0.019), randf_range(0.011, 0.019), randf_range(0.18, 0.34))
+		slot.last_dir = launch_dir
+		slot.scale_vec = Vector3(thickness, thickness, 0.28)
+		slot.length_mult = randf_range(0.028, 0.040)
 		slot.color = col_a.lerp(col_b, randf())
+		slot.cool_color = Color(0.95, 0.28, 0.04, 1.0)
 		slot.ground_y = local_origin.y - 0.12
 		slot.bounced = false
+		slot.grav_scale = 0.85
+
+		var init_len: float = clampf(speed * slot.length_mult, 0.10, 0.68)
+		var b0: Basis = _safe_basis_looking_at(launch_dir).scaled(Vector3(thickness, thickness, init_len))
+		_spark_multimesh.set_instance_transform(idx, Transform3D(b0, slot.pos))
+		_spark_multimesh.set_instance_color(idx, slot.color)
 
 	_spark_multimesh_node.visible = true
+
+
+func _spawn_explosion_shrapnel_sparks(
+	world_pos: Vector3,
+	count: int,
+	speed_base: float
+) -> void:
+	if _spark_multimesh == null or not is_instance_valid(_spark_multimesh_node):
+		return
+
+	var local_origin: Vector3 = _world_to_local_pos(world_pos)
+	var spawn_count: int = clampi(_scaled_vfx_count(count, 12), 12, MAX_SPARKS)
+	var hot_a: Color = Color(1.0, 0.96, 0.80, 1.0)
+	var hot_b: Color = Color(1.0, 0.62, 0.16, 1.0)
+
+	for i in range(spawn_count):
+		var idx: int = _spark_cursor
+		_spark_cursor = (_spark_cursor + 1) % MAX_SPARKS
+		var slot: SparkSlot = _spark_slots[idx]
+
+		var az: float = (float(i) / float(maxi(spawn_count, 1))) * TAU + randf_range(-0.28, 0.28)
+		var is_radial: bool = (i % 5) < 3
+		var elev: float = randf_range(0.22, 0.72) if is_radial else randf_range(0.82, 1.38)
+		var ce: float = cos(elev)
+		var launch_dir: Vector3 = Vector3(cos(az) * ce, sin(elev), sin(az) * ce).normalized()
+		var speed: float = speed_base * (randf_range(0.90, 1.55) if is_radial else randf_range(0.75, 1.35))
+		var thickness: float = randf_range(0.018, 0.032)
+
+		slot.active = true
+		slot.age = 0.0
+		slot.max_age = randf_range(0.32, 0.72)
+		slot.pos = local_origin + Vector3(cos(az) * 0.22, randf_range(-0.08, 0.25), sin(az) * 0.22)
+		slot.vel = launch_dir * speed
+		slot.last_dir = launch_dir
+		slot.scale_vec = Vector3(thickness, thickness, 0.45)
+		slot.length_mult = randf_range(0.036, 0.050)
+		slot.color = hot_a.lerp(hot_b, randf())
+		slot.cool_color = Color(0.92, 0.22, 0.03, 1.0)
+		slot.ground_y = local_origin.y - 0.36
+		slot.bounced = false
+		slot.grav_scale = 0.92
+
+		var init_len: float = clampf(speed * slot.length_mult, 0.22, 0.96)
+		var b0: Basis = _safe_basis_looking_at(launch_dir).scaled(Vector3(thickness, thickness, init_len))
+		_spark_multimesh.set_instance_transform(idx, Transform3D(b0, slot.pos))
+		_spark_multimesh.set_instance_color(idx, slot.color)
+
+	_spark_multimesh_node.visible = true
+
+
+func _spawn_explosion_smoke_puff(
+	world_pos: Vector3,
+	vel: Vector3,
+	hot_col: Color,
+	cool_col: Color,
+	cool_time: float,
+	start_sc: float,
+	end_sc: float,
+	lifetime: float,
+	accel_y: float,
+	drag_val: float,
+	aspect_y: float
+) -> void:
+	if _smoke_multimesh == null or not is_instance_valid(_smoke_multimesh_node):
+		return
+
+	var idx: int = _smoke_puff_cursor
+	_smoke_puff_cursor = (_smoke_puff_cursor + 1) % MAX_SMOKE_PUFFS
+	var slot: ExplosionSmokeSlot = _smoke_slots[idx]
+
+	slot.active = true
+	slot.age = 0.0
+	slot.max_age = maxf(lifetime, 0.25)
+	slot.pos = _world_to_local_pos(world_pos)
+	slot.vel = vel
+	slot.accel_y = accel_y
+	slot.drag = drag_val
+	slot.start_scale = start_sc
+	slot.end_scale = end_sc
+	slot.aspect_y = aspect_y
+	slot.hot_color = hot_col
+	slot.cool_color = cool_col
+	slot.cool_time = maxf(cool_time, 0.08)
+	slot.peak_alpha = clampf(maxf(hot_col.a, cool_col.a), 0.15, 0.94)
+
+	_smoke_multimesh.set_instance_transform(idx, Transform3D(Basis.from_scale(Vector3(start_sc, start_sc * aspect_y, start_sc)), slot.pos))
+	_smoke_multimesh.set_instance_color(idx, Color(hot_col.r, hot_col.g, hot_col.b, slot.peak_alpha * 0.45))
+	_smoke_multimesh_node.visible = true
 
 
 func _spawn_wisp(

@@ -84,6 +84,7 @@ var _btn_diff_cuu_binh: Button = null
 var _btn_diff_thuc_te: Button = null
 var _btn_touch_toggle: Button = null
 var _btn_ads_mode_toggle: Button = null
+var _btn_auto_ads_on_fire: Button = null
 var _btn_left_fire_toggle: Button = null
 var _btn_manual_lean_toggle: Button = null
 var _btn_lean_mode_toggle: Button = null
@@ -242,6 +243,10 @@ func get_hud_editor_button() -> Button:
 
 func get_ads_mode_button() -> Button:
 	return _btn_ads_mode_toggle
+
+
+func get_auto_ads_button() -> Button:
+	return _btn_auto_ads_on_fire
 
 
 func get_left_fire_button() -> Button:
@@ -496,7 +501,7 @@ func _build_left_column(cols: HBoxContainer) -> void:
 	guide_v.add_child(lbl_pc)
 
 	var lbl_mob: Label = Label.new()
-	lbl_mob.text = "MOBILE: Cần trái cố định di chuyển (đẩy viền ngoài để Chạy) | Vuốt nửa phải xoay tâm | Bấm Nghiêng Trái/Phải để nghiêng ngắm | Bấm Soi súng kiểm tra vũ khí | Chạm Ping chỉ điểm Tiểu đội 3 | Tùy chỉnh vị trí nút trong TÙY CHỈNH NÚT BẤM (HUD)."
+	lbl_mob.text = "MOBILE: Cần trái cố định di chuyển (kéo lên cao chạm vùng Xung Kích để Chạy) | Vuốt nửa phải xoay tâm | Bấm Nghiêng Trái/Phải để nghiêng ngắm | Bấm Soi súng kiểm tra vũ khí | Chạm Ping chỉ điểm Tiểu đội 3 | Tùy chỉnh vị trí nút trong TÙY CHỈNH NÚT BẤM (HUD)."
 	lbl_mob.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lbl_mob.add_theme_font_size_override("font_size", 11)
 	lbl_mob.add_theme_color_override("font_color", COL_TEXT_DIM)
@@ -716,6 +721,16 @@ func _build_tab_controls(page: VBoxContainer) -> void:
 	_btn_ads_mode_toggle.name = "BtnAdsModeToggle"
 	_btn_ads_mode_toggle.pressed.connect(_on_toggle_ads_hold_mode)
 	ads_row.add_child(_btn_ads_mode_toggle)
+
+	# CoD-Style Auto-ADS on Fire Toggle Row (v3.10.3)
+	var auto_ads_row: HBoxContainer = HBoxContainer.new()
+	auto_ads_row.add_theme_constant_override("separation", 10)
+	page.add_child(auto_ads_row)
+	auto_ads_row.add_child(_create_row_label("Bắn tự ngắm đầu ruồi"))
+	_btn_auto_ads_on_fire = _create_button("BẬT", Vector2(132.0, 32.0), false)
+	_btn_auto_ads_on_fire.name = "BtnAutoAdsOnFire"
+	_btn_auto_ads_on_fire.pressed.connect(_on_toggle_auto_ads_on_fire)
+	auto_ads_row.add_child(_btn_auto_ads_on_fire)
 
 	# Left Fire Button Toggle Row
 	var lfire_row: HBoxContainer = HBoxContainer.new()
@@ -984,6 +999,7 @@ func _pull_values_from_state() -> void:
 	var diff_v: int = GameConstants.Difficulty.CUU_BINH
 	var touch_vis: bool = true
 	var ads_hold: bool = false
+	var auto_ads: bool = true
 	var show_lfire: bool = true
 	var show_lean: bool = true
 	var lean_hold: bool = false
@@ -1023,6 +1039,8 @@ func _pull_values_from_state() -> void:
 			touch_vis = bool(cs.get("show_touch_controls"))
 		if "ads_hold_mode" in cs:
 			ads_hold = bool(cs.get("ads_hold_mode"))
+		if "auto_ads_on_fire" in cs:
+			auto_ads = bool(cs.get("auto_ads_on_fire"))
 		if "show_left_fire_button" in cs:
 			show_lfire = bool(cs.get("show_left_fire_button"))
 		if "show_manual_lean_buttons" in cs:
@@ -1078,6 +1096,7 @@ func _pull_values_from_state() -> void:
 	_style_difficulty_buttons(diff_v)
 	_style_touch_toggle_button(touch_vis)
 	_style_ads_mode_button(ads_hold)
+	_style_auto_ads_button(auto_ads)
 	_style_left_fire_button(show_lfire)
 	_style_manual_lean_button(show_lean)
 	_style_lean_mode_button(lean_hold)
@@ -1234,6 +1253,18 @@ func _on_toggle_ads_hold_mode() -> void:
 		if cs.has_method("save_progress"):
 			cs.call("save_progress")
 	_style_ads_mode_button(next_hold)
+
+
+func _on_toggle_auto_ads_on_fire() -> void:
+	_play_ui_click()
+	var next_auto_ads: bool = true
+	var cs: Node = _state()
+	if cs != null and "auto_ads_on_fire" in cs:
+		next_auto_ads = not bool(cs.get("auto_ads_on_fire"))
+		cs.set("auto_ads_on_fire", next_auto_ads)
+		if cs.has_method("save_progress"):
+			cs.call("save_progress")
+	_style_auto_ads_button(next_auto_ads)
 
 
 func _on_toggle_left_fire_button() -> void:
@@ -1643,6 +1674,13 @@ func _style_ads_mode_button(hold_mode: bool) -> void:
 		return
 	_btn_ads_mode_toggle.text = "GIỮ (HOLD)" if hold_mode else "CHẠM (TAP)"
 	_apply_toggle_style(_btn_ads_mode_toggle, hold_mode, COL_AMBER)
+
+
+func _style_auto_ads_button(enabled: bool) -> void:
+	if not is_instance_valid(_btn_auto_ads_on_fire):
+		return
+	_btn_auto_ads_on_fire.text = "BẬT" if enabled else "TẮT"
+	_apply_toggle_style(_btn_auto_ads_on_fire, enabled, COL_EMERALD)
 
 
 func _style_left_fire_button(enabled: bool) -> void:

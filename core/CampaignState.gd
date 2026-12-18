@@ -57,8 +57,9 @@ var brightness: float = 1.0
 var show_fps_counter: bool = false
 var difficulty: int = GameConstants.Difficulty.CUU_BINH
 
-# V3.0 / V3.8.0 Mobile Combat & Customizable HUD Layout Persistence
+# V3.0 / V3.8.0 / V3.10.3 Mobile Combat & Customizable HUD Layout Persistence
 var ads_hold_mode: bool = false
+var auto_ads_on_fire: bool = true
 var show_left_fire_button: bool = true
 var show_manual_lean_buttons: bool = true
 var lean_hold_mode: bool = false
@@ -444,6 +445,7 @@ func save_progress() -> bool:
 			"show_fps_counter": show_fps_counter,
 			"difficulty": difficulty,
 			"ads_hold_mode": ads_hold_mode,
+			"auto_ads_on_fire": auto_ads_on_fire,
 			"show_left_fire_button": show_left_fire_button,
 			"show_manual_lean_buttons": show_manual_lean_buttons,
 			"lean_hold_mode": lean_hold_mode,
@@ -509,6 +511,7 @@ func load_progress() -> bool:
 		show_fps_counter = bool(sd.get("show_fps_counter", false))
 		difficulty = clampi(int(sd.get("difficulty", GameConstants.Difficulty.CUU_BINH)), GameConstants.Difficulty.CHIEN_SI, GameConstants.Difficulty.THUC_TE)
 		ads_hold_mode = bool(sd.get("ads_hold_mode", false))
+		auto_ads_on_fire = bool(sd.get("auto_ads_on_fire", true))
 		show_left_fire_button = bool(sd.get("show_left_fire_button", true))
 		show_manual_lean_buttons = bool(sd.get("show_manual_lean_buttons", true))
 		lean_hold_mode = bool(sd.get("lean_hold_mode", false))

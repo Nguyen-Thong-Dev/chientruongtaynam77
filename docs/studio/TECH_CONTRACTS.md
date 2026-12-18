@@ -86,6 +86,11 @@ Frozen masks:
   - `AUDIO_PLAYER_MECH_DELAY_SEC = 0.008`, `AUDIO_PLAYER_MECH_OFFSET_DB = -18.0`
   - `AUDIO_PLAYER_TAIL_DELAY_SEC = 0.015`, `AUDIO_PLAYER_TAIL_OUTDOOR_OFFSET_DB = -15.0`, `AUDIO_PLAYER_TAIL_INDOOR_OFFSET_DB = -12.0`
   - `AUDIO_AI_SHOT_UNIT_SIZE_M = 6.0`, `AUDIO_AI_SHOT_MAX_DB = -3.0`, `AUDIO_SQUAD_NEAR_TRIM_DB = -3.0`
+- **v3.10.3 Combat Feel, High Sprint Zone, Iron-Sight CoD ADS & Volumetric VFX Constants (`GameConstants.gd`):**
+  - `AUTO_RELOAD_EMPTY_DELAY_SEC = 0.16`
+  - `SPRINT_ZONE_OFFSET_RATIO = 1.85`, `SPRINT_ZONE_ENTER_Y_RATIO = 1.48`, `SPRINT_ZONE_EXIT_Y_RATIO = 1.18`, `SPRINT_ZONE_MAX_X_RATIO = 0.95`
+  - `SHOW_VIRTUAL_CROSSHAIR = false`
+  - `MUZZLE_FLASH_SHADER_PATH = "res://assets/shaders/muzzle_flash.gdshader"`
 
 ---
 
@@ -195,3 +200,25 @@ Frozen masks:
       - `get_audio_bus_names() -> PackedStringArray` — returns active Godot `AudioServer` bus names (`["Master", "Weapons", "AIWeapons", "SFX", "Ambience", "Music"]`).
       - `has_master_limiter() -> bool` — returns `true` when `AudioEffectLimiter` is active on `Master`.
       - `is_battle_music_silenced() -> bool` — returns `true` whenever active chapter is a combat chapter (`ch00..ch05`) and battle music stems are silenced.
+14. **Section 14: v3.10.3 Combat Feel, Volumetric VFX, HD Characters & Right-Hand FP Animation Contracts:**
+    - **Auto-Reload on Empty Magazine:**
+      - Triggered automatically after `GameConstants.AUTO_RELOAD_EMPTY_DELAY_SEC = 0.16s` whenever the equipped weapon hits `mag == 0 and reserve > 0` (no dead trigger dry-click stall during intense firefights).
+    - **Crosshair-Free True 3D Iron Sights & CoD Fire-Triggers-ADS:**
+      - `GameConstants.SHOW_VIRTUAL_CROSSHAIR = false` disables the 4-line virtual hipfire crosshair; players aim strictly through true 3D weapon iron sights while retaining hitmarker confirmation feedback.
+      - `TacticalHUD.is_virtual_crosshair_enabled() -> bool` exposes live crosshair state for QA verification (must return `false`).
+      - `CampaignState.auto_ads_on_fire: bool = true` (persisted in `SAVE_VERSION = 4`, defaulting `true` when absent from legacy v3.8-v3.10.2 saves) enables Call of Duty Mobile-style Fire-raises-ADS: holding Fire raises 3D iron sights and releasing Fire returns smoothly to hipfire (unless manual ADS is held/toggled).
+      - `PlayerController.is_auto_ads_from_fire() -> bool` exposes whether active ADS is currently driven by Fire Auto-ADS.
+      - Permanently banned: `auto_fire_on_target` (never re-added to `CampaignState`) and arcade Slide remain prohibited per `ADR-0007`.
+    - **High Sprint Zone ("XUNG KICH") Touch Joystick Ergonomics:**
+      - Positioned high above joystick center at `GameConstants.SPRINT_ZONE_OFFSET_RATIO = 1.85` (`-max_r * 1.85` vertically).
+      - Hysteresis entry/exit thresholds: engage sprint when `raw.y <= -max_r * SPRINT_ZONE_ENTER_Y_RATIO` (`1.48`) within horizontal corridor `absf(raw.x) <= max_r * SPRINT_ZONE_MAX_X_RATIO` (`0.95`), and disengage when thumb drops below `-max_r * SPRINT_ZONE_EXIT_Y_RATIO` (`1.18`).
+      - Public QA getters: `TouchControlsOverlay.get_sprint_zone_center() -> Vector2` and `TouchControlsOverlay.get_sprint_zone_radius() -> float`.
+    - **Volumetric Muzzle Flash Shader (`GameConstants.MUZZLE_FLASH_SHADER_PATH = "res://assets/shaders/muzzle_flash.gdshader"`):**
+      - Shared procedural volumetric shader used by BOTH `WeaponSystem.gd` (1P) and `CombatVFXManager.gd` (3P).
+      - Frozen shader uniforms: `u_flash_intensity: float`, `u_seed: float`, `u_core_color: vec4`, `u_outer_color: vec4`.
+    - **Non-BoxMesh Jagged Debris & Oriented Streak Sparks (`CombatVFXManager.gd`):**
+      - Impact/explosion debris chunks and directional spark streaks MUST use custom procedural `ArrayMesh` geometry (never `BoxMesh`).
+      - Public QA getter: `CombatVFXManager.get_vfx_mesh_types() -> Dictionary` verifying `"debris"` and `"spark"` mesh classes are `"ArrayMesh"` (never `"BoxMesh"`).
+    - **HD Character PBR & Right-Hand Animated First-Person Rig:**
+      - `assets/models/characters/soldier_vn_body.glb` & `assets/models/characters/enemy_kr_body.glb`: upgraded HD PBR textures/detail while strictly preserving the `53`-bone `Skeleton3D` hierarchy, `14` animation clips, and `HAND_R_ALIGN_QUAT` weapon socket alignment.
+      - `assets/models/weapons/fp_arms.glb`: strictly preserves the `53`-bone `Skeleton3D` bind pose and all `28` animation clips, upgrading right-hand animation (`hand_r`, `upperarm_r`, `lowerarm_r`, and right-hand fingers) across all `5` weapon reloads (`AKM`, `RPD`, `B41`, `M79`, `K54`).

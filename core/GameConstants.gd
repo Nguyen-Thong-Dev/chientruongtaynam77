@@ -228,6 +228,15 @@ const AUDIO_AI_SHOT_UNIT_SIZE_M: float = 6.0
 const AUDIO_AI_SHOT_MAX_DB: float = -3.0
 const AUDIO_SQUAD_NEAR_TRIM_DB: float = -3.0
 
+# v3.10.3 Combat Feel, High Sprint Zone, Iron-Sight CoD ADS & Volumetric VFX Contracts
+const AUTO_RELOAD_EMPTY_DELAY_SEC: float = 0.16
+const SPRINT_ZONE_OFFSET_RATIO: float = 1.85
+const SPRINT_ZONE_ENTER_Y_RATIO: float = 1.48
+const SPRINT_ZONE_EXIT_Y_RATIO: float = 1.18
+const SPRINT_ZONE_MAX_X_RATIO: float = 0.95
+const SHOW_VIRTUAL_CROSSHAIR: bool = false
+const MUZZLE_FLASH_SHADER_PATH: String = "res://assets/shaders/muzzle_flash.gdshader"
+
 enum DLCPackStatus {
 	NOT_INSTALLED = 0,
 	QUEUED = 1,
