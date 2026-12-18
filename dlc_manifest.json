@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
-  "updated_at": "2026-12-18T02:37:14Z",
+  "updated_at": "2026-12-18T13:22:18Z",
   "engine_version": "4.7.2",
   "min_app_version": "3.5.0",
-  "release_tag": "dlc-v3.10.2",
+  "release_tag": "dlc-v4.0.0",
   "packs": [
     {
       "id": "pack_audio_hq",
@@ -14,24 +14,24 @@
       "engine_version": "4.7.2",
       "size_bytes": 14540292,
       "sha256": "b07793fecf332ffe00025389956a7f74cecd3cbb5fb81af0004021d6ae53de1f",
-      "download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v3.10.2/pack_audio_hq.pck",
+      "download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v4.0.0/pack_audio_hq.pck",
       "replace_files": true,
       "required_for_chapters": [],
       "coming_soon": false
     },
     {
       "id": "pack_ch01_xa_mat",
-      "title_vi": "Chương 1: Đêm Xa Mát 1977 (Bản Đồ Thực Địa DEM)",
-      "description_vi": "Gói địa hình vệ tinh & công sự chi tiết khu vực cửa khẩu biên giới Xa Mát, Tân Biên.",
+      "title_vi": "Chương 1: Đêm Xa Mát 1977 (Bản Đồ DEM & Phim 2.5D)",
+      "description_vi": "Gói tài sản lịch sử Giai đoạn B cho Màn 01 Đêm Xa Mát (24-25/09/1977): địa hình DEM 5 phân khu 20 phút, 6 mô hình chốt biên phòng 1977 và 6 tranh ký họa Parallax 2.5D.",
       "category": "chapter",
       "version": "1.0.0",
       "engine_version": "4.7.2",
-      "size_bytes": 0,
-      "sha256": "",
-      "download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v3.5.0/pack_ch01_xa_mat.pck",
+      "size_bytes": 13668704,
+      "sha256": "73b25c68e4d2a5609c4735be309ca99271f826777e5b5056a74a9679f1a3efb1",
+      "download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v4.0.0/pack_ch01_xa_mat.pck",
       "replace_files": false,
       "required_for_chapters": [],
-      "coming_soon": true
+      "coming_soon": false
     },
     {
       "id": "pack_hd_textures",
@@ -42,7 +42,7 @@
       "engine_version": "4.7.2",
       "size_bytes": 76220628,
       "sha256": "3041e1d4a6985d56302a254615775dab8c8bb4567f77a2217f13006c0d5f7967",
-      "download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v3.10.2/pack_hd_textures.pck",
+      "download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v4.0.0/pack_hd_textures.pck",
       "replace_files": true,
       "required_for_chapters": [],
       "coming_soon": false
