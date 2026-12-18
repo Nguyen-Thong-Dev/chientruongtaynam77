@@ -26,12 +26,20 @@
         "entitlements": [],
         "privacy": {}
       },
-      "version": "3.10.2",
-      "versionDate": "2026-12-18T02:43:04Z",
-      "versionDescription": "Bản dựng v3.10.2 — Chiến Trường Tây Nam 77-79: Tiểu Đội Xung Kích (5 chương chiến dịch 1977-1979, 60 FPS Native Metal iOS).",
-      "downloadURL": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/v3.10.2/ChienTruongTayNam77-3.10.2.ipa",
-      "size": 124921398,
+      "version": "3.10.3",
+      "versionDate": "2026-12-18T04:13:22Z",
+      "versionDescription": "Bản dựng v3.10.3 — Chiến Trường Tây Nam 77-79: Tiểu Đội Xung Kích (5 chương chiến dịch 1977-1979, 60 FPS Native Metal iOS).",
+      "downloadURL": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/v3.10.3/ChienTruongTayNam77-3.10.3.ipa",
+      "size": 128500357,
       "versions": [
+        {
+          "version": "3.10.3",
+          "date": "2026-12-18T04:13:22Z",
+          "localizedDescription": "Bản dựng v3.10.3 — Chiến Trường Tây Nam 77-79: Tiểu Đội Xung Kích (5 chương chiến dịch 1977-1979, 60 FPS Native Metal iOS).",
+          "downloadURL": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/v3.10.3/ChienTruongTayNam77-3.10.3.ipa",
+          "size": 128500357,
+          "minOSVersion": "16.0"
+        },
         {
           "version": "3.10.2",
           "date": "2026-12-18T02:43:04Z",
