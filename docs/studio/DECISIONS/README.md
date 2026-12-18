@@ -11,6 +11,7 @@ Record **why** major architectural, visual, or process choices were made so futu
 | [0005](./0005-v37-hq-audio-dlc.md) | 2026-12-17 | Accepted | v3.7.0 Studio HQ Combat Audio Engine & Modular `pack_audio_hq.pck` DLC |
 | [0006](./0006-anti-hang-watchdog-guard.md) | 2026-12-17 | Accepted | 3-Tier Anti-Hang Guard & Watchdog Self-Rescue Architecture (`TN-STD-002`) |
 | [0007](./0007-core-first-then-story-world-dlc.md) | 2026-12-17 | Accepted | Core-First Pure MilSim AAA Foundation Before Deferred Story & World DLCs |
+| [0008](./0008-live-ingame-visual-inspection-gate.md) | 2026-12-18 | Accepted | Mandatory Live In-Game Playtest & Visual Screenshot Verification Gate (`TN-STD-003`) |
 
 ## When to Add a New ADR
 - Changing `core/EventBus.gd` or physics layers/masks in a breaking way.

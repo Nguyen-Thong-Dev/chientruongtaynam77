@@ -422,10 +422,10 @@ func _apply_shared_post_fx() -> void:
 
 
 func _create_wartime_color_lut(lut_size: int = GameConstants.WARTIME_LUT_SIZE) -> ImageTexture3D:
-	# Procedural 16x16x16 3D Filmic Wartime LUT (Platoon / Full Metal Jacket / Saving Private Ryan):
-	# - Preserves neutral mid-luma silhouette clarity at 50-80m
-	# - Gentle S-curve deepening low shadows toward cool charcoal-olive
-	# - Warm dry-ochre / tungsten-amber sunlit highlights
+	# Procedural 16x16x16 3D Filmic Wartime LUT (v3.10.5 Mobile-Readable Platoon / FMJ Grade):
+	# - Mobile-readable shadow-lifting filmic tone curve (~+12% mid-shadow lift, soft highlight roll-off)
+	# - Luma-neutral subtle cool-olive shadow tint (dark uniforms & interiors stay legible on iPhone)
+	# - Warm dry-ochre / tungsten-amber sunlit highlights (+0.030 R, +0.014 G, -0.022 B)
 	# - Pulls oversaturated lime green -> Indochina olive-moss & softens bright cyan -> dusty slate
 	# - Keeps arterial crimson blood & warm orange muzzle flash rich and punchy
 	var sz: int = maxi(lut_size, 4)
@@ -442,10 +442,9 @@ func _create_wartime_color_lut(lut_size: int = GameConstants.WARTIME_LUT_SIZE) -
 				var r_in: float = float(x) * inv_max
 
 				var luma: float = 0.2126 * r_in + 0.7152 * g_in + 0.0722 * b_in
-				var s_curve: float = luma * luma * (3.0 - 2.0 * luma)
-				var target_luma: float = lerpf(luma, s_curve, 0.16)
-				if luma < 0.20:
-					target_luma = lerpf(luma, target_luma, smoothstep(0.0, 0.20, luma))
+				var lifted: float = pow(maxf(luma, 0.0001), 0.91)
+				var hi_roll: float = smoothstep(0.62, 1.0, luma)
+				var target_luma: float = lerpf(lifted, luma, hi_roll * 0.65)
 				var luma_scale: float = (target_luma / luma) if luma > 0.001 else 1.0
 
 				var gr: float = clampf(r_in * luma_scale, 0.0, 1.0)
@@ -471,16 +470,17 @@ func _create_wartime_color_lut(lut_size: int = GameConstants.WARTIME_LUT_SIZE) -
 				if warm_red > 0.0:
 					gr += warm_red * 0.045
 
-				# Shadow split-tone: deepen shadows (luma < 0.28) gently toward cool charcoal-olive
+				# Luma-neutral subtle cool-olive shadow tint (prevents black crush on mobile screens)
 				var shadow_w: float = (1.0 - smoothstep(0.04, 0.28, luma)) * smoothstep(0.0, 0.05, luma)
-				gr -= 0.018 * shadow_w
-				gb -= 0.008 * shadow_w
+				gr -= 0.006 * shadow_w
+				gg += 0.004 * shadow_w
+				gb += 0.002 * shadow_w
 
 				# Highlight split-tone: warm dry-ochre / tungsten-amber sunlit highlights (luma > 0.52)
 				var hi_w: float = smoothstep(0.52, 0.92, luma)
-				gr += 0.032 * hi_w
-				gg += 0.012 * hi_w
-				gb -= 0.028 * hi_w
+				gr += 0.030 * hi_w
+				gg += 0.014 * hi_w
+				gb -= 0.022 * hi_w
 
 				slice_img.set_pixel(x, y, Color(clampf(gr, 0.0, 1.0), clampf(gg, 0.0, 1.0), clampf(gb, 0.0, 1.0), 1.0))
 		slices[z] = slice_img
@@ -499,10 +499,10 @@ func apply_chapter_preset(chapter_id: String) -> void:
 
 	match chapter_id:
 		"ch00_thao_truong":
-			# Ch00 Thao Truong - Heavy Humid Wartime Indochina Dry-Season Daylight (Platoon / FMJ Grade)
+			# Ch00 Thao Truong - Mobile-Readable Humid Wartime Indochina Dry-Season Daylight (Platoon / FMJ Grade)
 			_apply_chapter_sky(
 				HDRI_CH00_THAO_TRUONG,
-				0.88,
+				0.96,
 				24.0,
 				Color(0.24, 0.34, 0.44),
 				Color(0.72, 0.68, 0.58),
@@ -511,19 +511,19 @@ func apply_chapter_preset(chapter_id: String) -> void:
 			)
 
 			_sun_light.light_color = Color(1.0, 0.88, 0.70)
-			_sun_light.light_energy = 1.95
+			_sun_light.light_energy = 2.18
 			_sun_light.rotation_degrees = Vector3(-34.0, 38.0, 0.0)
-			_sun_light.shadow_opacity = 0.86
+			_sun_light.shadow_opacity = 0.76
 
-			_fill_light.light_color = Color(0.56, 0.56, 0.48)
-			_fill_light.light_energy = 0.26
+			_fill_light.light_color = Color(0.66, 0.65, 0.58)
+			_fill_light.light_energy = 0.40
 			_fill_light.rotation_degrees = Vector3(-50.0, -142.0, 0.0)
 
-			_env.background_energy_multiplier = 0.90
-			_env.tonemap_exposure = 0.90
+			_env.background_energy_multiplier = 1.00
+			_env.tonemap_exposure = 1.06
 			_env.ambient_light_color = Color(0.42, 0.42, 0.36)
 			_env.ambient_light_sky_contribution = 0.78
-			_env.ambient_light_energy = 0.50
+			_env.ambient_light_energy = 0.68
 
 			_env.fog_enabled = true
 			_env.fog_light_color = Color(0.66, 0.62, 0.52)
@@ -535,9 +535,9 @@ func apply_chapter_preset(chapter_id: String) -> void:
 			_env.fog_height = 4.2
 			_env.fog_height_density = 0.016
 
-			_chapter_base_brightness = 0.99
+			_chapter_base_brightness = 1.05
 			_env.adjustment_brightness = _chapter_base_brightness
-			_env.adjustment_contrast = 1.09
+			_env.adjustment_contrast = 1.08
 			_env.adjustment_saturation = 0.82
 			_sky_reflection_color = Color(0.56, 0.58, 0.54)
 
@@ -545,7 +545,7 @@ func apply_chapter_preset(chapter_id: String) -> void:
 			# Ch01 Xa Mat 1977 - Grim Heavy Monsoon Night: Silver-Blue Moonlight, Zero Flares, Clean 65m Silhouettes
 			_apply_chapter_sky(
 				HDRI_CH01_NIGHT_MONSOON,
-				0.88,
+				0.94,
 				-68.0,
 				Color(0.036, 0.058, 0.115),
 				Color(0.110, 0.155, 0.235),
@@ -553,21 +553,21 @@ func apply_chapter_preset(chapter_id: String) -> void:
 				Color(0.078, 0.112, 0.170)
 			)
 
-			# Cool silver-blue directional moonlight preserving 65m enemy legibility
+			# Cool silver-blue directional moonlight preserving 65m enemy legibility on iPhone screens
 			_sun_light.light_color = Color(0.608, 0.706, 0.847)
-			_sun_light.light_energy = 0.95
+			_sun_light.light_energy = 1.15
 			_sun_light.rotation_degrees = Vector3(-40.0, -34.0, 0.0)
-			_sun_light.shadow_opacity = 0.76
+			_sun_light.shadow_opacity = 0.66
 
 			_fill_light.light_color = Color(0.34, 0.44, 0.62)
-			_fill_light.light_energy = 0.34
+			_fill_light.light_energy = 0.48
 			_fill_light.rotation_degrees = Vector3(-56.0, 146.0, 0.0)
 
-			_env.background_energy_multiplier = 0.56
-			_env.tonemap_exposure = 1.08
+			_env.background_energy_multiplier = 0.66
+			_env.tonemap_exposure = 1.24
 			_env.ambient_light_color = Color(0.22, 0.30, 0.44)
 			_env.ambient_light_sky_contribution = 0.64
-			_env.ambient_light_energy = 0.42
+			_env.ambient_light_energy = 0.58
 
 			# Damp monsoon slate mist keeping enemy silhouettes unmistakable out to 65m
 			_env.fog_enabled = true
@@ -580,17 +580,17 @@ func apply_chapter_preset(chapter_id: String) -> void:
 			_env.fog_height = 4.4
 			_env.fog_height_density = 0.028
 
-			_chapter_base_brightness = 1.03
+			_chapter_base_brightness = 1.08
 			_env.adjustment_brightness = _chapter_base_brightness
-			_env.adjustment_contrast = 1.09
+			_env.adjustment_contrast = 1.08
 			_env.adjustment_saturation = 0.78
 			_sky_reflection_color = Color(0.20, 0.28, 0.40)
 
 		"ch02_lo_go_1977":
-			# Ch02 Lo Go 1977 - Smoky Warm Golden-Ochre Jungle Dawn
+			# Ch02 Lo Go 1977 - Smoky Warm Golden-Ochre Jungle Dawn (anti-clip sky dome, mobile-readable ground)
 			_apply_chapter_sky(
 				HDRI_CH02_JUNGLE_DAWN,
-				0.84,
+				0.74,
 				84.0,
 				Color(0.19, 0.26, 0.36),
 				Color(0.80, 0.58, 0.34),
@@ -599,84 +599,84 @@ func apply_chapter_preset(chapter_id: String) -> void:
 			)
 
 			_sun_light.light_color = Color(1.0, 0.80, 0.52)
-			_sun_light.light_energy = 1.88
-			_sun_light.rotation_degrees = Vector3(-20.0, 48.0, 0.0)
-			_sun_light.shadow_opacity = 0.88
+			_sun_light.light_energy = 2.15
+			_sun_light.rotation_degrees = Vector3(-22.0, 48.0, 0.0)
+			_sun_light.shadow_opacity = 0.72
 
-			_fill_light.light_color = Color(0.48, 0.54, 0.58)
-			_fill_light.light_energy = 0.22
+			_fill_light.light_color = Color(0.56, 0.60, 0.62)
+			_fill_light.light_energy = 0.46
 			_fill_light.rotation_degrees = Vector3(-48.0, -132.0, 0.0)
 
-			_env.background_energy_multiplier = 0.92
-			_env.tonemap_exposure = 0.91
-			_env.ambient_light_color = Color(0.40, 0.36, 0.29)
-			_env.ambient_light_sky_contribution = 0.76
-			_env.ambient_light_energy = 0.48
+			_env.background_energy_multiplier = 0.29
+			_env.tonemap_exposure = 1.02
+			_env.ambient_light_color = Color(0.46, 0.41, 0.34)
+			_env.ambient_light_sky_contribution = 0.72
+			_env.ambient_light_energy = 0.70
 
 			_env.fog_enabled = true
-			_env.fog_light_color = Color(0.66, 0.50, 0.34)
-			_env.fog_light_energy = 0.78
+			_env.fog_light_color = Color(0.62, 0.48, 0.34)
+			_env.fog_light_energy = 0.60
 			_env.fog_density = 0.0086
 			_env.fog_aerial_perspective = 0.38
-			_env.fog_sun_scatter = 0.64
-			_env.fog_sky_affect = 0.26
+			_env.fog_sun_scatter = 0.28
+			_env.fog_sky_affect = 0.12
 			_env.fog_height = 6.2
 			_env.fog_height_density = 0.036
 
-			_chapter_base_brightness = 0.99
+			_chapter_base_brightness = 1.03
 			_env.adjustment_brightness = _chapter_base_brightness
-			_env.adjustment_contrast = 1.10
+			_env.adjustment_contrast = 1.08
 			_env.adjustment_saturation = 0.84
 			_sky_reflection_color = Color(0.66, 0.54, 0.38)
 
 		"ch03_ba_chuc_1978":
-			# Ch03 Ba Chuc 1978 - Oppressive Ash-Heavy Smoky Overcast
+			# Ch03 Ba Chuc 1978 - Oppressive Ash-Heavy Smoky Overcast (dramatic ash clouds, readable HUD)
 			_apply_chapter_sky(
 				HDRI_CH03_OVERCAST_MORNING,
 				0.68,
-				-8.0,
+				-52.0,
 				Color(0.22, 0.24, 0.26),
 				Color(0.44, 0.42, 0.38),
 				Color(0.12, 0.11, 0.10),
 				Color(0.28, 0.26, 0.24)
 			)
 
-			_sun_light.light_color = Color(0.90, 0.86, 0.78)
-			_sun_light.light_energy = 1.22
+			_sun_light.light_color = Color(0.92, 0.88, 0.80)
+			_sun_light.light_energy = 1.62
 			_sun_light.rotation_degrees = Vector3(-42.0, 22.0, 0.0)
-			_sun_light.shadow_opacity = 0.76
+			_sun_light.shadow_opacity = 0.62
 
-			_fill_light.light_color = Color(0.50, 0.51, 0.50)
-			_fill_light.light_energy = 0.26
+			_fill_light.light_color = Color(0.56, 0.57, 0.56)
+			_fill_light.light_energy = 0.48
 			_fill_light.rotation_degrees = Vector3(-58.0, -158.0, 0.0)
 
-			_env.background_energy_multiplier = 0.90
-			_env.tonemap_exposure = 0.91
-			_env.ambient_light_color = Color(0.34, 0.33, 0.30)
-			_env.ambient_light_sky_contribution = 0.74
-			_env.ambient_light_energy = 0.56
+			_env.background_energy_multiplier = 0.26
+			_env.tonemap_exposure = 1.03
+			_env.ambient_light_color = Color(0.40, 0.39, 0.36)
+			_env.ambient_light_sky_contribution = 0.70
+			_env.ambient_light_energy = 0.76
 
 			_env.fog_enabled = true
 			_env.fog_light_color = Color(0.38, 0.36, 0.33)
-			_env.fog_light_energy = 0.84
+			_env.fog_light_energy = 0.64
 			_env.fog_density = 0.0104
 			_env.fog_aerial_perspective = 0.52
-			_env.fog_sun_scatter = 0.24
-			_env.fog_sky_affect = 0.38
+			_env.fog_sun_scatter = 0.22
+			_env.fog_sky_affect = 0.14
 			_env.fog_height = 6.2
 			_env.fog_height_density = 0.048
 
-			_chapter_base_brightness = 0.98
+			_chapter_base_brightness = 1.03
 			_env.adjustment_brightness = _chapter_base_brightness
-			_env.adjustment_contrast = 1.11
-			_env.adjustment_saturation = 0.76
+			_env.adjustment_contrast = 1.09
+			_env.adjustment_saturation = 0.78
 			_sky_reflection_color = Color(0.40, 0.40, 0.38)
 
 		"ch04_ben_soi_1978":
-			# Ch04 Ben Soi 1978 - Heavy Burnished Amber-Rust Wartime Dusk
+			# Ch04 Ben Soi 1978 - Heavy Burnished Amber-Rust Wartime Dusk (rich sunset gradient, cool twilight shadow fill)
 			_apply_chapter_sky(
 				HDRI_CH04_CRIMSON_DUSK,
-				0.82,
+				0.90,
 				-74.0,
 				Color(0.14, 0.14, 0.22),
 				Color(0.80, 0.34, 0.18),
@@ -684,42 +684,42 @@ func apply_chapter_preset(chapter_id: String) -> void:
 				Color(0.48, 0.24, 0.15)
 			)
 
-			_sun_light.light_color = Color(1.0, 0.54, 0.26)
-			_sun_light.light_energy = 1.80
-			_sun_light.rotation_degrees = Vector3(-15.0, -55.0, 0.0)
-			_sun_light.shadow_opacity = 0.88
+			_sun_light.light_color = Color(1.0, 0.72, 0.46)
+			_sun_light.light_energy = 2.32
+			_sun_light.rotation_degrees = Vector3(-24.0, -48.0, 0.0)
+			_sun_light.shadow_opacity = 0.42
 
-			_fill_light.light_color = Color(0.42, 0.42, 0.54)
-			_fill_light.light_energy = 0.24
-			_fill_light.rotation_degrees = Vector3(-46.0, 125.0, 0.0)
+			_fill_light.light_color = Color(0.58, 0.78, 0.88)
+			_fill_light.light_energy = 1.06
+			_fill_light.rotation_degrees = Vector3(-28.0, 122.0, 0.0)
 
-			_env.background_energy_multiplier = 0.92
-			_env.tonemap_exposure = 0.92
-			_env.ambient_light_color = Color(0.36, 0.25, 0.21)
-			_env.ambient_light_sky_contribution = 0.74
-			_env.ambient_light_energy = 0.48
+			_env.background_energy_multiplier = 0.24
+			_env.tonemap_exposure = 1.12
+			_env.ambient_light_color = Color(0.56, 0.76, 0.84)
+			_env.ambient_light_sky_contribution = 0.12
+			_env.ambient_light_energy = 1.56
 
 			_env.fog_enabled = true
-			_env.fog_light_color = Color(0.62, 0.34, 0.20)
-			_env.fog_light_energy = 0.84
-			_env.fog_density = 0.0088
-			_env.fog_aerial_perspective = 0.44
-			_env.fog_sun_scatter = 0.72
-			_env.fog_sky_affect = 0.28
+			_env.fog_light_color = Color(0.62, 0.40, 0.26)
+			_env.fog_light_energy = 0.70
+			_env.fog_density = 0.0086
+			_env.fog_aerial_perspective = 0.42
+			_env.fog_sun_scatter = 0.34
+			_env.fog_sky_affect = 0.14
 			_env.fog_height = 4.8
-			_env.fog_height_density = 0.036
+			_env.fog_height_density = 0.034
 
-			_chapter_base_brightness = 0.99
+			_chapter_base_brightness = 1.08
 			_env.adjustment_brightness = _chapter_base_brightness
-			_env.adjustment_contrast = 1.11
+			_env.adjustment_contrast = 1.09
 			_env.adjustment_saturation = 0.86
-			_sky_reflection_color = Color(0.72, 0.38, 0.22)
+			_sky_reflection_color = Color(0.72, 0.42, 0.26)
 
 		"ch05_phnom_penh_1979":
 			# Ch05 Phnom Penh 1979 - Gritty Dusty Dry-Season Warfront Morning
 			_apply_chapter_sky(
 				HDRI_CH05_CLEAR_MORNING,
-				0.84,
+				0.96,
 				0.0,
 				Color(0.22, 0.31, 0.42),
 				Color(0.70, 0.64, 0.52),
@@ -728,19 +728,19 @@ func apply_chapter_preset(chapter_id: String) -> void:
 			)
 
 			_sun_light.light_color = Color(1.0, 0.89, 0.72)
-			_sun_light.light_energy = 1.92
+			_sun_light.light_energy = 2.18
 			_sun_light.rotation_degrees = Vector3(-36.0, 35.0, 0.0)
-			_sun_light.shadow_opacity = 0.86
+			_sun_light.shadow_opacity = 0.76
 
-			_fill_light.light_color = Color(0.52, 0.54, 0.50)
-			_fill_light.light_energy = 0.24
+			_fill_light.light_color = Color(0.64, 0.65, 0.60)
+			_fill_light.light_energy = 0.40
 			_fill_light.rotation_degrees = Vector3(-50.0, -145.0, 0.0)
 
-			_env.background_energy_multiplier = 0.88
-			_env.tonemap_exposure = 0.89
+			_env.background_energy_multiplier = 1.00
+			_env.tonemap_exposure = 1.06
 			_env.ambient_light_color = Color(0.42, 0.41, 0.36)
 			_env.ambient_light_sky_contribution = 0.78
-			_env.ambient_light_energy = 0.50
+			_env.ambient_light_energy = 0.68
 
 			_env.fog_enabled = true
 			_env.fog_light_color = Color(0.68, 0.62, 0.50)
@@ -752,9 +752,9 @@ func apply_chapter_preset(chapter_id: String) -> void:
 			_env.fog_height = 4.5
 			_env.fog_height_density = 0.024
 
-			_chapter_base_brightness = 0.99
+			_chapter_base_brightness = 1.05
 			_env.adjustment_brightness = _chapter_base_brightness
-			_env.adjustment_contrast = 1.10
+			_env.adjustment_contrast = 1.08
 			_env.adjustment_saturation = 0.80
 			_sky_reflection_color = Color(0.54, 0.56, 0.52)
 

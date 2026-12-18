@@ -6,7 +6,7 @@
 ---
 
 ## Open Defects
-*(0 open `P0`, 0 open `P1` as of `v3.10.4` Dual QA sign-off; 4 pre-existing minor non-blocking `P2` cosmetic/polish items remain documented below.)*
+*(0 open `P0`, 0 open `P1` as of `v3.10.5` Dual QA sign-off; 4 pre-existing minor non-blocking `P2` cosmetic/polish items remain documented below.)*
 
 | ID | Sev | Found In | Owner | Summary | Status |
 | :--- | :---: | :---: | :--- | :--- | :---: |
@@ -77,3 +77,4 @@
 | `V3104-AUD-P2-01` | P2 | `v3.10.4` QA | `eng-gameplay` | Toggling manual ADS OFF while holding Fire caused a 1-frame ADS drop & double foley before Fire Auto-ADS re-engaged. | Extracted shared `_is_ads_sustained_by_fire()` guard and applied it to both `_on_touch_ads_toggled()` and `_on_touch_ads_state(false)` in `gameplay/PlayerController.gd`. | CLOSED |
 | `V3104-AUD-P2-02` | P2 | `v3.10.4` QA | `eng-ai-world` | Static emplacement gunners (`is_static == true`, e.g., DShK) still slid backward on death. | Guarded `is_static` across `apply_bullet_stopping_impulse`, `_on_died`, and `_process_dead` in `gameplay/EnemyAIController.gd` so static gunners collapse in place (`0.000m` drift) with `trigger_death_jolt()` intact. | CLOSED |
 | `V3104-AUD-P2-03` | P2 | `v3.10.4` QA | `eng-ux-av` | Blood droplet `ground_y` clamped to `>= 0.02` in negative-Y riverbanks/trenches (`ch04`). | Updated `_spawn_blood_droplets()` ground clamp in `world/CombatVFXManager.gd` to `maxf(local_origin.y - 1.55, 0.02) if local_origin.y > 0.25 else (local_origin.y - 1.45)`. | CLOSED |
+| `V3105-VIS-P1-01` | P1 | `v3.10.5` QA (`ADR-0008`) | `eng-ux-av` | Hotter HDRI sky domes on `ch02_lo_go_1977`, `ch03_ba_chuc_1978`, and `ch04_ben_soi_1978` clipped solid `#FFFFFF` white (`33.90%`, `21.20%`, `13.22%` pixels `> 0.98` luma) when `background_energy_multiplier = 1.00` stacked with lifted exposure/LUT, washing out clouds & top-center white HUD objective text. | Independently attenuated `_env.background_energy_multiplier` (`0.24-0.29`) and horizon fog sky scatter on `ch02`/`ch03`/`ch04`, rotated `ch03` overcast glare off top-center HUD (`sky_yaw=-52.0`), and added cool twilight shadow fill on `ch04` in `world/EnvironmentLighting.gd`. Verified via Round 2 `ADR-0008` 6-chapter Live Vulkan captures (`clipped > 0.98`: `ch02 0.02%`, `ch03 0.01%`, `ch04 0.48%`; `crushed < 0.06` `< 5%` across all 6 chapters). | CLOSED |
