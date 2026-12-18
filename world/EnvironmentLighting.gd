@@ -13,6 +13,11 @@ const HDRI_CH02_JUNGLE_DAWN: String = "res://assets/hdri/ch02_jungle_dawn.hdr"
 const HDRI_CH03_OVERCAST_MORNING: String = "res://assets/hdri/ch03_overcast_morning.hdr"
 const HDRI_CH04_CRIMSON_DUSK: String = "res://assets/hdri/ch04_crimson_dusk.hdr"
 const HDRI_CH05_CLEAR_MORNING: String = "res://assets/hdri/ch05_clear_morning.hdr"
+const FIRELIGHT_COLOR_2300K: Color = Color(1.0, 0.48, 0.16)
+const FIRELIGHT_EMBER_COLOR: Color = Color(0.95, 0.34, 0.10)
+const FIRELIGHT_EMBER_RADIUS_M: float = 10.0
+const FIRELIGHT_FADE_TO_EMBER_SEC: float = 2.0
+const FIRELIGHT_EMBER_TAIL_SEC: float = 6.5
 
 var _world_env: WorldEnvironment = null
 var _env: Environment = null
@@ -21,8 +26,20 @@ var _panorama_sky_mat: PanoramaSkyMaterial = null
 var _fallback_sky_mat: ProceduralSkyMaterial = null
 var _sun_light: DirectionalLight3D = null
 var _fill_light: DirectionalLight3D = null
+var _firelight_node: OmniLight3D = null
 var _wartime_lut_tex: ImageTexture3D = null
 var _wartime_lut_size: int = 0
+
+var _firelight_active: bool = false
+var _firelight_elapsed: float = 0.0
+var _firelight_blaze_duration: float = 3.5
+var _firelight_max_radius: float = 38.0
+
+var _dawn_active: bool = false
+var _dawn_elapsed: float = 0.0
+var _dawn_duration: float = 12.0
+var _dawn_progress: float = 0.0
+var _dawn_start: Dictionary = {}
 
 var _hdri_cache: Dictionary = {}
 var _base_hdri_path: String = ""
@@ -43,6 +60,7 @@ var _signals_connected: bool = false
 func _ready() -> void:
 	_ensure_rig()
 	_connect_event_bus()
+	set_process(false)
 	if _current_chapter_id.is_empty():
 		apply_chapter_preset("ch02_lo_go_1977")
 	else:
@@ -50,7 +68,15 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	set_process(false)
 	_disconnect_event_bus()
+	_firelight_active = false
+	_dawn_active = false
+	_dawn_start.clear()
+	if is_instance_valid(_firelight_node):
+		_firelight_node.visible = false
+		_firelight_node.light_energy = 0.0
+	_firelight_node = null
 	if _env != null:
 		_env.adjustment_color_correction = null
 	_wartime_lut_tex = null
@@ -60,6 +86,15 @@ func _exit_tree() -> void:
 	_hdri_cache.clear()
 	_base_hdri_path = ""
 	_active_hdri_path = ""
+
+
+func _process(delta: float) -> void:
+	if _firelight_active:
+		_update_temporary_firelight(delta)
+	if _dawn_active:
+		_update_dawn_transition(delta)
+	if not _firelight_active and not _dawn_active:
+		set_process(false)
 
 
 func _connect_event_bus() -> void:
@@ -495,6 +530,12 @@ func _create_wartime_color_lut(lut_size: int = GameConstants.WARTIME_LUT_SIZE) -
 func apply_chapter_preset(chapter_id: String) -> void:
 	_ensure_rig()
 	_current_chapter_id = chapter_id
+	_stop_temporary_firelight()
+	_dawn_active = false
+	_dawn_elapsed = 0.0
+	_dawn_progress = 0.0
+	_dawn_start.clear()
+	set_process(false)
 	_apply_shared_post_fx()
 
 	match chapter_id:
@@ -772,7 +813,162 @@ func spawn_illumination_flare(_world_pos: Vector3, _duration: float = 28.0) -> v
 
 
 func clear_flares() -> void:
-	pass
+	_stop_temporary_firelight()
+
+
+# Stage B Natural Grounded Firelight (e.g., 3.5s watchtower collapse fire -> 10m ember; strictly NOT a parachute flare).
+func trigger_temporary_firelight(world_pos: Vector3, duration_sec: float = 3.5, radius_m: float = 38.0) -> void:
+	_ensure_rig()
+	if not is_instance_valid(_firelight_node):
+		_firelight_node = OmniLight3D.new()
+		_firelight_node.name = "TemporaryFirelight"
+		_firelight_node.shadow_enabled = false
+		_firelight_node.omni_attenuation = 1.55
+		add_child(_firelight_node)
+
+	_firelight_blaze_duration = clampf(duration_sec, 0.5, 18.0)
+	_firelight_max_radius = clampf(radius_m, 6.0, 64.0)
+	_firelight_elapsed = 0.0
+	_firelight_active = true
+
+	var grounded_pos: Vector3 = Vector3(world_pos.x, world_pos.y + 1.8, world_pos.z)
+	if _firelight_node.is_inside_tree():
+		_firelight_node.global_position = grounded_pos
+	else:
+		_firelight_node.position = grounded_pos
+	_firelight_node.light_color = FIRELIGHT_COLOR_2300K
+	_firelight_node.omni_range = _firelight_max_radius
+	_firelight_node.light_energy = 3.35
+	_firelight_node.visible = true
+	set_process(true)
+
+
+func _stop_temporary_firelight() -> void:
+	_firelight_active = false
+	_firelight_elapsed = 0.0
+	if is_instance_valid(_firelight_node):
+		_firelight_node.visible = false
+		_firelight_node.light_energy = 0.0
+
+
+func _update_temporary_firelight(delta: float) -> void:
+	if not is_instance_valid(_firelight_node):
+		_firelight_active = false
+		return
+	_firelight_elapsed += maxf(delta, 0.0)
+	var t: float = _firelight_elapsed
+	var blaze_end: float = _firelight_blaze_duration
+	var ember_settle_end: float = blaze_end + FIRELIGHT_FADE_TO_EMBER_SEC
+	var total_end: float = ember_settle_end + FIRELIGHT_EMBER_TAIL_SEC
+
+	# Smooth multi-harmonic natural wood-fire flicker
+	var flicker: float = 1.0 + 0.14 * sin(t * 17.5) + 0.09 * sin(t * 29.3 + 1.1) + 0.05 * cos(t * 43.0)
+	var target_range: float = _firelight_max_radius
+	var target_energy: float = 3.35
+	var target_color: Color = FIRELIGHT_COLOR_2300K
+
+	if t <= blaze_end:
+		var ramp_in: float = clampf(t / 0.18, 0.35, 1.0)
+		target_range = _firelight_max_radius * lerpf(0.85, 1.0, ramp_in)
+		target_energy = 3.35 * ramp_in * flicker
+	elif t <= ember_settle_end:
+		var k: float = clampf((t - blaze_end) / FIRELIGHT_FADE_TO_EMBER_SEC, 0.0, 1.0)
+		var smooth_k: float = k * k * (3.0 - 2.0 * k)
+		target_range = lerpf(_firelight_max_radius, FIRELIGHT_EMBER_RADIUS_M, smooth_k)
+		target_energy = lerpf(3.20, 0.68, smooth_k) * lerpf(flicker, 0.96 + 0.06 * sin(t * 9.0), smooth_k)
+		target_color = FIRELIGHT_COLOR_2300K.lerp(FIRELIGHT_EMBER_COLOR, smooth_k)
+	elif t <= total_end:
+		var ek: float = clampf((t - ember_settle_end) / FIRELIGHT_EMBER_TAIL_SEC, 0.0, 1.0)
+		target_range = lerpf(FIRELIGHT_EMBER_RADIUS_M, 4.5, ek)
+		target_energy = lerpf(0.68, 0.0, ek) * (0.94 + 0.06 * sin(t * 8.5))
+		target_color = FIRELIGHT_EMBER_COLOR
+	else:
+		_stop_temporary_firelight()
+		return
+
+	_firelight_node.light_color = target_color
+	_firelight_node.omni_range = maxf(target_range, 1.0)
+	_firelight_node.light_energy = maxf(target_energy, 0.0)
+
+
+# Stage B Closing Vignette 04:50 ICT Soft Misty Dawn Interpolation (clipped < 0.8%, mean ~0.40-0.48, 0 flares).
+func begin_dawn_transition(duration_sec: float = 12.0) -> void:
+	_ensure_rig()
+	_dawn_duration = maxf(duration_sec, 0.05)
+	_dawn_elapsed = 0.0
+	_dawn_progress = 0.0
+	_dawn_start = {
+		"sun_color": _sun_light.light_color if _sun_light != null else Color(0.608, 0.706, 0.847),
+		"sun_energy": _sun_light.light_energy if _sun_light != null else 1.15,
+		"sun_rot": _sun_light.rotation_degrees if _sun_light != null else Vector3(-40.0, -34.0, 0.0),
+		"fill_color": _fill_light.light_color if _fill_light != null else Color(0.34, 0.44, 0.62),
+		"fill_energy": _fill_light.light_energy if _fill_light != null else 0.48,
+		"bg_energy": _env.background_energy_multiplier if _env != null else 0.66,
+		"exposure": _env.tonemap_exposure if _env != null else 1.24,
+		"ambient_color": _env.ambient_light_color if _env != null else Color(0.22, 0.30, 0.44),
+		"ambient_energy": _env.ambient_light_energy if _env != null else 0.58,
+		"fog_color": _env.fog_light_color if _env != null else Color(0.14, 0.19, 0.27),
+		"fog_energy": _env.fog_light_energy if _env != null else 0.90,
+		"fog_density": _env.fog_density if _env != null else 0.0074,
+		"fog_sky_affect": _env.fog_sky_affect if _env != null else 0.46,
+		"fog_sun_scatter": _env.fog_sun_scatter if _env != null else 0.26,
+		"glow_intensity": _env.glow_intensity if _env != null else 0.36,
+		"glow_bloom": _env.glow_bloom if _env != null else 0.12,
+		"brightness": _env.adjustment_brightness if _env != null else _chapter_base_brightness,
+		"saturation": _env.adjustment_saturation if _env != null else 0.78,
+		"sky_refl": _sky_reflection_color,
+	}
+	_dawn_active = true
+	set_process(true)
+
+
+func _update_dawn_transition(delta: float) -> void:
+	_dawn_elapsed += maxf(delta, 0.0)
+	var raw_t: float = clampf(_dawn_elapsed / maxf(_dawn_duration, 0.05), 0.0, 1.0)
+	_dawn_progress = raw_t
+	var t: float = raw_t * raw_t * (3.0 - 2.0 * raw_t)
+
+	# Calibrated cool-warm misty 04:50 ICT pre-sunrise profile (prevents sky dome highlight clipping > 0.98)
+	var target_sun_col: Color = Color(0.76, 0.74, 0.79)
+	var target_sun_rot: Vector3 = Vector3(-28.0, -22.0, 0.0)
+	var target_fill_col: Color = Color(0.42, 0.48, 0.58)
+	var target_amb_col: Color = Color(0.28, 0.33, 0.42)
+	var target_fog_col: Color = Color(0.21, 0.25, 0.31)
+	var target_refl_col: Color = Color(0.30, 0.35, 0.44)
+
+	if _sun_light != null:
+		_sun_light.light_color = (_dawn_start.get("sun_color", Color(0.608, 0.706, 0.847)) as Color).lerp(target_sun_col, t)
+		_sun_light.light_energy = lerpf(float(_dawn_start.get("sun_energy", 1.15)), 1.22, t)
+		_sun_light.rotation_degrees = (_dawn_start.get("sun_rot", Vector3(-40.0, -34.0, 0.0)) as Vector3).lerp(target_sun_rot, t)
+	if _fill_light != null:
+		_fill_light.light_color = (_dawn_start.get("fill_color", Color(0.34, 0.44, 0.62)) as Color).lerp(target_fill_col, t)
+		_fill_light.light_energy = lerpf(float(_dawn_start.get("fill_energy", 0.48)), 0.50, t)
+	if _env != null:
+		_env.background_energy_multiplier = lerpf(float(_dawn_start.get("bg_energy", 0.66)), 0.34, t)
+		_env.tonemap_exposure = minf(lerpf(float(_dawn_start.get("exposure", 1.24)), 1.12, t), 1.16)
+		_env.ambient_light_color = (_dawn_start.get("ambient_color", Color(0.22, 0.30, 0.44)) as Color).lerp(target_amb_col, t)
+		_env.ambient_light_energy = lerpf(float(_dawn_start.get("ambient_energy", 0.58)), 0.56, t)
+		_env.fog_light_color = (_dawn_start.get("fog_color", Color(0.14, 0.19, 0.27)) as Color).lerp(target_fog_col, t)
+		_env.fog_light_energy = lerpf(float(_dawn_start.get("fog_energy", 0.90)), 0.78, t)
+		_env.fog_density = lerpf(float(_dawn_start.get("fog_density", 0.0074)), 0.0068, t)
+		_env.fog_sky_affect = lerpf(float(_dawn_start.get("fog_sky_affect", 0.46)), 0.30, t)
+		_env.fog_sun_scatter = lerpf(float(_dawn_start.get("fog_sun_scatter", 0.26)), 0.14, t)
+		_env.glow_intensity = lerpf(float(_dawn_start.get("glow_intensity", 0.36)), 0.20, t)
+		_env.glow_bloom = lerpf(float(_dawn_start.get("glow_bloom", 0.12)), 0.06, t)
+		_env.adjustment_brightness = lerpf(float(_dawn_start.get("brightness", _chapter_base_brightness)), 1.03, t)
+		_env.adjustment_saturation = lerpf(float(_dawn_start.get("saturation", 0.78)), 0.80, t)
+	_sky_reflection_color = (_dawn_start.get("sky_refl", _sky_reflection_color) as Color).lerp(target_refl_col, t)
+
+	if raw_t >= 1.0:
+		_dawn_active = false
+
+
+func is_firelight_active() -> bool:
+	return _firelight_active and is_instance_valid(_firelight_node) and _firelight_node.visible
+
+
+func get_dawn_transition_progress() -> float:
+	return _dawn_progress
 
 
 func get_world_environment() -> WorldEnvironment:

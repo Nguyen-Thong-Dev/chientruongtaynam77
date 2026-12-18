@@ -195,6 +195,9 @@ var _chatter_3d_player: AudioStreamPlayer3D = null
 # Chapter ambience & environmental scheduler profile
 var _ambience_active: bool = false
 var _music_active: bool = false
+var _cinematic_music_active: bool = false
+var _cinematic_music_level: float = 0.0
+var _cinematic_music_fade_rate: float = 1.0
 var _current_chapter_id: String = ""
 var _chapter_amb_pitch: float = 1.0
 var _chapter_amb_gain_db: float = -8.0
@@ -286,6 +289,8 @@ var _radio_vo_played_count: int = 0
 var _battle_chatter_played_count: int = 0
 var _ui_click_played_count: int = 0
 var _last_hitmarker_stream_key: String = ""
+var _last_cinematic_sfx_key: String = ""
+var _cinematic_sfx_played_count: int = 0
 
 var _signals_connected: bool = false
 var _is_shutting_down: bool = false
@@ -342,6 +347,10 @@ func _shutdown_all_audio() -> void:
 	_is_shutting_down = true
 	_ambience_active = false
 	_music_active = false
+	_cinematic_music_active = false
+	_cinematic_music_level = 0.0
+	_cinematic_music_fade_rate = 1.0
+	_last_cinematic_sfx_key = ""
 	_target_combat_intensity = 0.0
 	_current_combat_intensity = 0.0
 	_target_suppression = 0.0
@@ -1025,6 +1034,17 @@ func _process(delta: float) -> void:
 	var prev_hb: float = _current_heartbeat_level
 	var prev_br: float = _current_breath_level
 	var prev_hdr: float = _hdr_duck_db
+	var prev_cin_mus: float = _cinematic_music_level
+
+	var cin_target: float = 1.0 if _cinematic_music_active else 0.0
+	if absf(_cinematic_music_level - cin_target) > 0.0001:
+		_cinematic_music_level = move_toward(_cinematic_music_level, cin_target, delta * maxf(_cinematic_music_fade_rate, 0.1))
+		if not _cinematic_music_active and _cinematic_music_level <= 0.001:
+			_cinematic_music_level = 0.0
+			if not _music_active and is_instance_valid(_mus_stealth_player):
+				_mus_stealth_player.stop()
+				_mus_stealth_player.stream_paused = false
+				_mus_stealth_player.volume_db = SILENT_DB
 
 	_current_combat_intensity = move_toward(_current_combat_intensity, _target_combat_intensity, delta * ramp_speed)
 	var supp_speed: float = 4.5 if _target_suppression > _current_suppression else 1.8
@@ -1072,6 +1092,8 @@ func _process(delta: float) -> void:
 	var mix_dirty: bool = (
 		_ambience_active
 		or _music_active
+		or _cinematic_music_active
+		or _cinematic_music_level > 0.001
 		or _tinnitus_level > 0.0
 		or _current_heartbeat_level > 0.0
 		or _current_breath_level > 0.0
@@ -1082,6 +1104,7 @@ func _process(delta: float) -> void:
 		or absf(_current_heartbeat_level - prev_hb) > 0.0001
 		or absf(_current_breath_level - prev_br) > 0.0001
 		or absf(_hdr_duck_db - prev_hdr) > 0.0001
+		or absf(_cinematic_music_level - prev_cin_mus) > 0.0001
 	)
 	if mix_dirty:
 		_update_loop_track_mix()
@@ -1299,6 +1322,7 @@ func _update_loop_track_mix() -> void:
 			_amb_distant_war_player.volume_db = SILENT_DB
 
 	if is_instance_valid(_mus_stealth_player) and is_instance_valid(_mus_combat_player):
+		var cin_mus_on: bool = (_cinematic_music_active or _cinematic_music_level > 0.001)
 		if _music_active and _music_volume > 0.001:
 			# Smooth equal-power crossfade between stealth & combat stems (gentle -8.0 dB menu trim on -6.0 dB Music bus)
 			var norm_ch: String = _current_chapter_id.strip_edges().to_lower()
@@ -1312,6 +1336,11 @@ func _update_loop_track_mix() -> void:
 
 			_mus_stealth_player.volume_db = clampf(_linear_to_safe_db(stealth_lin) + stealth_duck_db + menu_trim_db, SILENT_DB, 2.0)
 			_mus_combat_player.volume_db = clampf(_linear_to_safe_db(combat_lin) + combat_duck_db + menu_trim_db, SILENT_DB, 2.0)
+		elif cin_mus_on and _music_volume > 0.001:
+			# Stage B Cutscene-Only warm atmospheric music (fades strictly to 0% / -80 dB before active combat resumes)
+			var cin_lin: float = _music_volume * master_scale * clampf(_cinematic_music_level, 0.0, 1.0) * 0.62
+			_mus_stealth_player.volume_db = clampf(_linear_to_safe_db(cin_lin) + stealth_duck_db - 6.0, SILENT_DB, 0.0)
+			_mus_combat_player.volume_db = SILENT_DB
 		else:
 			_mus_stealth_player.volume_db = SILENT_DB
 			_mus_combat_player.volume_db = SILENT_DB
@@ -1415,7 +1444,7 @@ func _on_amb_distant_war_finished() -> void:
 
 
 func _on_mus_stealth_finished() -> void:
-	if not _is_shutting_down and _music_active and is_instance_valid(_mus_stealth_player) and _mus_stealth_player.stream != null:
+	if not _is_shutting_down and (_music_active or _cinematic_music_active) and is_instance_valid(_mus_stealth_player) and _mus_stealth_player.stream != null:
 		_mus_stealth_player.play(0.0)
 
 
@@ -2483,6 +2512,9 @@ func start_chapter_ambience(chapter_id: String) -> void:
 	var norm_ch: String = chapter_id.strip_edges().to_lower()
 	var is_menu_music: bool = (norm_ch.is_empty() or norm_ch == "menu" or norm_ch == "briefing")
 	_music_active = is_menu_music
+	if not is_menu_music:
+		_cinematic_music_active = false
+		_cinematic_music_level = 0.0
 	_wildlife_scared_timer = 0.0
 
 	# Clean non-fatiguing quiet default profile (zero insect screech; DISTANT_WAR_BED_TRIM_DB = -4.5 dB applied in mix)
@@ -2646,6 +2678,9 @@ func start_chapter_ambience(chapter_id: String) -> void:
 func stop_all_gameplay_audio() -> void:
 	_ambience_active = false
 	_music_active = false
+	_cinematic_music_active = false
+	_cinematic_music_level = 0.0
+	_cinematic_music_fade_rate = 1.0
 	_target_combat_intensity = 0.0
 	_current_combat_intensity = 0.0
 	_target_suppression = 0.0
@@ -2707,6 +2742,125 @@ func stop_all_gameplay_audio() -> void:
 		if is_instance_valid(p2d):
 			p2d.stop()
 			p2d.stream_paused = false
+
+
+# Stage B Cutscene-Only Atmospheric Music & Diegetic Real-Recording Cinematic SFX (0 TTS, Zero-Battle-Music)
+func set_cinematic_music_active(active: bool, fade_sec: float = 1.0) -> void:
+	if _is_shutting_down:
+		return
+	_cinematic_music_active = active
+	var dur: float = maxf(0.0, fade_sec)
+	_cinematic_music_fade_rate = (1.0 / dur) if dur > 0.02 else 1000.0
+
+	if active:
+		if dur <= 0.02:
+			_cinematic_music_level = 1.0
+		elif _cinematic_music_level < 0.08:
+			_cinematic_music_level = 0.08
+		if is_instance_valid(_mus_stealth_player):
+			if _mus_stealth_player.stream == null:
+				_assign_loop_stream(_mus_stealth_player, "mus_stealth_loop")
+			if _mus_stealth_player.stream != null and not _mus_stealth_player.playing:
+				_mus_stealth_player.stream_paused = false
+				_mus_stealth_player.play(0.0)
+		if is_instance_valid(_mus_combat_player) and not _music_active:
+			_mus_combat_player.stop()
+			_mus_combat_player.stream_paused = false
+			_mus_combat_player.volume_db = SILENT_DB
+	else:
+		if dur <= 0.02:
+			_cinematic_music_level = 0.0
+			if not _music_active:
+				if is_instance_valid(_mus_stealth_player):
+					_mus_stealth_player.stop()
+					_mus_stealth_player.stream_paused = false
+					_mus_stealth_player.volume_db = SILENT_DB
+				if is_instance_valid(_mus_combat_player):
+					_mus_combat_player.stop()
+					_mus_combat_player.stream_paused = false
+					_mus_combat_player.volume_db = SILENT_DB
+
+	_update_loop_track_mix()
+
+
+func play_cinematic_sfx(sfx_key: String, world_pos: Vector3 = Vector3.ZERO) -> void:
+	if _is_shutting_down:
+		return
+	var norm_key: String = sfx_key.strip_edges().to_lower()
+	if norm_key.is_empty():
+		return
+	_last_cinematic_sfx_key = norm_key
+	_cinematic_sfx_played_count += 1
+	var has_pos: bool = (world_pos != Vector3.ZERO)
+
+	match norm_key:
+		"telex_tick":
+			var key_t: String = "sfx_fire_selector" if _streams.has("sfx_fire_selector") else "sfx_akm_mech"
+			_play_2d_sfx(key_t, -11.5, randf_range(1.42, 1.62), false, GameConstants.AUDIO_BUS_SFX)
+		"prc25_ptt":
+			var open_k: String = "sfx_radio_open" if _streams.has("sfx_radio_open") else "sfx_radio_beep"
+			_play_2d_sfx(open_k, -8.5, randf_range(0.97, 1.03), false, GameConstants.AUDIO_BUS_SFX)
+			_radio_carrier_token += 1
+			var tok: int = _radio_carrier_token
+			if is_instance_valid(_radio_static_player) and _radio_static_player.stream != null and not _radio_vo_playing:
+				_radio_static_gain_db = GameConstants.AUDIO_RADIO_PTT_STATIC_DB
+				_radio_static_active = true
+				_update_loop_track_mix()
+				if not _radio_static_player.playing:
+					_radio_static_player.play(0.0)
+			_schedule_delayed_cue(GameConstants.AUDIO_RADIO_PTT_CARRIER_SEC, {"kind": "radio_close_base", "token": tok})
+		"prc25_static":
+			var st_k: String = "sfx_radio_static" if _streams.has("sfx_radio_static") else "sfx_radio_open"
+			_play_2d_sfx(st_k, -14.0, randf_range(0.94, 1.06), false, GameConstants.AUDIO_BUS_SFX)
+		"truck_rain":
+			var rain_k: String = "amb_weather_rain_heavy" if _streams.has("amb_weather_rain_heavy") else "amb_weather_rain_light"
+			if has_pos:
+				_play_3d_sfx(rain_k, world_pos, -8.5, 0.88, 12.0, 55.0, GameConstants.AUDIO_BUS_AMBIENCE, -6.0)
+			else:
+				_play_2d_sfx(rain_k, -8.5, 0.88, false, GameConstants.AUDIO_BUS_AMBIENCE)
+		"camp_alarm":
+			var bell_k: String = "sfx_impact_metal" if _streams.has("sfx_impact_metal") else "sfx_radio_beep"
+			_play_2d_sfx(bell_k, -1.8, 0.80, false, GameConstants.AUDIO_BUS_SFX)
+			_schedule_delayed_cue(0.28, {
+				"kind": "sfx_2d",
+				"key": bell_k,
+				"gain_db": -2.2,
+				"pitch": 0.84,
+				"duck": false,
+				"bus": GameConstants.AUDIO_BUS_SFX,
+			})
+			_schedule_delayed_cue(0.56, {
+				"kind": "sfx_2d",
+				"key": bell_k,
+				"gain_db": -2.6,
+				"pitch": 0.81,
+				"duck": false,
+				"bus": GameConstants.AUDIO_BUS_SFX,
+			})
+		"tower_crash":
+			if has_pos:
+				_play_3d_sfx("sfx_explosion_heavy", world_pos, 0.4, 0.90, 24.0, 180.0, GameConstants.AUDIO_BUS_AI_WEAPONS, 1.0)
+				_play_3d_sfx("sfx_impact_wood", world_pos, -1.5, 0.74, 20.0, 120.0, GameConstants.AUDIO_BUS_SFX, 0.0)
+				_schedule_delayed_cue(0.22, {"kind": "debris_fall", "pos": world_pos, "material": "wood_brick"})
+			else:
+				_play_2d_sfx("sfx_explosion_heavy", -1.5, 0.90, false, GameConstants.AUDIO_BUS_SFX)
+				_play_2d_sfx("sfx_debris_fall_wood_brick", -3.0, 0.88, false, GameConstants.AUDIO_BUS_SFX)
+		"bandage_wrap":
+			_play_2d_sfx("sfx_bandage", -3.0, randf_range(0.95, 1.05), false, GameConstants.AUDIO_BUS_SFX)
+		_:
+			if norm_key != "sfx_ui_click" and _streams.has(norm_key):
+				if has_pos:
+					_play_3d_sfx(norm_key, world_pos, -4.5, 1.0, 14.0, 90.0, GameConstants.AUDIO_BUS_SFX, 0.0)
+				else:
+					_play_2d_sfx(norm_key, -4.5, 1.0, false, GameConstants.AUDIO_BUS_SFX)
+
+
+func is_cinematic_music_active() -> bool:
+	return _cinematic_music_active or _cinematic_music_level > 0.001
+
+
+func get_last_cinematic_sfx_key() -> String:
+	return _last_cinematic_sfx_key
 
 
 func apply_volume_settings() -> void:
@@ -2910,7 +3064,14 @@ func has_master_limiter() -> bool:
 
 func is_battle_music_silenced() -> bool:
 	var norm_ch: String = _current_chapter_id.strip_edges().to_lower()
-	return (not norm_ch.is_empty() and norm_ch != "menu" and norm_ch != "briefing" and not _music_active)
+	return (
+		not norm_ch.is_empty()
+		and norm_ch != "menu"
+		and norm_ch != "briefing"
+		and not _music_active
+		and not _cinematic_music_active
+		and _cinematic_music_level <= 0.001
+	)
 
 
 func get_bus_gain_db(bus_name: StringName) -> float:

@@ -5,6 +5,240 @@
 	"location_label": "THAO TRƯỜNG HUẤN LUYỆN TỔNG HỢP - TÂY NINH",
 	"title": "THAO TRƯỜNG THỰC ĐỊA",
 	"subtitle": "Giá đổi nhanh 5 vũ khí & bãi bia 15m–80m, bia di động, đạn đạo và AI Tiểu đội 3",
+	"next_chapter_id": "ch01_xa_mat_1977",
+	"prologue_enabled": true,
+	"motion_briefing": {
+		"id": "briefing_ch00_prologue",
+		"tier": 2,
+		"duration_sec": 50.0,
+		"skippable": true,
+		"hold_skip_sec": 1.25,
+		"shader_path": "res://assets/shaders/film_grain_briefing.gdshader",
+		"music_cue": "mus_stealth_loop",
+		"fade_music_at_sec": 48.5,
+		"fade_music_duration_sec": 1.5,
+		"asset_pack_chapter_id": "ch01_xa_mat_1977",
+		"telemetry_lines": [
+			"04–10/05/1975 // PHU QUOC & THO CHU // 500+ DAN THUONG BI SAT HAI",
+			"03/01/1976 // LANG XOP - SA THAY - GIA LAI KON TUM // 130 DAN LANG BI BAT",
+			"30/04/1977 // VINH GIA - VINH XUONG - AN GIANG // 552 MAI NHA BI DOT",
+			"24/09/1977 // 11.41 N, 106.08 E // THAO TRUONG RUNG KHOP TAY NINH"
+		],
+		"map_arrows": [
+			{"start_sec": 1.5, "end_sec": 16.5, "from_uv": [0.16, 0.78], "to_uv": [0.24, 0.86], "color_hex": "#C43E32", "label": "PHU QUOC / THO CHU (05/1975)"},
+			{"start_sec": 17.5, "end_sec": 33.0, "from_uv": [0.46, 0.16], "to_uv": [0.60, 0.22], "color_hex": "#C43E32", "label": "LANG XOP - SA THAY (01/1976)"},
+			{"start_sec": 34.0, "end_sec": 49.0, "from_uv": [0.28, 0.58], "to_uv": [0.44, 0.66], "color_hex": "#C43E32", "label": "AN GIANG (30/04/1977)"},
+			{"start_sec": 40.0, "end_sec": 49.5, "from_uv": [0.54, 0.68], "to_uv": [0.43, 0.64], "color_hex": "#E5C16C", "label": "SU DOAN 330 PHAN CONG"}
+		],
+		"plates": [
+			{
+				"id": "prologue_plate_01",
+				"asset_rel_path": "plates/prologue_plate_01_phu_quoc.jpg",
+				"start_sec": 0.0,
+				"end_sec": 16.5,
+				"pan_from": [-0.03, 0.01],
+				"pan_to": [0.03, -0.01],
+				"zoom_from": 1.02,
+				"zoom_to": 1.12,
+				"rain_intensity": 0.20
+			},
+			{
+				"id": "prologue_plate_02",
+				"asset_rel_path": "plates/prologue_plate_02_lang_xop.jpg",
+				"start_sec": 16.5,
+				"end_sec": 33.0,
+				"pan_from": [0.02, 0.02],
+				"pan_to": [-0.03, -0.01],
+				"zoom_from": 1.03,
+				"zoom_to": 1.14,
+				"rain_intensity": 0.10
+			},
+			{
+				"id": "prologue_plate_03",
+				"asset_rel_path": "plates/prologue_plate_03_an_giang.jpg",
+				"start_sec": 33.0,
+				"end_sec": 50.0,
+				"pan_from": [-0.02, 0.0],
+				"pan_to": [0.03, -0.02],
+				"zoom_from": 1.02,
+				"zoom_to": 1.14,
+				"rain_intensity": 0.85
+			}
+		],
+		"subtitles": [
+			{
+				"id": "cue_p0_01",
+				"start_sec": 2.0,
+				"duration_sec": 13.5,
+				"callsign": "HUNG-30",
+				"speaker": "Trung sĩ Lê Văn Hùng",
+				"text": "Bốn ngày sau giải phóng Sài Gòn, súng đã nổ ngoài Phú Quốc. Sáu ngày sau, hơn năm trăm dân thường đảo Thổ Chu bị sát hại.",
+				"color_hex": "#E5C16C",
+				"sfx_key": "sfx_distant_rifle_skirmish",
+				"ptt": false
+			},
+			{
+				"id": "cue_p0_02",
+				"start_sec": 18.0,
+				"duration_sec": 13.5,
+				"callsign": "HUNG-30",
+				"speaker": "Trung sĩ Lê Văn Hùng",
+				"text": "Đêm mồng ba Tết dương lịch bảy sáu, chúng đốt sạch làng Xộp ở Sa Thầy, bắt đi một trăm ba mươi dân làng.",
+				"color_hex": "#E5C16C",
+				"sfx_key": "sfx_bamboo_creak",
+				"ptt": false
+			},
+			{
+				"id": "cue_p0_03",
+				"start_sec": 34.5,
+				"duration_sec": 14.0,
+				"callsign": "HUNG-30",
+				"speaker": "Trung sĩ Lê Văn Hùng",
+				"text": "Đêm ba mươi tháng Tư bảy bảy, chúng tràn sâu mười cây số vào An Giang. Năm trăm năm mươi hai mái nhà cháy rụi trước khi Sư đoàn 330 kịp chặn lại.",
+				"color_hex": "#E5C16C",
+				"sfx_key": "sfx_distant_artillery",
+				"ptt": false
+			}
+		]
+	},
+	"prologue_cinematics": {
+		"opening": {
+			"id": "cin_ch00_prologue_inspection",
+			"tier": 1,
+			"duration_sec": 14.0,
+			"letterbox_aspect": 2.39,
+			"skippable": true,
+			"hold_skip_sec": 1.25,
+			"music_cue": "",
+			"fade_music_on_end_sec": 0.5,
+			"shots": [
+				{
+					"start_sec": 0.0,
+					"end_sec": 14.0,
+					"mode": "fp_semi_free",
+					"pos": [0.0, 1.62, 48.0],
+					"look_at": [-2.8, 1.35, 45.0],
+					"waypoints": [[0.0, 1.62, 48.0]],
+					"max_yaw_deg": 30.0,
+					"max_pitch_deg": 15.0,
+					"fov": 72.0
+				}
+			],
+			"subtitles": [
+				{
+					"id": "cue_p0_intro",
+					"start_sec": 2.0,
+					"duration_sec": 10.5,
+					"callsign": "HUNG-30",
+					"speaker": "Trung sĩ Lê Văn Hùng",
+					"text": "Tới lượt cậu rồi đấy tân binh QUAN-31! Hiệu chỉnh thước ngắm trên giá súng bên phải, kiểm tra độ giật bia 15 đến 80 mét rồi phối hợp Tiểu đội 3 phá lô cốt tuyến bắc!",
+					"color_hex": "#E5C16C",
+					"sfx_key": "sfx_weapon_equip_rifle",
+					"ptt": false
+				}
+			],
+			"actor_clips": [
+				{
+					"actor_id": "hung_30",
+					"clip": "idle_ready",
+					"start_sec": 0.0,
+					"pos": [-3.4, 0.0, 44.5],
+					"yaw_deg": -145.0
+				},
+				{
+					"actor_id": "nam_32",
+					"clip": "idle_ready",
+					"start_sec": 0.0,
+					"pos": [3.5, 0.0, 44.0],
+					"yaw_deg": 150.0
+				},
+				{
+					"actor_id": "dung_33",
+					"clip": "radio_check",
+					"start_sec": 0.0,
+					"pos": [-1.4, 0.0, 46.0],
+					"yaw_deg": -165.0
+				}
+			]
+		},
+		"closing": {
+			"id": "cin_ch00_prologue_alarm",
+			"tier": 1,
+			"duration_sec": 25.0,
+			"letterbox_aspect": 2.39,
+			"skippable": true,
+			"hold_skip_sec": 1.25,
+			"music_cue": "mus_stealth_loop",
+			"fade_music_on_end_sec": 1.2,
+			"next_chapter_id": "ch01_xa_mat_1977",
+			"shots": [
+				{
+					"start_sec": 0.0,
+					"end_sec": 10.5,
+					"mode": "spline",
+					"pos": [4.5, 1.55, 50.5],
+					"look_at": [-2.8, 1.15, 45.0],
+					"waypoints": [
+						[4.5, 1.55, 50.5],
+						[1.8, 1.48, 49.0]
+					],
+					"max_yaw_deg": 15.0,
+					"max_pitch_deg": 8.0,
+					"fov": 56.0
+				},
+				{
+					"start_sec": 10.5,
+					"end_sec": 25.0,
+					"mode": "over_shoulder",
+					"pos": [-1.2, 1.55, 46.8],
+					"look_at": [-3.4, 1.38, 44.5],
+					"waypoints": [
+						[-1.2, 1.55, 46.8],
+						[-0.8, 1.62, 43.2]
+					],
+					"max_yaw_deg": 12.0,
+					"max_pitch_deg": 8.0,
+					"fov": 52.0
+				}
+			],
+			"subtitles": [
+				{
+					"id": "cue_p0_04",
+					"start_sec": 11.5,
+					"duration_sec": 12.0,
+					"callsign": "HUNG-30",
+					"speaker": "Trung sĩ Lê Văn Hùng",
+					"text": "Báo động chiến đấu! Toàn Tiểu đội 3 nhận đủ cơ số đạn lên xe ngay — có lệnh hỏa tốc cơ động đường 22B lên chốt Xa Mát!",
+					"color_hex": "#E5C16C",
+					"sfx_key": "sfx_radio_open",
+					"ptt": true
+				}
+			],
+			"actor_clips": [
+				{
+					"actor_id": "hung_30",
+					"clip": "radio_check",
+					"start_sec": 8.0,
+					"pos": [-3.4, 0.0, 44.5],
+					"yaw_deg": -155.0
+				},
+				{
+					"actor_id": "nam_32",
+					"clip": "run_combat",
+					"start_sec": 14.5,
+					"pos": [3.5, 0.0, 44.0],
+					"yaw_deg": 180.0
+				},
+				{
+					"actor_id": "dung_33",
+					"clip": "run_combat",
+					"start_sec": 15.0,
+					"pos": [-1.4, 0.0, 46.0],
+					"yaw_deg": 180.0
+				}
+			]
+		}
+	},
 	"briefing_paragraphs": [
 		"Trước giờ xuất kích ra tuyến biên giới Tây Nam năm 1977, Tiểu đội 3 'Bão Lửa' tổ chức buổi diễn tập thực địa tổng hợp tại thao trường rừng khộp Tây Ninh nhằm hiệu chỉnh thước ngắm, kiểm tra độ giật và đường đạn xuyên phá vật cản cũng như phối hợp tác chiến tổ 4 người.",
 		"Sườn đông thao trường bố trí Giá đổi nhanh 5 vũ khí (AKM, RPD, B41, M79, K54) cùng tuyến bãi bia cự ly 15m–80m gồm bia cố định và bia di động ở cự ly 25m, 45m; tuyến giữa giữ nguyên các địa vật thực chiến như bao cát, tường gạch, thùng nhiên liệu, ổ đại liên DShK 12.7mm và lô cốt gỗ đất.",

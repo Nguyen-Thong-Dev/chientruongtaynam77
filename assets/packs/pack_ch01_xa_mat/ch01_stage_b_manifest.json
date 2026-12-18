@@ -1,0 +1,132 @@
+{
+  "pack_id": "pack_ch01_xa_mat",
+  "chapter_id": "ch01_xa_mat_1977",
+  "version": "1.0.0",
+  "format_version": 1,
+  "asset_only": true,
+  "title_vi": "Màn 01: Đêm Xa Mát (24-25/09/1977)",
+  "geo_anchor": {
+    "lat": 11.57,
+    "lon": 105.87,
+    "location_vi": "Chốt Biên phòng Xa Mát, xã Tân Lập, huyện Tân Biên, tỉnh Tây Ninh",
+    "date_label": "24-25/09/1977",
+    "asl_range_m": [20.0, 34.0]
+  },
+  "dem_path": "dem/ch01_xa_mat_dem.json",
+  "horizon_landmark": {
+    "name": "Nui Ba Den",
+    "azimuth_deg": 123.44,
+    "azimuth_rad": 2.155,
+    "distance_km": 39.72,
+    "peak_m": 986,
+    "ring_radius_m": 510.0,
+    "peak_elev_deg": 2.05,
+    "flatten_north_west": true
+  },
+  "models": [
+    {
+      "id": "flagpole_xamat_1977",
+      "path": "models/flagpole_xamat_1977.glb",
+      "role": "sector_5_flagpole_objective",
+      "triangles": 944,
+      "materials": 2,
+      "bytes": 674996
+    },
+    {
+      "id": "border_gate_1977",
+      "path": "models/border_gate_1977.glb",
+      "role": "sector_3_4_border_gate",
+      "triangles": 696,
+      "materials": 2,
+      "bytes": 847596
+    },
+    {
+      "id": "border_milestone_1977",
+      "path": "models/border_milestone_1977.glb",
+      "role": "route_22b_border_marker",
+      "triangles": 96,
+      "materials": 1,
+      "bytes": 161264
+    },
+    {
+      "id": "truck_cargo_1977_static",
+      "path": "models/truck_cargo_1977_static.glb",
+      "role": "sector_1_opening_troop_truck",
+      "triangles": 3590,
+      "materials": 3,
+      "bytes": 1280068
+    },
+    {
+      "id": "xamat_microprops_atlas",
+      "path": "models/xamat_microprops_atlas.glb",
+      "role": "environmental_storytelling_atlas",
+      "triangles": 1414,
+      "materials": 1,
+      "bytes": 590428
+    },
+    {
+      "id": "prop_medic_notebook",
+      "path": "models/prop_medic_notebook.glb",
+      "role": "closing_cinematic_medic_prop",
+      "triangles": 220,
+      "materials": 2,
+      "bytes": 280988
+    }
+  ],
+  "plates": [
+    {
+      "id": "m01_plate_01",
+      "path": "plates/m01_plate_01_border_dusk.jpg",
+      "sequence": "briefing_ch01_xa_mat",
+      "width": 1920,
+      "height": 1080,
+      "format": "jpeg_baseline_no_icc",
+      "bytes": 553653
+    },
+    {
+      "id": "m01_plate_02",
+      "path": "plates/m01_plate_02_outpost_siege.jpg",
+      "sequence": "briefing_ch01_xa_mat",
+      "width": 1920,
+      "height": 1080,
+      "format": "jpeg_baseline_no_icc",
+      "bytes": 556864
+    },
+    {
+      "id": "m01_plate_03",
+      "path": "plates/m01_plate_03_convoy_mobilize.jpg",
+      "sequence": "briefing_ch01_xa_mat",
+      "width": 1920,
+      "height": 1080,
+      "format": "jpeg_baseline_no_icc",
+      "bytes": 563494
+    },
+    {
+      "id": "prologue_plate_01",
+      "path": "plates/prologue_plate_01_phu_quoc.jpg",
+      "sequence": "briefing_ch00_prologue",
+      "width": 1920,
+      "height": 1080,
+      "format": "jpeg_baseline_no_icc",
+      "bytes": 547106
+    },
+    {
+      "id": "prologue_plate_02",
+      "path": "plates/prologue_plate_02_lang_xop.jpg",
+      "sequence": "briefing_ch00_prologue",
+      "width": 1920,
+      "height": 1080,
+      "format": "jpeg_baseline_no_icc",
+      "bytes": 454127
+    },
+    {
+      "id": "prologue_plate_03",
+      "path": "plates/prologue_plate_03_an_giang.jpg",
+      "sequence": "briefing_ch00_prologue",
+      "width": 1920,
+      "height": 1080,
+      "format": "jpeg_baseline_no_icc",
+      "bytes": 546796
+    }
+  ]
+}

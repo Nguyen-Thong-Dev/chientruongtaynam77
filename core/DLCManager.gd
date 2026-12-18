@@ -44,10 +44,11 @@ const MAX_CHUNKS_PER_FRAME: int = 16 # Up to 1 MiB/frame (50+ MB/s at 60 FPS, < 
 const HASH_BLOCK_BYTES: int = 1048576 # 1 MiB SHA-256 slice
 const MAX_HASH_BLOCKS_PER_FRAME: int = 8 # Up to 8 MiB/frame to avoid iOS Watchdog stalls
 const PROGRESS_EMIT_INTERVAL_SEC: float = 0.2
-const USER_AGENT: String = "ChienTruongTayNam77-Godot/3.7.0"
+const USER_AGENT: String = "ChienTruongTayNam77-Godot/4.0.0"
 
 const PACK_ID_HD_TEXTURES: String = "pack_hd_textures"
 const PACK_ID_AUDIO_HQ: String = "pack_audio_hq"
+const PACK_ID_CH01_XA_MAT: String = "pack_ch01_xa_mat"
 
 const _GDPC_B0: int = 71 # 'G'
 const _GDPC_B1: int = 68 # 'D'
@@ -635,6 +636,98 @@ func get_chapter_override_path(chapter_id: String) -> String:
 			var override_path: String = "res://assets/packs/%s/chapter_override.json" % pack_id
 			if _res_exists(override_path):
 				return override_path
+	return ""
+
+
+func get_chapter_pack_id(chapter_id: String) -> String:
+	var clean_ch: String = chapter_id.strip_edges()
+	if clean_ch.is_empty():
+		return ""
+	var seen: Dictionary = {}
+	for pack_id in _pack_order:
+		seen[pack_id] = true
+		if _pack_matches_chapter(pack_id, clean_ch):
+			return pack_id
+	for key_v in _manifest_packs.keys():
+		var pid: String = str(key_v)
+		if not seen.has(pid):
+			seen[pid] = true
+			if _pack_matches_chapter(pid, clean_ch):
+				return pid
+	for key_v in _installed_state.keys():
+		var pid2: String = str(key_v)
+		if not seen.has(pid2):
+			seen[pid2] = true
+			if _pack_matches_chapter(pid2, clean_ch):
+				return pid2
+	if clean_ch == "ch01_xa_mat_1977":
+		return PACK_ID_CH01_XA_MAT
+	return ""
+
+
+func is_chapter_pack_active(chapter_id: String) -> bool:
+	var pack_id: String = get_chapter_pack_id(chapter_id)
+	if pack_id.is_empty():
+		return false
+	return is_pack_mounted(pack_id)
+
+
+func resolve_chapter_pack_asset(
+	chapter_id: String,
+	rel_path: String,
+	fallback_path: String = "",
+	allow_unmounted_dev_fallback: bool = true
+) -> String:
+	var clean_rel: String = rel_path.strip_edges()
+	if clean_rel.is_empty():
+		return fallback_path
+	var pack_id: String = get_chapter_pack_id(chapter_id)
+	if pack_id.is_empty():
+		return fallback_path
+	var pack_prefix: String = "res://assets/packs/%s/" % pack_id
+	if clean_rel.begins_with(pack_prefix):
+		clean_rel = clean_rel.trim_prefix(pack_prefix)
+	clean_rel = clean_rel.lstrip("/")
+	if clean_rel.is_empty():
+		return fallback_path
+	var pack_res: String = "%s%s" % [pack_prefix, clean_rel]
+	if is_pack_mounted(pack_id):
+		if _res_exists(pack_res):
+			return pack_res
+		return fallback_path
+	if allow_unmounted_dev_fallback and not OS.has_feature("ios"):
+		if _res_exists(pack_res):
+			return pack_res
+	return fallback_path
+
+
+func get_chapter_stage_b_manifest_path(
+	chapter_id: String,
+	allow_unmounted_dev_fallback: bool = true
+) -> String:
+	var clean_ch: String = chapter_id.strip_edges()
+	if clean_ch.is_empty():
+		return ""
+	var pack_id: String = get_chapter_pack_id(clean_ch)
+	if pack_id.is_empty():
+		return ""
+	var candidates: Array[String] = []
+	if pack_id == PACK_ID_CH01_XA_MAT or clean_ch == "ch01_xa_mat_1977":
+		candidates.append("ch01_stage_b_manifest.json")
+	else:
+		var ch_parts: PackedStringArray = clean_ch.split("_")
+		if not ch_parts.is_empty() and not ch_parts[0].is_empty():
+			candidates.append("%s_stage_b_manifest.json" % ch_parts[0])
+	candidates.append("stage_b_manifest.json")
+	for rel_name in candidates:
+		var resolved: String = resolve_chapter_pack_asset(
+			clean_ch,
+			rel_name,
+			"",
+			allow_unmounted_dev_fallback
+		)
+		if not resolved.is_empty():
+			return resolved
 	return ""
 
 

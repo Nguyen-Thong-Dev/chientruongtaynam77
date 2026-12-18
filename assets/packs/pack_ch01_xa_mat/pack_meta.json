@@ -1,0 +1,12 @@
+{
+  "id": "pack_ch01_xa_mat",
+  "title_vi": "Chương 1: Đêm Xa Mát 1977 (Bản Đồ DEM & Phim 2.5D)",
+  "description_vi": "Gói tài sản lịch sử Giai đoạn B cho Màn 01 Đêm Xa Mát (24-25/09/1977): địa hình DEM 5 phân khu 20 phút, 6 mô hình chốt biên phòng 1977 và 6 tranh ký họa Parallax 2.5D.",
+  "category": "chapter",
+  "version": "1.0.0",
+  "replace_files": false,
+  "required_for_chapters": [],
+  "optional_for_chapters": [
+    "ch01_xa_mat_1977"
+  ]
+}

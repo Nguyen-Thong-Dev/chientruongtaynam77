@@ -96,6 +96,14 @@ Frozen masks:
   - `SPRINT_SPEED_M_S = 4.5`, `SPRINT_FOV_BOOST_DEG = 4.5`
   - `FOOTSTEP_SPRINT_GAIN_DB = -11.7`, `FOOTSTEP_WALK_GAIN_DB = -14.7`
   - `UI_BUTTON_CLICK_AUDIO_ENABLED = false`, `WARTIME_LUT_SIZE = 16`
+- **v4.0.0 Stage B Reusable Core & Phase 1 Vertical Slice Constants (`GameConstants.gd`, `ADR-0009`):**
+  - `DLC_PACK_CH01_XA_MAT = "pack_ch01_xa_mat"`, `DLC_CH01_STAGE_B_MANIFEST_PATH = "res://assets/packs/pack_ch01_xa_mat/ch01_stage_b_manifest.json"`
+  - `STAGE_B_SECTOR_ENEMY_CAP = 14`, `STAGE_B_SECTOR_RETIRE_LAG = 2`
+  - `CINEMATIC_LETTERBOX_ASPECT = 2.39`, `CINEMATIC_FP_MAX_YAW_DEG = 30.0`, `CINEMATIC_FP_MAX_PITCH_DEG = 15.0`, `CINEMATIC_HOLD_SKIP_SEC = 1.25`
+  - `FILM_GRAIN_BRIEFING_SHADER_PATH = "res://assets/shaders/film_grain_briefing.gdshader"`
+  - `ROE_SANCTUARY_MAX_VIOLATIONS = 1`
+  - `VEHICLE_TRACK_DAMAGE_HP_RATIO = 0.55`, `VEHICLE_TRACK_REPAIR_SEC = 10.0`
+  - `SUBTITLE_SPEAKER_COLORS = { "QUAN-31": "#E8E4D8", "HUNG-30": "#E5C16C", "NAM-32": "#8CC4A2", "DUNG-33": "#89B9D8", "TRUC_BAN": "#D9936A", "XA_MAT": "#D9936A" }`
 
 ---
 
@@ -111,6 +119,7 @@ Frozen masks:
 - **Touch Bridge:** `touch_move_vector(vec, is_sprinting)`, `touch_look_delta(delta)`, `touch_fire_state(is_firing)`, `touch_ads_toggled()`, `touch_ads_state(is_holding)`, `touch_reload_pressed()`, `touch_crouch_pressed()`, `touch_jump_vault_pressed()`, `touch_weapon_slot_pressed(slot_index)`, `touch_frag_pressed()`, `touch_smoke_pressed()`, `touch_interact_state(is_holding)`, `touch_mortar_pressed()`, `touch_squad_wheel_toggled(open)`, `touch_prone_pressed()`, `touch_fire_mode_pressed()`, `touch_grenade_throw_pressed()`, `touch_grenade_cycle_pressed()`, `touch_ping_pressed()`, `touch_bandage_pressed()`, `touch_lean_left_state(is_active)`, `touch_lean_right_state(is_active)`, `touch_lean_toggled(direction)`, `touch_inspect_pressed()`.
 - **HUD, Settings & Firing Range (v3.8.0):** `hud_layout_changed()`, `request_open_hud_editor()`, `graphics_settings_changed(preset)`, `display_settings_changed()`, `difficulty_changed(difficulty)`, `range_weapon_swap_requested(weapon_id)`, `range_target_hit(target_id, distance_m, damage, is_headshot, is_moving)`.
 - **Modular DLC:** `dlc_manifest_updated(online_ok)`, `dlc_pack_status_changed(pack_id, status)`, `dlc_download_progress(pack_id, bytes_done, bytes_total, speed_bps)`, `dlc_verify_progress(pack_id, ratio)`, `dlc_pack_installed(pack_id)`, `dlc_pack_deleted(pack_id, freed_bytes)`, `dlc_pack_error(pack_id, error_code, message_vi)`, `dlc_audio_hq_toggled(enabled)`, `dlc_hd_textures_toggled(enabled)`, `request_open_resource_manager(focus_pack_id, auto_start_download)`.
+- **Stage B Campaign Core (v4.0.0, `ADR-0009`):** `sector_changed(sector_index, sector_id, title_vi)`, `sector_retired(sector_index, sector_id)`, `cinematic_started(sequence_id, tier)`, `cinematic_finished(sequence_id, skipped)`, `cinematic_subtitle_shown(callsign, speaker, text, color_hex, duration)`, `motion_briefing_started(briefing_id)`, `motion_briefing_finished(briefing_id, skipped)`, `roe_sanctuary_entered(zone_id, label_vi)`, `roe_sanctuary_exited(zone_id)`, `roe_violation_triggered(zone_id, weapon_id, reason_vi)`, `vehicle_mobility_changed(vehicle_id, is_immobilized, repair_progress)`, `prologue_mode_requested(enabled)`.
 
 ---
 
@@ -258,3 +267,54 @@ Frozen masks:
     - **Warm-Muted Gritty Military Wartime Color Grading (`world/EnvironmentLighting.gd`, `assets/shaders/terrain_splat.gdshader`):**
       - Procedural `16x16x16` 3D Filmic Wartime LUT (`ImageTexture3D` on `Environment.adjustment_color_correction`, `0` extra Draw Calls, Forward Mobile / Metal safe), warm ochre/amber highlights, deep charcoal-olive shadows, desaturated daylight chapters (`sat 0.78-0.86`), smoky humid haze across `ch00..ch05`, and muted mossy grass + deep Tay Ninh laterite in `terrain_splat.gdshader`.
       - Exposed QA helpers: `EnvironmentLighting.has_wartime_color_lut() -> bool`, `EnvironmentLighting.get_wartime_lut_size() -> int`, `EnvironmentLighting.get_chapter_grading_profile() -> Dictionary`.
+16. **Section 16: v4.0.0 Stage B Reusable Core & Phase 1 Vertical Slice Contracts (`ADR-0009`):**
+    - **Frozen `GameConstants.gd` Stage B Values (`project.godot` `config/version="4.0.0"`):**
+      - Chapter Pack & Manifest: `DLC_PACK_CH01_XA_MAT = "pack_ch01_xa_mat"`, `DLC_CH01_STAGE_B_MANIFEST_PATH = "res://assets/packs/pack_ch01_xa_mat/ch01_stage_b_manifest.json"`.
+      - 5-Sector Streaming: `STAGE_B_SECTOR_ENEMY_CAP = 14`, `STAGE_B_SECTOR_RETIRE_LAG = 2`.
+      - 2-Tier Hybrid Cinematics: `CINEMATIC_LETTERBOX_ASPECT = 2.39`, `CINEMATIC_FP_MAX_YAW_DEG = 30.0`, `CINEMATIC_FP_MAX_PITCH_DEG = 15.0`, `CINEMATIC_HOLD_SKIP_SEC = 1.25`, `FILM_GRAIN_BRIEFING_SHADER_PATH = "res://assets/shaders/film_grain_briefing.gdshader"`.
+      - Humanitarian ROE & Escort Armor: `ROE_SANCTUARY_MAX_VIOLATIONS = 1`, `VEHICLE_TRACK_DAMAGE_HP_RATIO = 0.55`, `VEHICLE_TRACK_REPAIR_SEC = 10.0`.
+      - Cinematic Subtitle Color Map: `SUBTITLE_SPEAKER_COLORS` (`QUAN-31=#E8E4D8`, `HUNG-30=#E5C16C`, `NAM-32=#8CC4A2`, `DUNG-33=#89B9D8`, `TRUC_BAN=#D9936A`, `XA_MAT=#D9936A`).
+    - **Frozen `EventBus.gd` Additive Stage B Signals (`12` signals):**
+      - `sector_changed(sector_index: int, sector_id: String, title_vi: String)`, `sector_retired(sector_index: int, sector_id: String)`.
+      - `cinematic_started(sequence_id: String, tier: int)`, `cinematic_finished(sequence_id: String, skipped: bool)`, `cinematic_subtitle_shown(callsign: String, speaker: String, text: String, color_hex: String, duration: float)`.
+      - `motion_briefing_started(briefing_id: String)`, `motion_briefing_finished(briefing_id: String, skipped: bool)`.
+      - `roe_sanctuary_entered(zone_id: String, label_vi: String)`, `roe_sanctuary_exited(zone_id: String)`, `roe_violation_triggered(zone_id: String, weapon_id: String, reason_vi: String)`.
+      - `vehicle_mobility_changed(vehicle_id: String, is_immobilized: bool, repair_progress: float)`.
+      - `prologue_mode_requested(enabled: bool)`.
+    - **Chapter-Pack Routing API (`core/DLCManager.gd` & `core/DataCatalog.gd` — 100% Wave 7 Backward Compatible):**
+      - `DLCManager.PACK_ID_CH01_XA_MAT = "pack_ch01_xa_mat"`, `DLCManager.USER_AGENT = "ChienTruongTayNam77-Godot/4.0.0"`.
+      - `DLCManager.get_chapter_pack_id(chapter_id: String) -> String`: matches manifest/installed packs via `required_for_chapters` / `optional_for_chapters` / `chapter_id` and canonically maps `"ch01_xa_mat_1977"` -> `"pack_ch01_xa_mat"`.
+      - `DLCManager.is_chapter_pack_active(chapter_id: String) -> bool`: strictly returns `is_pack_mounted(pack_id)` (`false` when uninstalled, deleted, or incompatible).
+      - `DLCManager.resolve_chapter_pack_asset(chapter_id: String, rel_path: String, fallback_path: String = "", allow_unmounted_dev_fallback: bool = true) -> String`: checks `res://assets/packs/<pack_id>/<rel_path>` when `is_pack_mounted(pack_id)` is true, or when `allow_unmounted_dev_fallback` is true on non-iOS local dev/CI builds (`not OS.has_feature("ios")`), falling back cleanly to `fallback_path` when unavailable (e.g. offline iOS Base `.ipa` without the `.pck` mounted).
+      - `DLCManager.get_chapter_stage_b_manifest_path(chapter_id: String, allow_unmounted_dev_fallback: bool = true) -> String`: resolves `ch01_stage_b_manifest.json` (or `<prefix>_stage_b_manifest.json` / `stage_b_manifest.json`) inside the matching chapter pack, else `""`.
+      - `DataCatalog.get_chapter_stage_b_manifest(chapter_id: String) -> Dictionary`: loads and deep-copies the Stage B manifest JSON via `DLCManager.get_chapter_stage_b_manifest_path()`, returning `{}` when absent. Legacy `DLCManager.get_chapter_override_path()` and `DataCatalog.get_chapter_with_dlc_override()` remain strictly unchanged for Wave 7 (`chapter_override.json`) compatibility.
+    - **`SectorDirector` 5-Sector Streaming Contract (`gameplay/SectorDirector.gd`, `world/LevelBuilder.gd`):**
+      - Optional Chapter JSON keys (legacy chapters without `sectors[]` run single-sector unchanged):
+        - `sectors[]`: array of `{ "id": String, "index": int, "title_vi": String, "z_min": float, "z_max": float, "trigger_z": float, "sightline_cap_m": float, "enemy_cap": int, "checkpoint_id": String, "enemy_spawns": Array[Dictionary], "supply_pos": [x, y, z] }`.
+        - `occluders[]`: array of `{ "id": String, "pos": [x, y, z], "size": [w, h, d], "rot_y_deg": float, "sector_index": int }` instantiated as `OccluderInstance3D` nodes.
+        - `checkpoints[]`: array of `{ "id": String, "sector_index": int, "objective_index": int, "label_vi": String, "pos": [x, y, z], "yaw_deg": float }` persisted via `user://cttn77_checkpoint.json`.
+      - Hard runtime caps: concurrent active enemies NEVER exceed `STAGE_B_SECTOR_ENEMY_CAP = 14`; cleared sectors with `sector_index <= current_sector_index - STAGE_B_SECTOR_RETIRE_LAG` (`retire_lag = 2`) retire distant corpses/casings/debris and emit `EventBus.sector_retired(sector_index, sector_id)`; forward sector entry emits `EventBus.sector_changed(sector_index, sector_id, title_vi)`.
+    - **`CinematicSequencer` Tier-1 In-Engine 3D Schema (`gameplay/CinematicSequencer.gd`):**
+      - Chapter JSON `cinematics`: `{ "opening": SequenceDict, "closing": SequenceDict }` (plus optional named mid-mission sequences).
+      - `SequenceDict`: `{ "id": String, "tier": 1, "duration_sec": float, "letterbox_aspect": float (2.39), "skippable": bool, "hold_skip_sec": float (1.25), "music_cue": String, "fade_music_on_end_sec": float, "shots": Array[ShotDict], "subtitles": Array[SubtitleCueDict], "actor_clips": Array[ActorClipDict] }`.
+      - `ShotDict`: `{ "start_sec": float, "end_sec": float, "mode": "fp_semi_free" | "spline" | "static_prop_closeup" | "over_shoulder", "pos": [x, y, z], "look_at": [x, y, z], "waypoints": Array, "max_yaw_deg": float (<= 30.0), "max_pitch_deg": float (<= 15.0), "fov": float }`.
+      - `SubtitleCueDict`: `{ "start_sec": float, "duration_sec": float, "callsign": String, "speaker": String, "text": String, "color_hex": String, "sfx_key": String, "ptt": bool }`.
+      - `ActorClipDict`: `{ "actor_id": String, "clip": String, "start_sec": float, "pos": [x, y, z], "yaw_deg": float }`.
+      - Hard invariants: ZERO `.ogv` video files; ZERO robotic TTS; cutscene music fades cleanly to `0%` (`-80 dB`) before active combat control resumes (preserving Pure MilSim Zero-Battle-Music); Hold-to-Skip duration `CINEMATIC_HOLD_SKIP_SEC = 1.25s`; emits `cinematic_started(id, 1)`, `cinematic_subtitle_shown(...)`, `cinematic_finished(id, skipped)`.
+    - **`MotionBriefingPlayer` Tier-2 2.5D Parallax & Tactical Map Schema (`ui/MotionBriefingPlayer.gd`):**
+      - Chapter JSON `motion_briefing`: `{ "id": String, "tier": 2, "duration_sec": float, "skippable": bool, "hold_skip_sec": float (1.25), "shader_path": String (FILM_GRAIN_BRIEFING_SHADER_PATH), "music_cue": String, "telemetry_lines": Array[String], "map_arrows": Array[Dictionary], "plates": Array[PlateDict], "subtitles": Array[SubtitleCueDict] }`.
+      - `PlateDict`: `{ "id": String, "asset_rel_path": String, "start_sec": float, "end_sec": float, "pan_from": [x, y], "pan_to": [x, y], "zoom_from": float, "zoom_to": float, "rain_intensity": float }` resolved via `DLCManager.resolve_chapter_pack_asset()` with clean base fallback.
+      - `map_arrows[]`: `{ "start_sec": float, "end_sec": float, "from_uv": [u, v], "to_uv": [u, v], "color_hex": String, "label": String }` rendered via `VectorIconDrawer` (0-Emoji Gate).
+      - Emits `motion_briefing_started(id)`, `cinematic_subtitle_shown(...)`, and `motion_briefing_finished(id, skipped)`; fades briefing music to `0%` prior to combat drop-in.
+    - **`ROE Sanctuary Zone` Schema (`gameplay/ROESanctuaryZone.gd`, `gameplay/MissionDirector.gd`):**
+      - Chapter JSON `roe_zones[]`: `{ "id": String, "label_vi": String, "center": [x, y, z], "radius": float, "bounds_min": [x, y, z], "bounds_max": [x, y, z], "forbidden_weapons": ["m79", "b41", "frag", "mortar"], "max_violations": int (default ROE_SANCTUARY_MAX_VIOLATIONS = 1) }`.
+      - Emits `EventBus.roe_sanctuary_entered(zone_id, label_vi)` / `EventBus.roe_sanctuary_exited(zone_id)` on player boundary crossing; explosive detonations inside a sanctuary zone emit `EventBus.roe_violation_triggered(zone_id, weapon_id, reason_vi)` and trigger mission failure once violation count reaches `max_violations` (smoke & small arms remain permitted).
+    - **`Vehicle Escort Mobility` Contract (`gameplay/VehicleController.gd`):**
+      - Public API for armored escort chapters (`T-54` / `M113`):
+        - `is_immobilized() -> bool`: `true` while track-damaged / mobility-killed (auto-triggers when hull HP ratio `<= VEHICLE_TRACK_DAMAGE_HP_RATIO = 0.55` or on explicit `apply_track_damage()`).
+        - `get_repair_progress() -> float`: normalized `[0.0..1.0]` field track repair progress over `VEHICLE_TRACK_REPAIR_SEC = 10.0s`.
+        - `apply_track_damage(amount: float = 0.0) -> void`: inflicts track damage, immobilizes hull locomotion while preserving defensive turret fire, initiates field repair, and emits `EventBus.vehicle_mobility_changed(vehicle_id, is_immobilized, repair_progress)`.
+    - **`ch00` Guided Campaign Prologue Toggle Contract (`ch00_thao_truong`):**
+      - Dual-mode contract preserving 100% compatibility with Wave 1–14 Firing Range tests:
+        - Free Firing Range (default, `prologue_mode = false`): unchanged `ch00_thao_truong` 6-target sandbox & 5-weapon rack.
+        - Guided Prologue (`EventBus.prologue_mode_requested(true)`): plays 1975–1977 Tier-2 flashback montage -> `HUNG-30` field inspection -> camp alarm departure transitioning directly into `ch01_xa_mat_1977`.

@@ -247,6 +247,28 @@ const FOOTSTEP_WALK_GAIN_DB: float = -14.7
 const UI_BUTTON_CLICK_AUDIO_ENABLED: bool = false
 const WARTIME_LUT_SIZE: int = 16
 
+# v4.0.0 Stage B Reusable Core & Phase 1 Vertical Slice Contracts (ADR-0009)
+const DLC_PACK_CH01_XA_MAT: String = "pack_ch01_xa_mat"
+const DLC_CH01_STAGE_B_MANIFEST_PATH: String = "res://assets/packs/pack_ch01_xa_mat/ch01_stage_b_manifest.json"
+const STAGE_B_SECTOR_ENEMY_CAP: int = 14
+const STAGE_B_SECTOR_RETIRE_LAG: int = 2
+const CINEMATIC_LETTERBOX_ASPECT: float = 2.39
+const CINEMATIC_FP_MAX_YAW_DEG: float = 30.0
+const CINEMATIC_FP_MAX_PITCH_DEG: float = 15.0
+const CINEMATIC_HOLD_SKIP_SEC: float = 1.25
+const FILM_GRAIN_BRIEFING_SHADER_PATH: String = "res://assets/shaders/film_grain_briefing.gdshader"
+const ROE_SANCTUARY_MAX_VIOLATIONS: int = 1
+const VEHICLE_TRACK_DAMAGE_HP_RATIO: float = 0.55
+const VEHICLE_TRACK_REPAIR_SEC: float = 10.0
+const SUBTITLE_SPEAKER_COLORS: Dictionary = {
+	"QUAN-31": "#E8E4D8",
+	"HUNG-30": "#E5C16C",
+	"NAM-32": "#8CC4A2",
+	"DUNG-33": "#89B9D8",
+	"TRUC_BAN": "#D9936A",
+	"XA_MAT": "#D9936A",
+}
+
 enum DLCPackStatus {
 	NOT_INSTALLED = 0,
 	QUEUED = 1,

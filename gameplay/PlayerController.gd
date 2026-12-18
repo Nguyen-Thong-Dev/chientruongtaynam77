@@ -133,6 +133,16 @@ var _auto_ads_from_fire: bool = false
 var _level_builder: Node = null
 var _mortar_designator: MortarDesignator = null
 
+# Stage B Cinematic lock & semi-free look state
+var _cinematic_locked: bool = false
+var _cinematic_semi_free_look: bool = false
+var _cinematic_max_yaw_rad: float = deg_to_rad(GameConstants.CINEMATIC_FP_MAX_YAW_DEG)
+var _cinematic_max_pitch_rad: float = deg_to_rad(GameConstants.CINEMATIC_FP_MAX_PITCH_DEG)
+var _cinematic_base_yaw_rad: float = 0.0
+var _cinematic_base_pitch_rad: float = 0.0
+var _cinematic_look_yaw_offset: float = 0.0
+var _cinematic_look_pitch_offset: float = 0.0
+
 # Health, Suppression & Shake
 var _time_since_damage: float = 10.0
 var _last_damage_origin: Vector3 = Vector3.ZERO
@@ -314,6 +324,10 @@ func _exit_tree() -> void:
 	_has_active_ping = false
 	_active_ping_timer = 0.0
 	_dragging_target = null
+	_cinematic_locked = false
+	_cinematic_semi_free_look = false
+	_cinematic_look_yaw_offset = 0.0
+	_cinematic_look_pitch_offset = 0.0
 	_level_builder = null
 	_mortar_designator = null
 	_cached_eb = null
@@ -461,6 +475,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if _cinematic_locked:
+		_process_cinematic_locked_state(delta)
+		return
+
 	_poll_discrete_actions()
 	_update_active_ping_timer(delta)
 	_update_health_and_suppression(delta)
@@ -511,7 +529,7 @@ func set_simulated_input(move_vec: Vector2, sprint: bool, crouch: bool, fire: bo
 	_sim_crouch = crouch
 	_sim_fire = fire
 	_sim_ads = ads
-	if is_instance_valid(weapon_system) and not is_downed and not _mortar_active and stance != GameConstants.Stance.BANDAGING:
+	if is_instance_valid(weapon_system) and not is_downed and not _mortar_active and not _cinematic_locked and stance != GameConstants.Stance.BANDAGING:
 		var auto_ads_enabled: bool = _get_prop_bool(_state(), "auto_ads_on_fire", true)
 		var can_auto_ads: bool = (
 			auto_ads_enabled
@@ -599,6 +617,75 @@ func set_level_builder(lb: Node) -> void:
 
 func set_mortar_designator(md: MortarDesignator) -> void:
 	_mortar_designator = md
+
+
+func set_cinematic_lock(
+	locked: bool,
+	allow_semi_free_look: bool = false,
+	max_yaw_deg: float = GameConstants.CINEMATIC_FP_MAX_YAW_DEG,
+	max_pitch_deg: float = GameConstants.CINEMATIC_FP_MAX_PITCH_DEG
+) -> void:
+	if locked:
+		_cinematic_locked = true
+		_cinematic_semi_free_look = allow_semi_free_look
+		_cinematic_max_yaw_rad = deg_to_rad(clampf(max_yaw_deg, 0.0, GameConstants.CINEMATIC_FP_MAX_YAW_DEG))
+		_cinematic_max_pitch_rad = deg_to_rad(clampf(max_pitch_deg, 0.0, GameConstants.CINEMATIC_FP_MAX_PITCH_DEG))
+		_cinematic_base_yaw_rad = rotation.y
+		_cinematic_base_pitch_rad = head_pivot.rotation.x if is_instance_valid(head_pivot) else 0.0
+		_cinematic_look_yaw_offset = 0.0
+		_cinematic_look_pitch_offset = 0.0
+
+		_is_sprinting = false
+		_prev_sprint_intent = false
+		is_cover_mounted = false
+		velocity = Vector3.ZERO
+		_touch_firing = false
+		_touch_ads_held = false
+		_prev_want_fire = false
+		_manual_lean_dir = 0
+		_touch_lean_left_held = false
+		_touch_lean_right_held = false
+		_touch_lean_from_state = false
+		_kb_lean_active = false
+		_pending_jump_press = false
+		_pending_crouch_press = false
+		_pending_prone_press = false
+		_pending_bandage_press = false
+		_pending_ping_press = false
+		_force_drop_ads()
+		if is_instance_valid(weapon_system):
+			weapon_system.set_firing(false)
+			weapon_system.set_ads(false)
+			weapon_system.set_actions_blocked(true)
+	else:
+		_cinematic_locked = false
+		_cinematic_semi_free_look = false
+		_cinematic_look_yaw_offset = 0.0
+		_cinematic_look_pitch_offset = 0.0
+		_prev_want_fire = false
+		_prev_want_ads = false
+		_pending_jump_press = false
+		_pending_crouch_press = false
+		_pending_prone_press = false
+		_pending_bandage_press = false
+		_pending_ping_press = false
+		if is_instance_valid(weapon_system):
+			var still_blocked: bool = (
+				is_downed
+				or _mortar_active
+				or stance == GameConstants.Stance.VAULTING
+				or stance == GameConstants.Stance.DRAGGING_ALLY
+				or stance == GameConstants.Stance.BANDAGING
+			)
+			weapon_system.set_actions_blocked(still_blocked)
+
+
+func is_cinematic_locked() -> bool:
+	return _cinematic_locked
+
+
+func is_cinematic_semi_free_look() -> bool:
+	return _cinematic_locked and _cinematic_semi_free_look
 
 
 func get_camera() -> Camera3D:
@@ -823,6 +910,10 @@ func restore_checkpoint_state(data: Dictionary) -> bool:
 		md.cancel_designator()
 	_mortar_active = false
 	_mortar_fire_lockout = false
+	_cinematic_locked = false
+	_cinematic_semi_free_look = false
+	_cinematic_look_yaw_offset = 0.0
+	_cinematic_look_pitch_offset = 0.0
 	_touch_ads_held = false
 	_force_drop_ads()
 
@@ -2006,6 +2097,27 @@ func _emit_suppression_if_changed(force: bool) -> void:
 			au.call("set_suppression", suppression)
 
 
+func _process_cinematic_locked_state(delta: float) -> void:
+	_pending_jump_press = false
+	_pending_crouch_press = false
+	_pending_prone_press = false
+	_pending_bandage_press = false
+	_pending_ping_press = false
+	_is_sprinting = false
+	is_cover_mounted = false
+	velocity = Vector3.ZERO
+	if _cinematic_semi_free_look:
+		_process_gyroscope(delta)
+	if is_instance_valid(weapon_system):
+		weapon_system.set_firing(false)
+		weapon_system.set_ads(false)
+		weapon_system.set_actions_blocked(true)
+	if _shake_trauma > 0.0:
+		_shake_trauma = maxf(_shake_trauma - 1.85 * delta, 0.0)
+	_sync_camera_and_viewmodel(delta)
+	_frame_look_delta = Vector2.ZERO
+
+
 func _process_downed_state(delta: float) -> void:
 	_is_sprinting = false
 	_force_drop_ads()
@@ -2127,6 +2239,23 @@ func _apply_look_delta(raw_delta: Vector2, is_touch: bool) -> void:
 	if is_downed:
 		return
 
+	if _cinematic_locked:
+		if not _cinematic_semi_free_look:
+			return
+		var cs_cin: Node = _state()
+		var sens_cin: float = _get_prop_float(cs_cin, "look_sensitivity", 1.0)
+		var scaled_cin: Vector2 = raw_delta * sens_cin
+		var yaw_cin: float = -deg_to_rad(scaled_cin.x)
+		var inv_y_cin: bool = _get_prop_bool(cs_cin, "invert_y", false)
+		var pitch_cin: float = deg_to_rad(scaled_cin.y) * (1.0 if inv_y_cin else -1.0)
+		_cinematic_look_yaw_offset = clampf(_cinematic_look_yaw_offset + yaw_cin, -_cinematic_max_yaw_rad, _cinematic_max_yaw_rad)
+		_cinematic_look_pitch_offset = clampf(_cinematic_look_pitch_offset + pitch_cin, -_cinematic_max_pitch_rad, _cinematic_max_pitch_rad)
+		rotation.y = _cinematic_base_yaw_rad + _cinematic_look_yaw_offset
+		if is_instance_valid(head_pivot):
+			head_pivot.rotation.x = clampf(_cinematic_base_pitch_rad + _cinematic_look_pitch_offset, deg_to_rad(-82.0), deg_to_rad(82.0))
+		_frame_look_delta += scaled_cin
+		return
+
 	var cs: Node = _state()
 	var sens: float = _get_prop_float(cs, "look_sensitivity", 1.0)
 	if is_ads or _mortar_active:
@@ -2177,6 +2306,8 @@ func _apply_look_delta(raw_delta: Vector2, is_touch: bool) -> void:
 func _process_gyroscope(delta: float) -> void:
 	if is_downed or delta <= 0.0:
 		return
+	if _cinematic_locked and not _cinematic_semi_free_look:
+		return
 	var tree: SceneTree = get_tree()
 	if tree != null and tree.paused:
 		return
@@ -2198,6 +2329,15 @@ func _process_gyroscope(delta: float) -> void:
 	var inv_y: bool = _get_prop_bool(cs, "invert_y", false)
 	var yaw_rad: float = gy * gyro_sens * delta
 	var pitch_rad: float = gx * gyro_sens * delta * (-1.0 if inv_y else 1.0)
+
+	if _cinematic_locked:
+		_cinematic_look_yaw_offset = clampf(_cinematic_look_yaw_offset + yaw_rad, -_cinematic_max_yaw_rad, _cinematic_max_yaw_rad)
+		_cinematic_look_pitch_offset = clampf(_cinematic_look_pitch_offset + pitch_rad, -_cinematic_max_pitch_rad, _cinematic_max_pitch_rad)
+		rotation.y = _cinematic_base_yaw_rad + _cinematic_look_yaw_offset
+		if is_instance_valid(head_pivot):
+			head_pivot.rotation.x = clampf(_cinematic_base_pitch_rad + _cinematic_look_pitch_offset, deg_to_rad(-82.0), deg_to_rad(82.0))
+		_frame_look_delta += Vector2(-rad_to_deg(yaw_rad), -rad_to_deg(pitch_rad))
+		return
 
 	rotate_y(yaw_rad)
 	if _recoil_yaw_offset > 0.0 and yaw_rad < 0.0:
@@ -2457,29 +2597,30 @@ func _sync_camera_and_viewmodel(delta: float) -> void:
 		return
 
 	# Dynamic FOV blending (Binocular Mortar vs ADS vs Sprint vs User Base FOV 65..90 deg)
-	var cs: Node = _state()
-	var user_fov: float = clampf(
-		_get_prop_float(cs, "camera_fov", GameConstants.BASE_FOV),
-		GameConstants.MIN_CAMERA_FOV,
-		GameConstants.MAX_CAMERA_FOV
-	)
-	var base_fov: float = user_fov
-	if _mortar_active:
-		base_fov = MORTAR_BINOCULAR_FOV
-	elif _is_sprinting:
-		base_fov = minf(user_fov + GameConstants.SPRINT_FOV_BOOST_DEG, 96.0)
-
-	var target_fov: float = base_fov
 	var w_ads_live: float = 0.0
-	if not _mortar_active and is_instance_valid(weapon_system):
-		w_ads_live = weapon_system.get_ads_weight()
-		var ads_fov_target: float = minf(weapon_system.get_ads_fov(), user_fov - 8.0)
-		target_fov = lerpf(base_fov, ads_fov_target, w_ads_live)
-	var unpunched_fov: float = camera.fov - _last_applied_fov_punch_deg
-	var smoothed_fov: float = lerpf(unpunched_fov, target_fov, minf(delta * 11.0, 1.0))
-	var applied_fov_punch: float = _fire_fov_punch_deg if not _mortar_active else 0.0
-	camera.fov = clampf(smoothed_fov + applied_fov_punch, 36.0, 100.0)
-	_last_applied_fov_punch_deg = applied_fov_punch
+	if not _cinematic_locked:
+		var cs: Node = _state()
+		var user_fov: float = clampf(
+			_get_prop_float(cs, "camera_fov", GameConstants.BASE_FOV),
+			GameConstants.MIN_CAMERA_FOV,
+			GameConstants.MAX_CAMERA_FOV
+		)
+		var base_fov: float = user_fov
+		if _mortar_active:
+			base_fov = MORTAR_BINOCULAR_FOV
+		elif _is_sprinting:
+			base_fov = minf(user_fov + GameConstants.SPRINT_FOV_BOOST_DEG, 96.0)
+
+		var target_fov: float = base_fov
+		if not _mortar_active and is_instance_valid(weapon_system):
+			w_ads_live = weapon_system.get_ads_weight()
+			var ads_fov_target: float = minf(weapon_system.get_ads_fov(), user_fov - 8.0)
+			target_fov = lerpf(base_fov, ads_fov_target, w_ads_live)
+		var unpunched_fov: float = camera.fov - _last_applied_fov_punch_deg
+		var smoothed_fov: float = lerpf(unpunched_fov, target_fov, minf(delta * 11.0, 1.0))
+		var applied_fov_punch: float = _fire_fov_punch_deg if not _mortar_active else 0.0
+		camera.fov = clampf(smoothed_fov + applied_fov_punch, 36.0, 100.0)
+		_last_applied_fov_punch_deg = applied_fov_punch
 
 	# Auto-peek lean roll, downed roll, vault dip & camera shake trauma (explosion + firing micro-shock)
 	var target_roll: float = -_lean_ratio * deg_to_rad(PEEK_CAMERA_ROLL_DEG)
@@ -2659,6 +2800,9 @@ func _on_touch_look_delta(delta_vec: Vector2) -> void:
 
 
 func _on_touch_fire_state(firing: bool) -> void:
+	if _cinematic_locked:
+		_touch_firing = false
+		return
 	_touch_firing = firing
 
 
@@ -2681,7 +2825,7 @@ func _is_ads_sustained_by_fire() -> bool:
 
 
 func _on_touch_ads_toggled() -> void:
-	if is_downed or _mortar_active or stance == GameConstants.Stance.BANDAGING or stance == GameConstants.Stance.VAULTING or stance == GameConstants.Stance.DRAGGING_ALLY:
+	if _cinematic_locked or is_downed or _mortar_active or stance == GameConstants.Stance.BANDAGING or stance == GameConstants.Stance.VAULTING or stance == GameConstants.Stance.DRAGGING_ALLY:
 		_force_drop_ads()
 		return
 	if is_instance_valid(weapon_system) and weapon_system.is_reloading:
@@ -2711,7 +2855,7 @@ func _on_touch_ads_state(is_holding: bool) -> void:
 		else:
 			_force_drop_ads()
 		return
-	if is_downed or _mortar_active or stance == GameConstants.Stance.BANDAGING or stance == GameConstants.Stance.VAULTING or stance == GameConstants.Stance.DRAGGING_ALLY:
+	if _cinematic_locked or is_downed or _mortar_active or stance == GameConstants.Stance.BANDAGING or stance == GameConstants.Stance.VAULTING or stance == GameConstants.Stance.DRAGGING_ALLY:
 		_touch_ads_held = false
 		_force_drop_ads()
 		return
@@ -2724,55 +2868,59 @@ func _on_touch_ads_state(is_holding: bool) -> void:
 
 
 func _on_touch_reload_pressed() -> void:
+	if _cinematic_locked:
+		return
 	_handle_reload_request()
 
 
 func _on_touch_crouch_pressed() -> void:
-	if not is_downed:
+	if not is_downed and not _cinematic_locked:
 		_pending_crouch_press = true
 
 
 func _on_touch_prone_pressed() -> void:
-	if not is_downed:
+	if not is_downed and not _cinematic_locked:
 		_pending_prone_press = true
 
 
 func _on_touch_jump_vault_pressed() -> void:
-	if not is_downed:
+	if not is_downed and not _cinematic_locked:
 		_pending_jump_press = true
 
 
 func _on_touch_weapon_slot_pressed(slot_index: int) -> void:
+	if _cinematic_locked:
+		return
 	_handle_weapon_slot_request(slot_index)
 
 
 func _on_touch_frag_pressed() -> void:
-	if not is_downed and not _mortar_active and stance != GameConstants.Stance.BANDAGING and is_instance_valid(weapon_system):
+	if not is_downed and not _mortar_active and not _cinematic_locked and stance != GameConstants.Stance.BANDAGING and is_instance_valid(weapon_system):
 		weapon_system.throw_frag()
 
 
 func _on_touch_smoke_pressed() -> void:
-	if not is_downed and not _mortar_active and stance != GameConstants.Stance.BANDAGING and is_instance_valid(weapon_system):
+	if not is_downed and not _mortar_active and not _cinematic_locked and stance != GameConstants.Stance.BANDAGING and is_instance_valid(weapon_system):
 		weapon_system.throw_smoke()
 
 
 func _on_touch_interact_state(is_holding: bool) -> void:
-	_touch_interact_held = is_holding
+	_touch_interact_held = is_holding and not _cinematic_locked
 
 
 func _on_touch_ping_pressed() -> void:
-	if not is_downed:
+	if not is_downed and not _cinematic_locked:
 		_pending_ping_press = true
 
 
 func _on_touch_bandage_pressed() -> void:
-	if not is_downed:
+	if not is_downed and not _cinematic_locked:
 		_pending_bandage_press = true
 
 
 func _on_touch_lean_left_state(is_active: bool) -> void:
-	_touch_lean_left_held = is_active
-	if is_downed:
+	_touch_lean_left_held = is_active and not _cinematic_locked
+	if is_downed or _cinematic_locked:
 		_manual_lean_dir = 0
 		_touch_lean_from_state = false
 		return
@@ -2788,8 +2936,8 @@ func _on_touch_lean_left_state(is_active: bool) -> void:
 
 
 func _on_touch_lean_right_state(is_active: bool) -> void:
-	_touch_lean_right_held = is_active
-	if is_downed:
+	_touch_lean_right_held = is_active and not _cinematic_locked
+	if is_downed or _cinematic_locked:
 		_manual_lean_dir = 0
 		_touch_lean_from_state = false
 		return
@@ -2806,7 +2954,7 @@ func _on_touch_lean_right_state(is_active: bool) -> void:
 
 func _on_touch_lean_toggled(direction: int) -> void:
 	_touch_lean_from_state = false
-	if is_downed:
+	if is_downed or _cinematic_locked:
 		_manual_lean_dir = 0
 		return
 	var d: int = clampi(direction, -1, 1)

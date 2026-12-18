@@ -1846,6 +1846,185 @@ def _aim_cam(cam, loc, target):
     cam.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
 
 
+# ==============================================================================
+# STAGE B (v4.0.0) 4 SQUADMATE ACTING CLIPS (VN ONLY: 14 -> 18 CLIPS)
+# ==============================================================================
+
+def bake_4_stage_b_acting_clips(rig, cal):
+    """
+    Append 4 smooth cinematic Stage B acting clips onto VN 53-bone Skeleton3D
+    while strictly preserving all 14 legacy clips and HAND_R_ALIGN_QUAT contract:
+      15. sit_truck_ride      (seated on truck bench holding rifle across lap + subtle ride sway)
+      16. radio_check         (crouched/seated, left hand holding PRC-25 handset to left ear/jaw)
+      17. treat_wounded_kneel (kneeling forward with both hands applying bandage wrap)
+      18. write_notebook      (kneeling/seated looking down, left holds notebook, right writes gently)
+    """
+    bpy.context.scene.render.fps = 24
+
+    # 15. sit_truck_ride (frames 1..33, 1.33s seamless loop)
+    def anim_sit_truck_ride(f):
+        t = (f - 1) / 32.0
+        sway = math.sin(t * math.tau)
+        bump = math.sin(t * math.tau * 2.0 + 0.4) * 0.011
+        bsc.set_pelvis_offset(rig, (sway * 0.008, -0.02, -0.40 + bump))
+        bsc.rotate_bone_armature_axis(rig, "pelvis", (-4.0, sway * 2.2, -4.0))
+        bsc.rotate_bone_armature_axis(rig, "spine_01", (-5.0 + bump * 80.0, -sway * 1.4, -3.0))
+        bsc.rotate_bone_armature_axis(rig, "spine_02", (-4.0, -sway * 1.2, -2.0))
+        bsc.rotate_bone_armature_axis(rig, "head", (8.0 + bump * 60.0, sway * 1.5, 6.0 + sway * 6.5))
+        # Seated knees at ~90 deg resting boots solidly on truck bed floor
+        bsc.rotate_bone_armature_axis(rig, "thigh_l", (86.0, 0.0, 10.0))
+        bsc.rotate_bone_armature_axis(rig, "calf_l", (-84.0, 0.0, 0.0))
+        bsc.rotate_bone_armature_axis(rig, "foot_l", (4.0, 0.0, 0.0))
+        bsc.rotate_bone_armature_axis(rig, "thigh_r", (86.0, 0.0, -10.0))
+        bsc.rotate_bone_armature_axis(rig, "calf_r", (-84.0, 0.0, 0.0))
+        bsc.rotate_bone_armature_axis(rig, "foot_r", (4.0, 0.0, 0.0))
+        # Both hands cradle mounted rifle relaxed diagonally across lap with HAND_R_ALIGN_QUAT intact
+        v39.apply_2hand_rifle_ik(
+            rig, cal,
+            r_offset_from_sh_r=(-0.02, 0.23, -0.28 + bump * 0.7),
+            barrel_fwd=(-0.54 + sway * 0.03, 0.80, 0.16 + bump * 1.0),
+            wpn_up=(0.14, 0.0, 0.99),
+        )
+    v39.build_action_smooth(rig, "sit_truck_ride", anim_sit_truck_ride, [1, 9, 17, 25, 33])
+
+    # 16. radio_check (frames 1..33, 1.33s seamless loop: left hand holds PRC-25 handset to left ear/jaw!)
+    def anim_radio_check(f):
+        t = (f - 1) / 32.0
+        s = math.sin(t * math.tau)
+        nod = math.sin(t * math.tau * 2.0) * 2.2
+        bsc.set_pelvis_offset(rig, (0.0, -0.04, -0.36 + s * 0.005))
+        bsc.rotate_bone_armature_axis(rig, "pelvis", (-10.0, 0.0, -8.0))
+        bsc.rotate_bone_armature_axis(rig, "spine_01", (-6.0, -2.0, -4.0))
+        bsc.rotate_bone_armature_axis(rig, "spine_02", (-5.0 + s * 1.0, -2.0, -2.0))
+        bsc.rotate_bone_armature_axis(rig, "head", (12.0 + nod, -6.0, 10.0 + s * 2.5))
+        # Low crouched / bench-ready stance
+        bsc.rotate_bone_armature_axis(rig, "thigh_l", (78.0, 0.0, 11.0))
+        bsc.rotate_bone_armature_axis(rig, "calf_l", (-84.0, 0.0, 0.0))
+        bsc.rotate_bone_armature_axis(rig, "foot_l", (10.0, 0.0, 0.0))
+        bsc.rotate_bone_armature_axis(rig, "thigh_r", (72.0, 0.0, -10.0))
+        bsc.rotate_bone_armature_axis(rig, "calf_r", (-82.0, 0.0, 0.0))
+        bsc.rotate_bone_armature_axis(rig, "foot_r", (12.0, 0.0, 0.0))
+        bsc.rotate_bone_armature_axis(rig, "clavicle_r", (0.0, 0.0, 6.0))
+        bsc.rotate_bone_armature_axis(rig, "clavicle_l", (4.0, 0.0, -12.0))
+        bpy.context.view_layer.update()
+
+        sh_r = rig.pose.bones["upperarm_r"].head.copy()
+        sh_l = rig.pose.bones["upperarm_l"].head.copy()
+        hd = rig.pose.bones["head"].head.copy()
+
+        # Right arm rests rifle securely across right thigh/lap
+        wr_target = sh_r + Vector((-0.02, 0.22, -0.25 + s * 0.006))
+        R_wpn = v39.weapon_rot_from_aim((-0.24, 0.86, -0.44), (0.0, 0.0, 1.0))
+        ha_r_rot = R_wpn @ v39.HAND_R_ALIGN_INV
+        pole_r = sh_r + Vector((0.30, -0.10, -0.28))
+        v39.solve_anchored_arm_ik(rig, "r", wr_target, pole_r, ha_r_rot, cal)
+        v39.curl_ai_fingers_anatomical(rig, "r", "rifle_r")
+
+        # Left hand positioned cleanly beside left ear/jaw (below pith helmet brim!) holding PRC-25 handset
+        wl_target = hd + Vector((-0.140, 0.072, -0.072 + s * 0.007))
+        l_fwd = Vector((0.40, 0.62, 0.67)).normalized()
+        l_palm = Vector((0.90, -0.28, -0.33)).normalized()
+        ha_l_rot = v39.hand_rot_from_anat("l", l_fwd, l_palm, cal)
+        pole_l = sh_l + Vector((-0.24, 0.14, -0.34))
+        v39.solve_anchored_arm_ik(rig, "l", wl_target, pole_l, ha_l_rot, cal)
+        v39.curl_ai_fingers_anatomical(rig, "l", "mag_l")
+    v39.build_action_smooth(rig, "radio_check", anim_radio_check, [1, 9, 17, 25, 33])
+
+    # 17. treat_wounded_kneel (frames 1..33, 1.33s seamless loop: DUNG-33 kneeling forward bandaging comrade!)
+    def anim_treat_wounded(f):
+        t = (f - 1) / 32.0
+        ang = t * math.tau
+        s = math.sin(ang)
+        c = math.cos(ang)
+        bsc.set_pelvis_offset(rig, (0.0, 0.04, -0.44 + s * 0.006))
+        bsc.rotate_bone_armature_axis(rig, "pelvis", (-16.0, 0.0, 0.0))
+        bsc.rotate_bone_armature_axis(rig, "spine_01", (-12.0 + s * 1.5, 0.0, 0.0))
+        bsc.rotate_bone_armature_axis(rig, "spine_02", (-14.0 + s * 1.5, 0.0, 0.0))
+        bsc.rotate_bone_armature_axis(rig, "neck_01", (-8.0, 0.0, 0.0))
+        bsc.rotate_bone_armature_axis(rig, "head", (-16.0, 0.0, s * 4.5))
+        # Left foot planted forward, right knee resting low on ground
+        bsc.rotate_bone_armature_axis(rig, "thigh_l", (74.0, 0.0, 12.0))
+        bsc.rotate_bone_armature_axis(rig, "calf_l", (-86.0, 0.0, 0.0))
+        bsc.rotate_bone_armature_axis(rig, "foot_l", (14.0, 0.0, 0.0))
+        bsc.rotate_bone_armature_axis(rig, "thigh_r", (-10.0, 0.0, -8.0))
+        bsc.rotate_bone_armature_axis(rig, "calf_r", (-94.0, 0.0, 0.0))
+        bsc.rotate_bone_armature_axis(rig, "foot_r", (58.0, 0.0, 0.0))
+        bsc.rotate_bone_armature_axis(rig, "clavicle_r", (-4.0, 0.0, 12.0))
+        bsc.rotate_bone_armature_axis(rig, "clavicle_l", (-4.0, 0.0, -12.0))
+        bpy.context.view_layer.update()
+
+        sh_r = rig.pose.bones["upperarm_r"].head.copy()
+        sh_l = rig.pose.bones["upperarm_l"].head.copy()
+        sh_mid = (sh_r + sh_l) * 0.5
+        work_ctr = sh_mid + Vector((0.0, 0.27, -0.25))
+
+        # Right hand wraps bandage cleanly around wounded arm with natural flexed elbow (no wrist collision!)
+        wr_target = work_ctr + Vector((0.105 + 0.036 * c, 0.032 * s, 0.028 * math.sin(ang + 0.8)))
+        r_fwd = Vector((-0.36, 0.82, -0.44)).normalized()
+        r_palm = Vector((-0.74, -0.18, -0.64)).normalized()
+        ha_r_rot = v39.hand_rot_from_anat("r", r_fwd, r_palm, cal)
+        pole_r = sh_r + Vector((0.36, -0.06, -0.22))
+        v39.solve_anchored_arm_ik(rig, "r", wr_target, pole_r, ha_r_rot, cal)
+        v39.curl_ai_fingers_anatomical(rig, "r", "mag_l")
+
+        # Left hand steadies wounded limb & pulls bandage snug cleanly separated on left side
+        wl_target = work_ctr + Vector((-0.105 - 0.016 * c, -0.014 * s, -0.016))
+        l_fwd = Vector((0.38, 0.82, -0.42)).normalized()
+        l_palm = Vector((0.76, -0.14, 0.63)).normalized()
+        ha_l_rot = v39.hand_rot_from_anat("l", l_fwd, l_palm, cal)
+        pole_l = sh_l + Vector((-0.36, -0.06, -0.22))
+        v39.solve_anchored_arm_ik(rig, "l", wl_target, pole_l, ha_l_rot, cal)
+        v39.curl_ai_fingers_anatomical(rig, "l", "cradle_l")
+    v39.build_action_smooth(rig, "treat_wounded_kneel", anim_treat_wounded, [1, 9, 17, 25, 33])
+
+    # 18. write_notebook (frames 1..33, 1.33s seamless loop: left cradles notebook, right writes gently!)
+    def anim_write_notebook(f):
+        t = (f - 1) / 32.0
+        ang = t * math.tau
+        sweep = math.sin(ang)
+        micro = math.sin(ang * 4.0) * 0.008
+        br = math.sin(ang) * 0.005
+        bsc.set_pelvis_offset(rig, (0.0, 0.02, -0.43 + br))
+        bsc.rotate_bone_armature_axis(rig, "pelvis", (-14.0, 0.0, 0.0))
+        bsc.rotate_bone_armature_axis(rig, "spine_01", (-10.0, 0.0, 0.0))
+        bsc.rotate_bone_armature_axis(rig, "spine_02", (-10.0 + br * 140.0, 0.0, 0.0))
+        bsc.rotate_bone_armature_axis(rig, "neck_01", (-8.0, 0.0, 0.0))
+        bsc.rotate_bone_armature_axis(rig, "head", (-22.0, 0.0, -3.0 + sweep * 2.5))
+        bsc.rotate_bone_armature_axis(rig, "thigh_l", (76.0, 0.0, 10.0))
+        bsc.rotate_bone_armature_axis(rig, "calf_l", (-86.0, 0.0, 0.0))
+        bsc.rotate_bone_armature_axis(rig, "foot_l", (12.0, 0.0, 0.0))
+        bsc.rotate_bone_armature_axis(rig, "thigh_r", (-8.0, 0.0, -8.0))
+        bsc.rotate_bone_armature_axis(rig, "calf_r", (-94.0, 0.0, 0.0))
+        bsc.rotate_bone_armature_axis(rig, "foot_r", (56.0, 0.0, 0.0))
+        bsc.rotate_bone_armature_axis(rig, "clavicle_r", (-4.0, 0.0, 10.0))
+        bsc.rotate_bone_armature_axis(rig, "clavicle_l", (-4.0, 0.0, -10.0))
+        bpy.context.view_layer.update()
+
+        sh_r = rig.pose.bones["upperarm_r"].head.copy()
+        sh_l = rig.pose.bones["upperarm_l"].head.copy()
+
+        # Left hand holds open medic notebook steadily palm-up slightly left-of-center
+        nb_pt = sh_l + Vector((0.100, 0.27, -0.22))
+        l_fwd = Vector((0.24, 0.94, -0.22)).normalized()
+        l_palm = Vector((0.06, -0.24, 0.97)).normalized()
+        ha_l_rot = v39.hand_rot_from_anat("l", l_fwd, l_palm, cal)
+        pole_l = sh_l + Vector((-0.30, -0.02, -0.26))
+        v39.solve_anchored_arm_ik(rig, "l", nb_pt, pole_l, ha_l_rot, cal)
+        v39.curl_ai_fingers_anatomical(rig, "l", "relaxed")
+
+        # Right hand positioned cleanly over right notebook page writing left-to-right (zero wrist overlap!)
+        wr_target = nb_pt + Vector((0.165 + sweep * 0.032, 0.025 + micro, 0.044 - abs(micro) * 0.5))
+        r_fwd = Vector((-0.58, 0.68, -0.45)).normalized()
+        r_palm = Vector((-0.44, -0.24, -0.86)).normalized()
+        ha_r_rot = v39.hand_rot_from_anat("r", r_fwd, r_palm, cal)
+        pole_r = sh_r + Vector((0.34, -0.04, -0.24))
+        v39.solve_anchored_arm_ik(rig, "r", wr_target, pole_r, ha_r_rot, cal)
+        v39.curl_ai_fingers_anatomical(rig, "r", "rifle_r")
+    v39.build_action_smooth(rig, "write_notebook", anim_write_notebook, [1, 9, 17, 25, 33])
+
+    bsc.reset_pose(rig)
+
+
 def render_character_previews(rig, faction, out_dir):
     os.makedirs(out_dir, exist_ok=True)
     for tr in rig.animation_data.nla_tracks:
@@ -1930,6 +2109,25 @@ def render_character_previews(rig, faction, out_dir):
     _aim_cam(cam, (0.70, 2.45, 0.98), (0.0, 0.02, 0.88))
     sc.render.filepath = os.path.join(out_dir, f"v3103_{faction}_front_full.png")
     bpy.ops.render.render(write_still=True)
+
+    # 4. Stage B Acting Clips Preview (VN only: sit_truck_ride, radio_check, treat_wounded_kneel, write_notebook)
+    if faction == "vn":
+        acting_shots = [
+            ("sit_truck_ride", 9, (-0.95, 1.95, 1.05), (0.0, 0.15, 0.72)),
+            ("radio_check", 10, (-0.90, 1.85, 1.08), (0.0, 0.10, 0.78)),
+            ("treat_wounded_kneel", 17, (1.05, 1.75, 0.98), (0.0, 0.20, 0.58)),
+            ("write_notebook", 19, (0.85, 1.60, 0.96), (0.0, 0.22, 0.62)),
+        ]
+        cam_d.lens = 40.0
+        for clip_name, fr_num, cloc, ctgt in acting_shots:
+            if any(tr.name == clip_name for tr in rig.animation_data.nla_tracks):
+                for tr in rig.animation_data.nla_tracks:
+                    tr.mute = (tr.name != clip_name)
+                bpy.context.scene.frame_set(fr_num)
+                bpy.context.view_layer.update()
+                _aim_cam(cam, cloc, ctgt)
+                sc.render.filepath = os.path.join(out_dir, f"v40_vn_{clip_name}.png")
+                bpy.ops.render.render(write_still=True)
     return err
 
 
@@ -1947,6 +2145,8 @@ def build_and_export_hd_character(faction, out_filename, preview_dir=None):
 
     cal = v39.measure_char_arm_cal(rig)
     v39.bake_14_upgraded_animations(rig, cal)
+    if faction == "vn":
+        bake_4_stage_b_acting_clips(rig, cal)
 
     for tr in rig.animation_data.nla_tracks:
         tr.mute = False
@@ -1997,4 +2197,11 @@ def build_all_v3103_characters(preview_dir=None):
 
 if __name__ == "__main__":
     prev = os.environ.get("CTTN77_CHAR_PREVIEW_DIR", "")
-    build_all_v3103_characters(preview_dir=prev if prev else None)
+    fac = os.environ.get("CTTN77_CHAR_FACTION", "").strip().lower()
+    prev_arg = prev if prev else None
+    if fac == "vn":
+        build_and_export_hd_character("vn", "soldier_vn_body.glb", preview_dir=prev_arg)
+    elif fac == "kr":
+        build_and_export_hd_character("kr", "enemy_kr_body.glb", preview_dir=prev_arg)
+    else:
+        build_all_v3103_characters(preview_dir=prev_arg)

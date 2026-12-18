@@ -1080,7 +1080,8 @@ func _step_projectile(p: Dictionary, delta: float, space_state: PhysicsDirectSpa
 				int(p.get("damage_type", GameConstants.DamageType.ARTILLERY)),
 				str(p.get("owner_faction", "")),
 				str(p.get("owner_name", "Phao coi 82mm")),
-				str(p.get("weapon_name", "Phao coi 82mm"))
+				str(p.get("weapon_name", "Phao coi 82mm")),
+				kind
 			)
 			return true
 		return false
@@ -1142,7 +1143,8 @@ func _step_projectile(p: Dictionary, delta: float, space_state: PhysicsDirectSpa
 				int(p.get("damage_type", GameConstants.DamageType.EXPLOSIVE)),
 				owner_faction,
 				str(p.get("owner_name", "")),
-				str(p.get("weapon_name", "B41"))
+				str(p.get("weapon_name", "B41")),
+				kind
 			)
 			return true
 
@@ -1204,7 +1206,8 @@ func _step_projectile(p: Dictionary, delta: float, space_state: PhysicsDirectSpa
 				int(p.get("damage_type", GameConstants.DamageType.EXPLOSIVE)),
 				owner_faction,
 				str(p.get("owner_name", "")),
-				str(p.get("weapon_name", "Luu dan F1"))
+				str(p.get("weapon_name", "Luu dan F1")),
+				kind
 			)
 		elif kind == ProjectileKind.SMOKE_GRENADE:
 			_spawn_smoke_occluder(
@@ -1321,7 +1324,8 @@ func _detonate(
 	damage_type: int,
 	owner_faction: String,
 	owner_name: String,
-	weapon_name: String
+	weapon_name: String,
+	projectile_kind: int = -1
 ) -> void:
 	var safe_radius: float = maxf(radius, 0.5)
 	var intensity: float = clampf(safe_radius / 6.0, 0.5, 2.0)
@@ -1457,6 +1461,91 @@ func _detonate(
 			var d_falloff: float = clampf(1.0 - (d_dist / safe_radius) * 0.75, 0.22, 1.0)
 			var d_dmg: float = max_damage * d_falloff
 			_invoke_destructible_damage(cand, d_dmg, damage_type, d_pos, pos, owner_name, weapon_name)
+
+	# Stage B Humanitarian ROE Sanctuary check (explosive detonations only; never smoke or bullets)
+	var roe_meta: Dictionary = _resolve_roe_explosion_meta(
+		projectile_kind,
+		damage_type,
+		owner_faction,
+		owner_name,
+		weapon_name
+	)
+	_notify_roe_sanctuary_zones(
+		pos,
+		safe_radius,
+		str(roe_meta.get("weapon_id", "")),
+		bool(roe_meta.get("by_player", false))
+	)
+
+
+func _resolve_roe_explosion_meta(
+	projectile_kind: int,
+	damage_type: int,
+	owner_faction: String,
+	owner_name: String,
+	weapon_name: String
+) -> Dictionary:
+	var w_low: String = weapon_name.strip_edges().to_lower()
+	var weapon_id: String = ""
+	match projectile_kind:
+		ProjectileKind.GRENADE_40MM:
+			weapon_id = GameConstants.WEAPON_M79
+		ProjectileKind.FRAG_GRENADE:
+			weapon_id = "frag"
+		ProjectileKind.ARTILLERY_SHELL:
+			weapon_id = "mortar"
+		ProjectileKind.ROCKET:
+			weapon_id = "tank_100mm" if (w_low.contains("100mm") or w_low.contains("t-54")) else GameConstants.WEAPON_B41
+		ProjectileKind.TANK_SHELL:
+			weapon_id = "tank_100mm"
+		_:
+			if w_low.contains("m79") or w_low.contains("40mm"):
+				weapon_id = GameConstants.WEAPON_M79
+			elif w_low.contains("frag") or w_low.contains("f1") or w_low.contains("luu dan"):
+				weapon_id = "frag"
+			elif damage_type == GameConstants.DamageType.ARTILLERY or w_low.contains("mortar") or w_low.contains("coi") or w_low.contains("82mm"):
+				weapon_id = "mortar"
+			elif w_low.contains("100mm") or w_low.contains("t-54"):
+				weapon_id = "tank_100mm"
+			elif w_low.contains("b41") or w_low.contains("rpg") or w_low.contains("b40"):
+				weapon_id = GameConstants.WEAPON_B41
+			else:
+				weapon_id = w_low
+
+	var oname_l: String = owner_name.strip_edges().to_lower()
+	var by_player: bool = false
+	if oname_l == "quan-31" or oname_l == "player":
+		by_player = true
+	elif projectile_kind == ProjectileKind.ARTILLERY_SHELL or damage_type == GameConstants.DamageType.ARTILLERY:
+		var is_enemy_or_scripted: bool = (
+			owner_faction == GameConstants.FACTION_KR
+			or oname_l.contains("dich")
+			or oname_l.contains("địch")
+			or oname_l.contains("chi vien")
+		)
+		by_player = (not is_enemy_or_scripted) and (oname_l.contains("phao coi 82mm") or oname_l == "mortar")
+
+	return {
+		"weapon_id": weapon_id,
+		"by_player": by_player,
+	}
+
+
+func _notify_roe_sanctuary_zones(
+	world_pos: Vector3,
+	blast_radius: float,
+	weapon_id: String,
+	by_player: bool
+) -> void:
+	if not is_inside_tree():
+		return
+	var tree: SceneTree = get_tree()
+	if tree == null:
+		return
+	var zones: Array[Node] = tree.get_nodes_in_group("roe_sanctuary_zone")
+	for roe in zones:
+		if is_instance_valid(roe) and roe.has_method("evaluate_explosion"):
+			roe.call("evaluate_explosion", world_pos, blast_radius, weapon_id, by_player)
 
 
 # ==============================================================================

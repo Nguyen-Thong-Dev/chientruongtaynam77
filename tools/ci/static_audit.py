@@ -23,6 +23,8 @@ EXTRA_DLC_AUDIT_FILES = (
     "data/dlc_catalog_seed.json",
     "assets/packs/pack_audio_hq/audio_hq_manifest.json",
     "assets/packs/pack_hd_textures/hd_textures_manifest.json",
+    "assets/packs/pack_ch01_xa_mat/ch01_stage_b_manifest.json",
+    "assets/shaders/film_grain_briefing.gdshader",
 )
 FORBIDDEN_DLC_EXTS = (
     ".gd",
@@ -657,6 +659,231 @@ def check_v39_hd_textures_pack(require_assets: bool) -> list[str]:
     return errors
 
 
+def _read_jpeg_dimensions(data: bytes) -> tuple[int, int]:
+    """Parse baseline/progressive JPEG SOF marker dimensions using pure stdlib."""
+    if len(data) < 4 or not data.startswith(b"\xff\xd8"):
+        return (0, 0)
+    idx = 2
+    n = len(data)
+    while idx < n - 9:
+        if data[idx] != 0xFF:
+            idx += 1
+            continue
+        while idx < n and data[idx] == 0xFF:
+            idx += 1
+        if idx >= n:
+            break
+        marker = data[idx]
+        idx += 1
+        if marker in (0xD8, 0xD9, 0x01) or (0xD0 <= marker <= 0xD7):
+            if marker == 0xD9:
+                break
+            continue
+        if marker == 0xDA:
+            break
+        if idx + 2 > n:
+            break
+        seg_len = int.from_bytes(data[idx : idx + 2], "big")
+        if seg_len < 2 or idx + seg_len > n:
+            break
+        if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+            if idx + 7 <= n:
+                height = int.from_bytes(data[idx + 3 : idx + 5], "big")
+                width = int.from_bytes(data[idx + 5 : idx + 7], "big")
+                return (width, height)
+        idx += seg_len
+    return (0, 0)
+
+
+def check_v40_ch01_stage_b_pack(require_assets: bool) -> list[str]:
+    errors: list[str] = []
+    pack_dir = os.path.join(ROOT, "assets", "packs", "pack_ch01_xa_mat")
+    pack_dir_abs = os.path.abspath(pack_dir)
+    meta_path = os.path.join(pack_dir, "pack_meta.json")
+    manifest_path = os.path.join(pack_dir, "ch01_stage_b_manifest.json")
+    override_path = os.path.join(pack_dir, "chapter_override.json")
+
+    expected_glbs = (
+        "models/flagpole_xamat_1977.glb",
+        "models/border_gate_1977.glb",
+        "models/border_milestone_1977.glb",
+        "models/truck_cargo_1977_static.glb",
+        "models/xamat_microprops_atlas.glb",
+        "models/prop_medic_notebook.glb",
+    )
+    expected_plates = (
+        "plates/m01_plate_01_border_dusk.jpg",
+        "plates/m01_plate_02_outpost_siege.jpg",
+        "plates/m01_plate_03_convoy_mobilize.jpg",
+        "plates/prologue_plate_01_phu_quoc.jpg",
+        "plates/prologue_plate_02_lang_xop.jpg",
+        "plates/prologue_plate_03_an_giang.jpg",
+    )
+
+    wave7_guard_ok = not os.path.exists(override_path)
+    if not wave7_guard_ok:
+        errors.append(
+            "[STAGE B WAVE7 GUARD FAIL] assets/packs/pack_ch01_xa_mat/chapter_override.json must NOT exist on disk"
+        )
+
+    # Strict Asset-Only Gate inside assets/packs/pack_ch01_xa_mat/
+    forbidden_exts = FORBIDDEN_DLC_EXTS + (".gdshaderinc",)
+    if os.path.isdir(pack_dir):
+        for dp, _, fnames in os.walk(pack_dir):
+            for fn in sorted(fnames):
+                low = fn.lower()
+                if any(low.endswith(ext) for ext in forbidden_exts):
+                    rel = os.path.relpath(os.path.join(dp, fn), ROOT).replace("\\", "/")
+                    errors.append(f"[STAGE B ASSET-ONLY FAIL] Forbidden script/shader/binary inside pack_ch01_xa_mat: {rel}")
+    elif require_assets:
+        errors.append("[STAGE B PACK MISSING] assets/packs/pack_ch01_xa_mat/ directory is missing")
+
+    # Validate pack_meta.json (0-Emoji Gate + schema)
+    if not os.path.isfile(meta_path):
+        errors.append("[STAGE B META MISSING] assets/packs/pack_ch01_xa_mat/pack_meta.json")
+    else:
+        try:
+            with open(meta_path, "r", encoding="utf-8") as f:
+                raw_meta = f.read()
+            if EMOJI_RE.search(raw_meta):
+                errors.append("[STAGE B 0-EMOJI FAIL] assets/packs/pack_ch01_xa_mat/pack_meta.json contains forbidden emoji")
+            meta = json.loads(raw_meta)
+            if not isinstance(meta, dict):
+                errors.append("[STAGE B META INVALID] pack_meta.json root must be a JSON object")
+            else:
+                if meta.get("id") != "pack_ch01_xa_mat":
+                    errors.append(f"[STAGE B META INVALID] pack_meta.json id={meta.get('id')!r}, expected 'pack_ch01_xa_mat'")
+                if meta.get("category") != "chapter":
+                    errors.append(f"[STAGE B META INVALID] pack_meta.json category={meta.get('category')!r}, expected 'chapter'")
+        except Exception as exc:
+            errors.append(f"[STAGE B META JSON FAIL] assets/packs/pack_ch01_xa_mat/pack_meta.json: {exc}")
+
+    # Validate ch01_stage_b_manifest.json
+    dem_rel = "dem/ch01_xa_mat_dem.json"
+    az_rad = 0.0
+    if not os.path.isfile(manifest_path):
+        errors.append("[STAGE B MANIFEST MISSING] assets/packs/pack_ch01_xa_mat/ch01_stage_b_manifest.json")
+    else:
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as f:
+                raw_mf = f.read()
+            if EMOJI_RE.search(raw_mf):
+                errors.append("[STAGE B 0-EMOJI FAIL] assets/packs/pack_ch01_xa_mat/ch01_stage_b_manifest.json contains forbidden emoji")
+            mf = json.loads(raw_mf)
+        except Exception as exc:
+            errors.append(f"[STAGE B MANIFEST JSON FAIL] assets/packs/pack_ch01_xa_mat/ch01_stage_b_manifest.json: {exc}")
+            mf = None
+
+        if isinstance(mf, dict):
+            if mf.get("pack_id") != "pack_ch01_xa_mat":
+                errors.append(f"[STAGE B MANIFEST INVALID] pack_id={mf.get('pack_id')!r}, expected 'pack_ch01_xa_mat'")
+            if mf.get("chapter_id") != "ch01_xa_mat_1977":
+                errors.append(f"[STAGE B MANIFEST INVALID] chapter_id={mf.get('chapter_id')!r}, expected 'ch01_xa_mat_1977'")
+            fmt_ver = mf.get("format_version")
+            if not isinstance(fmt_ver, int) or isinstance(fmt_ver, bool) or fmt_ver < 1:
+                errors.append(f"[STAGE B MANIFEST INVALID] format_version={fmt_ver!r}, expected integer >= 1")
+            raw_dem = mf.get("dem_path")
+            if not isinstance(raw_dem, str) or not raw_dem.strip():
+                errors.append("[STAGE B MANIFEST INVALID] missing non-empty 'dem_path'")
+            else:
+                dem_rel = raw_dem.strip().replace("\\", "/").lstrip("/")
+
+            mf_models = mf.get("models")
+            if not isinstance(mf_models, list) or len(mf_models) < 6:
+                errors.append(f"[STAGE B MANIFEST INVALID] models must list >= 6 GLBs (got {len(mf_models) if isinstance(mf_models, list) else type(mf_models).__name__})")
+
+            mf_plates = mf.get("plates")
+            if not isinstance(mf_plates, list) or len(mf_plates) < 6:
+                errors.append(f"[STAGE B MANIFEST INVALID] plates must list >= 6 2.5D art plates (got {len(mf_plates) if isinstance(mf_plates, list) else type(mf_plates).__name__})")
+
+            landmark = mf.get("horizon_landmark")
+            if not isinstance(landmark, dict):
+                errors.append("[STAGE B MANIFEST INVALID] missing 'horizon_landmark' object")
+            else:
+                raw_az = landmark.get("azimuth_rad")
+                try:
+                    az_rad = float(raw_az)
+                except (TypeError, ValueError):
+                    az_rad = -999.0
+                if abs(az_rad - 2.155) >= 0.05:
+                    errors.append(
+                        f"[STAGE B MANIFEST INVALID] horizon_landmark.azimuth_rad={raw_az!r}, expected ~2.155 rad (123.44 deg SE)"
+                    )
+        elif mf is not None:
+            errors.append("[STAGE B MANIFEST INVALID] ch01_stage_b_manifest.json root must be a JSON object")
+
+    # Validate all 6 GLBs (binary glTF magic header)
+    glb_ok = 0
+    for rel_glb in expected_glbs:
+        ap = os.path.abspath(os.path.join(pack_dir_abs, rel_glb))
+        if not os.path.isfile(ap):
+            if require_assets:
+                errors.append(f"[STAGE B GLB MISSING] assets/packs/pack_ch01_xa_mat/{rel_glb}")
+            continue
+        size = os.path.getsize(ap)
+        with open(ap, "rb") as gf:
+            magic = gf.read(4)
+        if magic != b"glTF" or size < 256:
+            errors.append(f"[STAGE B GLB CORRUPT] assets/packs/pack_ch01_xa_mat/{rel_glb} (magic={magic!r}, size={size})")
+        else:
+            glb_ok += 1
+
+    # Validate all 6 1920x1080 JPG plates (0xFF 0xD8 JPEG magic + 1920x1080 dimensions)
+    plate_ok = 0
+    for rel_plate in expected_plates:
+        ap = os.path.abspath(os.path.join(pack_dir_abs, rel_plate))
+        if not os.path.isfile(ap):
+            if require_assets:
+                errors.append(f"[STAGE B PLATE MISSING] assets/packs/pack_ch01_xa_mat/{rel_plate}")
+            continue
+        with open(ap, "rb") as pf:
+            raw_jpg = pf.read()
+        if len(raw_jpg) < 1024 or not raw_jpg.startswith(b"\xff\xd8"):
+            errors.append(f"[STAGE B PLATE CORRUPT] assets/packs/pack_ch01_xa_mat/{rel_plate} (invalid JPEG magic/size)")
+            continue
+        w, h = _read_jpeg_dimensions(raw_jpg)
+        if w != 1920 or h != 1080:
+            errors.append(
+                f"[STAGE B PLATE DIM INVALID] assets/packs/pack_ch01_xa_mat/{rel_plate} ({w}x{h}, expected 1920x1080)"
+            )
+            continue
+        plate_ok += 1
+
+    # Validate dem/ch01_xa_mat_dem.json
+    dem_cols = 0
+    dem_rows = 0
+    dem_abs = os.path.abspath(os.path.join(pack_dir_abs, dem_rel))
+    try:
+        dem_in_pack = os.path.commonpath([pack_dir_abs, dem_abs]) == pack_dir_abs
+    except ValueError:
+        dem_in_pack = False
+    if not dem_in_pack or not os.path.isfile(dem_abs):
+        if require_assets:
+            errors.append(f"[STAGE B DEM MISSING] assets/packs/pack_ch01_xa_mat/{dem_rel}")
+    else:
+        try:
+            with open(dem_abs, "r", encoding="utf-8") as df:
+                dem_data = json.load(df)
+            if not isinstance(dem_data, dict):
+                errors.append(f"[STAGE B DEM INVALID] {dem_rel}: root must be a JSON object")
+            else:
+                dem_cols = int(dem_data.get("cols", 0) or 0)
+                dem_rows = int(dem_data.get("rows", 0) or 0)
+                heights = dem_data.get("heights")
+                if dem_cols < 2 or dem_rows < 2 or not isinstance(heights, list) or len(heights) != dem_cols * dem_rows:
+                    errors.append(
+                        f"[STAGE B DEM INVALID] {dem_rel}: invalid grid {dem_cols}x{dem_rows} (heights={len(heights) if isinstance(heights, list) else 'missing'})"
+                    )
+        except Exception as exc:
+            errors.append(f"[STAGE B DEM JSON FAIL] assets/packs/pack_ch01_xa_mat/{dem_rel}: {exc}")
+
+    print(
+        f"[AUDIT] V4.0.0 Stage B Ch01 Pack (pack_ch01_xa_mat): GLBs={glb_ok}/6, plates={plate_ok}/6 (1920x1080), "
+        f"dem_grid={dem_cols}x{dem_rows}, azimuth_rad={az_rad:.3f}, wave7_guard={wave7_guard_ok}."
+    )
+    return errors
+
+
 def check_v2_hdris_and_pbr(require_assets: bool) -> list[str]:
     errors: list[str] = []
     hdri_ok = 0
@@ -690,6 +917,7 @@ def main() -> int:
     errors.extend(check_v35_dlc_structure())
     errors.extend(check_v37_hq_audio_pack(require_assets))
     errors.extend(check_v39_hd_textures_pack(require_assets))
+    errors.extend(check_v40_ch01_stage_b_pack(require_assets))
     if errors:
         for e in errors:
             print(e, file=sys.stderr)

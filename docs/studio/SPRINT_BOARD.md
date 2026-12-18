@@ -1,50 +1,52 @@
 # Sprint Board — Tay Nam 77 Game Studio
 
-> **Current Shipped Version:** `v3.10.5` (Stage A Core Mobile-Readable Wartime Brightness Calibration + Mandatory `ADR-0008` Live In-Game Visual Screenshot Verification Gate: shadow-lifting `16x16x16` 3D Filmic Wartime LUT `pow(luma, 0.91)` with luma-neutral cool-olive shadow tint + lifted exposure/fill/ambient & balanced sky radiance across all 6 chapters `ch00..ch05` preserving gritty warm-muted military mood with `0` flares, `0` extra DC, `crushed < 0.06` strictly `0.02%-4.51%`, `clipped > 0.98` strictly `0.01%-0.48%` after `ADR-0008` caught and closed `V3105-VIS-P1-01`; codified `ADR-0008` / `TN-STD-003` across `ROADMAP.md`, `AGENTS.md`, `STUDIO_CHARTER.md`, `DECISIONS/0008`, `release-gate-qa`, and `qa-gameplay-tester`; Live Vulkan Wave 14 `37/37`, Wave 13 `63/63`, Wave 6 `89/89` PASS, `ch00` `281 / 350` DC / 6-map Peak `328 / 350`, `0` leaks, Dual QA `PASS` + `PASS_WITH_P2` with `0` open P0/P1).
-> **Active Focus:** **Stage A — Open Core Runway (`v3.11.0+`, `ADR-0007`)**. `v3.8.0` through `v3.10.5` are complete and signed off; ready for Founder iPhone playtests before queueing `v3.11.0+` or closing Stage A. **Stage B (Story & World DEM DLCs)** remains deferred (`Version TBD`) until Founder signs off Stage A.
+> **Current Completed Version:** **`v4.0.0`** (Stage B Opening: Wave 0 Reusable Core `TN-B00` + 5-Phase Historical Story Campaign Hub `MainMenuScene` + Vertical Slice Guided Prologue `ch00` & Mission 01 Dem Xa Mat `TN-B01` / `pack_ch01_xa_mat.pck` — **Gate 2 SIGNED OFF by Founder `2026-12-18`, Dual QA Round 5 `PASS` + `PASS_WITH_P2`, publishing to GitHub Releases & SideStore**).
+> **Next Queued Focus:** **`TN-B02` (Phase 1 M02 — Mission 02 Lua Rung Lo Go, `pack_ch02_lo_go.pck`)**.
 
 ---
 
-## Backlog — Stage A: Core Pure MilSim Foundation (ACTIVE PRIORITY, `ADR-0007`)
+## Backlog — Stage A: Core Pure MilSim Foundation (CLOSED — SIGNED OFF `2026-12-18` at `v3.10.5`)
 
-> **Rule:** Complete and polish Stage A across as many `v3.x+` milestones as needed until Founder approves the Stage A Core Gate. Pure MilSim Realism identity locked (NO Auto-Fire, NO Arcade Slide; CoD-style Fire Auto-ADS `auto_ads_on_fire = true` permitted by Founder `v3.10.3` amendment to `ADR-0007`).
-
-| ID | Milestone | Summary | Lead Dept | Supporting Depts |
-| :--- | :---: | :--- | :--- | :--- |
-| `TN-3XX` | `v3.11.0+` | Open Stage A Core Polish Runway (additional MilSim core iterations based on iPhone playtests until Founder Stage Gate sign-off) | All | `qa-gameplay-tester`, `qa-code-auditor` |
+> **Stage Gate (`ADR-0007` / `ADR-0009`):** Founder formally closed Stage A on `2026-12-18` after `v3.10.5`. Core Pure MilSim invariants remain permanently enforced (NO Auto-Fire, NO Arcade Slide, CoD Fire Auto-ADS `auto_ads_on_fire = true` permitted, Zero-Battle-Music during combat, `ADR-0008` Live Vulkan Screenshot Gate mandatory).
 
 ---
 
-## Backlog — Stage B: Story Campaign, Historical Worlds & Satellite DEM DLCs (DEFERRED — Version TBD)
+## Backlog — Stage B: Story Campaign, Historical Worlds & Satellite DEM DLCs (ACTIVE — `ADR-0009`)
 
-> **Stage Gate (`ADR-0007`):** Do NOT schedule or execute Stage B tickets until the Founder explicitly signs off Stage A and assigns Stage B's release version (not hardcoded to `v4.0.0`).
+> **Master Blueprint (`ADR-0009`):** Phase 1 (`docs/studio/story/giai_doan_1_phong_thu_bien_gioi_1975_1978.md`) establishes the reusable 5-Phase / 20-Mission standard: **20-minute 5-Sector streaming missions**, **2-Tier Hybrid CoD Cinematics** (`CinematicSequencer` + `MotionBriefingPlayer`), **Cinematic Subtitles + PRC-25 + Real SFX + Cutscene-Only Music**, **Ba Chuc Sanctuary ROE & Ben Soi Armored Escort**, and the **2-Step Historical Authenticity Gate** (Gate 1 Pre-Production `Site Dossier` Sign-Off + Gate 2 Live Vulkan Player-POV Authenticity Review).
 
 | ID | Milestone | Summary | Lead Dept | Supporting Depts |
 | :--- | :---: | :--- | :--- | :--- |
-| `TN-B01` | `TBD` | Act I Historical Story & Satellite DEM DLC (`pack_ch01_xa_mat`, `pack_ch02_lo_go`, `pack_ch03_ba_chuc`) + scripted setpieces & chapter VO | `ld-historian` | `art-blender-lead`, `eng-ai-world`, `eng-ux-av` |
-| `TN-B02` | `TBD` | Act II Historical Story & Satellite DEM DLC (`pack_ch04_ben_soi`, `pack_ch05_phnom_penh`) + combined-arms setpieces | `ld-historian` | All |
-| `TN-B03` | `TBD` | Chapters 6-8 Expansion DLC: Neak Loeung, Moc Bai, Phu Quoc - Kong-pong Xom (`.pck`) | `ld-historian` | All |
-| `TN-B04` | `TBD` | Endless Outpost Defense mode + offline personal bests | `eng-ai-world` | `eng-ux-av`, `eng-platform-devops` |
-| `TN-B05` | `TBD` | Optional Advanced Combat Expansion: Destruction 2.0 (localized breach holes) + mountable 12.7mm DShK & T-54 gunner | `eng-gameplay` | `eng-ai-world`, `art-blender-lead` |
+| `TN-B00` | `v4.0.0` | Reusable Stage B Core in Base `.ipa`: `SectorDirector` (5-Sector streaming, 10-14 live enemy cap, 4-5 checkpoints), `CinematicSequencer` (Tier 1 In-Engine 3D + Letterbox + FP +-30 deg), `MotionBriefingPlayer` (Tier 2 2.5D Parallax + animated Indochina tactical map), `ROE Sanctuary Zone` & `Vehicle Escort Mobility` | `eng-ai-world` / `eng-ux-av` | `eng-gameplay`, `eng-platform-devops`, `art-blender-lead` |
+| `TN-B01` | `v4.0.0` | Guided `ch00` Campaign Prologue (1975-1977 Tier-2 flashback + `HUNG-30` inspection + alarm exit) + **Mission 01: Dem Xa Mat** (`pack_ch01_xa_mat.pck`, 20-min 5-Sector DEM + Nui Ba Den SE azimuth + 2-Tier cinematics; Gate 1 `Site Dossier` SIGNED OFF `2026-12-18`) | `ld-historian` | `art-blender-lead`, `eng-ai-world`, `eng-ux-av` |
+| `TN-B02` | `Phase 1 M02` | **Mission 02: Lua Rung Lo Go** (`pack_ch02_lo_go.pck`, 20-min 5-Sector S-curve dipterocarp DEM + silent ambush + 82mm mortar breach + playable binocular 1977 counter-strike + 1978 telegram montage) | `ld-historian` | All |
+| `TN-B03` | `Phase 1 M03` | **Mission 03: Binh Minh Ba Chuc** (`pack_ch03_ba_chuc.pck`, 20-min 5-Sector Bay Nui DEM + sugar palms + Nui Tuong + M79 wall breaches + colonnade CQB + Tam Buu Pagoda ROE Sanctuary Zone) | `ld-historian` | All |
+| `TN-B04` | `Phase 1 M04` | **Mission 04: Phong Tuyen Ben Soi** (`pack_ch04_ben_soi.pck`, 20-min 5-Sector Vam Co Dong DEM + nipa palms + T-54/M113 armored escort + cross-river M113 duel + steel-shield pontoon assault + 22/12/1978 Corps 4 epilogue) | `ld-historian` | All |
+| `TN-B05` | `Phases 2-5` | Scale locked `ADR-0009` blueprint across Phases 2-5 (`docs/studio/story/giai_doan_2..5*.md`, Missions 05-20 + Campaign Epilogue) + optional Endless Outpost Defense & Destruction 2.0 | `ld-historian` | All |
 
 ---
 
 ## Ready
-*(Open Stage A runway — awaiting Founder iPhone playtest feedback on `v3.10.5` before queueing `v3.11.0+` or signing off the Stage A Core Gate.)*
+- **`TN-B02` (Phase 1 M02 — Mission 02 Lua Rung Lo Go, `pack_ch02_lo_go.pck`):** Queued behind `v4.0.0` Vertical Slice Gate 2 Live Vulkan & Founder iPhone sign-off.
 
 ---
 
 ## In Progress
-*(Empty — `v3.10.5` complete.)*
+*(Empty — `v4.0.0` `TN-B00` + `TN-B01` completed Dual QA sign-off and moved to Done; awaiting Founder Gate 2 Visual Approval & `v4.0.0` / `dlc-v4.0.0` Release Authorization before starting `TN-B02`.)*
 
 ---
 
 ## In QA
-*(Empty — `0` open `P0`/`P1`; dual independent QA sign-off `PASS` + `PASS_WITH_P2`.)*
+*(Empty — `0` open `P0`/`P1`; `v4.0.0` Dual Independent QA signed off: `qa-code-auditor` **`PASS`** `0 P0/P1/P2` + `qa-gameplay-tester` **`PASS_WITH_P2`** `0 P0/P1`.)*
 
 ---
 
 ## Done (Recent Releases)
+- **`v4.0.0` / `TN-B00` + `TN-B01` (2026-12-18) — Stage B Opening: Wave 0 Reusable Campaign Core & Phase 1 Vertical Slice (Guided Prologue `ch00` + Mission 01 Dem Xa Mat `pack_ch01_xa_mat.pck`):**
+  - **Wave 0 Reusable Stage B Core (`TN-B00`, Base `.ipa` — reusable across all 5 Phases / 20 Missions):** Locked Section 16 contracts across `core/GameConstants.gd`, `core/EventBus.gd`, `core/DLCManager.gd`, and `core/DataCatalog.gd`; built `gameplay/SectorDirector.gd` (5-sector streaming, `14`-enemy live cap, retire lag `2`, checkpoint sector restoration), `gameplay/CinematicSequencer.gd` (Tier 1 In-Engine 3D, `fp_semi_free` `+-30/+-15 deg`, splines, `interior_light`, dawn weather fade, Hold-to-Skip), `ui/MotionBriefingPlayer.gd` + `assets/shaders/film_grain_briefing.gdshader` (Tier 2 animated Indochina tactical map + 2.5D Ken Burns plates + telex telemetry + cutscene-only music), `gameplay/ROESanctuaryZone.gd` (authoritative `ProjectileBallistics` no-explosive rule for Ba Chuc), `gameplay/VehicleController.gd` (track mobility damage `< 55% HP` + `10s` auto-repair for Ben Soi), `gameplay/SquadAIController.gd` cinematic acting hooks, `ui/TacticalHUD.gd` (5-speaker subtitles, `2.39:1` letterbox, zero-overlap banner/ROE/escort stack), and `world/AudioManager.gd` (cutscene-only music preserving Zero-Battle-Music in combat & `0` robotic TTS).
+  - **Phase 1 Vertical Slice (`TN-B01` — Guided Prologue `ch00` & Mission 01 Dem Xa Mat `pack_ch01_xa_mat.pck`):** Gate 1 `docs/studio/dossiers/ch01_xa_mat_site_dossier.md` signed off by Founder (`2026-12-18`); produced strictly Asset-Only `pack_ch01_xa_mat` (`10.13 MB` raw, `48` files, `39/39` VRAM ASTC/BPTC compressed textures, `0` scripts/shaders, Wave 7 `chapter_override.json` isolated): `6` historical 1977 GLBs (`flagpole_xamat_1977`, `border_gate_1977`, `border_milestone_1977`, `truck_cargo_1977_static`, `xamat_microprops_atlas`, `prop_medic_notebook`), `6` charcoal/sepia `1920x1080` documentary plates, `32x64` Copernicus DEM heightfield (`11.57 N, 105.87 E`), and upgraded `soldier_vn_body.glb` from `14 -> 18` clips (`sit_truck_ride`, `radio_check`, `treat_wounded_kneel`, `write_notebook`); authored `ch01_xa_mat_1977.json` (5 streaming sectors along 525m S-curve Route 22B, exact Nui Ba Den SE azimuth `123.44 deg` / `2.155 rad`, 4 `OccluderInstance3D`, 5 checkpoints, 0 `pagoda_gate`, 24 Vietnamese cues, truck opening & dawn closing vignettes) and dual-mode `ch00_thao_truong.json` (Free Range + Guided Prologue via `MainMenuScene` `BtnCampaignPrologue`).
+  - **5-Phase Historical Story Campaign Hub (`ui/MainMenuScene.gd`):** Removed legacy flat 5-chapter cards (`ch01..ch05`) and `"MỞ KHÓA 5 CHƯƠNG"` button; rebuilt Main Menu around the 5 chronological Story Phases (`1975-1989`, `22` sequential milestones = Prologue + M01..M20 + Epilogue) with smooth `draw_polygon()` scrim, left sequential milestone rail, center Spotlight dossier + per-phase Squad Roster + loadout, playable (`MỞ ĐẦU`, `MÀN 01`) vs Stage B roadmap (`MÀN 02..20`, `Hậu kết`) gating (`QA-V40-R4-P1-01` closed), and compact `THAO TRƯỜNG TỰ DO` button.
+  - **Verification (`ADR-0008` + `ADR-0009` Gate 2 SIGNED OFF `2026-12-18`):** CI upgraded to **`[15/15]`** (`tests/audit/test_wave15_v40_stage_b_vertical_slice.gd`); **15/15 Headless suites PASS** (`0` failures, `0` leaks, Wave 15 `56/56`); **Live Forward Mobile Vulkan PASS** (Wave 15 `57/57`, Wave 8 `88/88`, Wave 14 `37/37`, 5-Phase Menu Probes `16:9` & `19.5:9` PASS, Sector 1-5 Draw Calls `[318, 190, 58, 64, 105] < 350`, `0.00%` highlight clipping across all captures, `0` flares, `0` leaks); `static_audit.py --require-assets` (`0` errors, `0` emojis) & `build_dlc_packs.py --dry-run` (`0` violations); **Round 5 Final Dual Independent Read-Only QA Sign-Off:** `qa-code-auditor` **`PASS`** (`0` P0/P1/P2) + `qa-gameplay-tester` **`PASS_WITH_P2`** (`0` P0/P1, 21 Live Vulkan screenshots inspected via `read_file` by both QA & Executive Producer).
 - **`v3.10.5` / `TN-STD-003` (2026-12-18) — Mobile-Readable Wartime Brightness Calibration & Mandatory `ADR-0008` Live In-Game Visual Inspection Gate (`TN-3A8`):**
   - **Mobile OLED Brightness & Shadow Lift (`world/EnvironmentLighting.gd`):** Replaced shadow-crushing S-curve in the procedural `16x16x16` 3D Filmic Wartime LUT with shadow-lifting `pow(luma, 0.91)` + upper highlight roll-off and luma-neutral cool-olive shadow tint; lifted `tonemap_exposure`, `fill_light`, `ambient_light`, and softened shadow opacity across all 6 chapters `ch00..ch05` while independently calibrating `background_energy_multiplier` (`0.24-0.29`) on hotter HDRIs `ch02`/`ch03`/`ch04` after `ADR-0008` caught `V3105-VIS-P1-01` sky clipping (`ch02 33.90% -> 0.02%`, `ch03 21.20% -> 0.01%`, `ch04 13.22% -> 0.48%`). Final 6-chapter Live Vulkan luminance: `ch00` `mean 0.507 / crushed 0.02%`, `ch01` night `mean 0.346 / crushed 4.39%`, `ch02` `mean 0.449 / crushed 0.30%`, `ch03` `mean 0.463 / crushed 3.76%`, `ch04` `mean 0.449 / crushed 4.51%`, `ch05` `mean 0.435 / crushed 0.46%` (vs `20.75%` crushed in `v3.10.4`), `0` flares, `0` extra DCs.
   - **Mandatory Live In-Game Playtest & Visual Screenshot Verification Gate (`ADR-0008` / `TN-STD-003`):** Codified across `ROADMAP.md`, `AGENTS.md`, `.agents/plugins/taynam77-studio/rules/AGENTS.md`, `docs/studio/STUDIO_CHARTER.md`, `docs/studio/DECISIONS/0008-live-ingame-visual-inspection-gate.md`, `docs/studio/DECISIONS/README.md`, `.agents/plugins/taynam77-studio/skills/release-gate-qa/SKILL.md`, and `.agents/plugins/taynam77-studio/agents/qa-gameplay-tester.md` — forbidding code-only / headless-only sign-off and requiring live Forward Mobile Vulkan captures, objective luminance/readability checks, and dual `read_file` visual inspection by both `qa-gameplay-tester` and Executive Producer before tagging `vX.Y.Z`.

@@ -12,6 +12,7 @@ Record **why** major architectural, visual, or process choices were made so futu
 | [0006](./0006-anti-hang-watchdog-guard.md) | 2026-12-17 | Accepted | 3-Tier Anti-Hang Guard & Watchdog Self-Rescue Architecture (`TN-STD-002`) |
 | [0007](./0007-core-first-then-story-world-dlc.md) | 2026-12-17 | Accepted | Core-First Pure MilSim AAA Foundation Before Deferred Story & World DLCs |
 | [0008](./0008-live-ingame-visual-inspection-gate.md) | 2026-12-18 | Accepted | Mandatory Live In-Game Playtest & Visual Screenshot Verification Gate (`TN-STD-003`) |
+| [0009](./0009-stage-b-campaign-cinematics-and-authenticity.md) | 2026-12-18 | Accepted | Stage A Sign-Off, Stage B Campaign Blueprint, 2-Tier Hybrid Cinematics & Historical Authenticity Gate |
 
 ## When to Add a New ADR
 - Changing `core/EventBus.gd` or physics layers/masks in a breaking way.

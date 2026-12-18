@@ -3,7 +3,7 @@
   "updated_at": "2026-12-18T00:00:00Z",
   "engine_version": "4.7.2",
   "min_app_version": "3.5.0",
-  "release_tag": "dlc-v3.10.2",
+  "release_tag": "dlc-v4.0.0",
   "packs": [
     {
       "id": "pack_hd_textures",
@@ -35,16 +35,17 @@
     },
     {
       "id": "pack_ch01_xa_mat",
-      "title_vi": "Chương 1: Đêm Xa Mát 1977 (Bản Đồ Thực Địa DEM)",
-      "description_vi": "Gói địa hình vệ tinh & công sự chi tiết khu vực cửa khẩu biên giới Xa Mát, Tân Biên.",
+      "title_vi": "Chương 1: Đêm Xa Mát 1977 (Chiến Dịch 5 Phân Khu DEM)",
+      "description_vi": "Gói mở rộng thực địa 20 phút với 5 phân khu dọc Đường 22B tại Xa Mát - Tân Biên (DEM 1977, phương vị Núi Bà Đen chuẩn SE), 6 mô hình lịch sử 1977 (cột cờ, cổng chốt barie, cột mốc, xe tải mui bạt, bộ tiểu cảnh, sổ tay quân y) và 6 tấm tranh ký họa 2.5D Parallax cho phim mở màn.",
       "category": "chapter",
       "version": "1.0.0",
       "engine_version": "4.7.2",
       "size_bytes": 0,
       "sha256": "",
-      "download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v3.5.0/pack_ch01_xa_mat.pck",
+      "download_url": "https://github.com/Nguyen-Thong-Dev/chientruongtaynam77/releases/download/dlc-v4.0.0/pack_ch01_xa_mat.pck",
       "replace_files": false,
       "required_for_chapters": [],
+      "optional_for_chapters": ["ch01_xa_mat_1977"],
       "coming_soon": true
     }
   ]

@@ -1,9 +1,9 @@
 class_name CharacterRigAnimator
 extends Node3D
 
-# Reusable Skeletal Character Rig & 14-Clip Animation Controller for VN Squadmates and KR Enemies.
+# Reusable Skeletal Character Rig & 14+4-Clip Animation Controller for VN Squadmates and KR Enemies.
 # Drives MPFB2 53-bone Skeleton3D + AnimationPlayer + BoneAttachment3D ("hand_r") weapon mounting
-# + live bone-tracked head & muzzle queries with mobile Forward/Metal shadow budgeting.
+# + live bone-tracked head & muzzle queries + Stage B acting clips with mobile Forward/Metal shadow budgeting.
 
 const LOOPING_CLIPS: Array[String] = [
 	"idle_ready",
@@ -15,7 +15,25 @@ const LOOPING_CLIPS: Array[String] = [
 	"prone_crawl",
 	"suppressed_duck",
 	"downed_idle",
+	"sit_truck_ride",
+	"radio_check",
+	"treat_wounded_kneel",
+	"write_notebook",
 ]
+
+const ACTING_CLIPS: Array[String] = [
+	"sit_truck_ride",
+	"radio_check",
+	"treat_wounded_kneel",
+	"write_notebook",
+]
+
+const ACTING_CLIP_FALLBACKS: Dictionary = {
+	"sit_truck_ride": ["crouch_idle", "idle_ready"],
+	"radio_check": ["idle_ready", "crouch_idle"],
+	"treat_wounded_kneel": ["crouch_idle", "idle_ready"],
+	"write_notebook": ["crouch_idle", "idle_ready"],
+}
 
 const ONESHOT_CLIPS: Array[String] = [
 	"aim_fire",
@@ -499,6 +517,14 @@ func get_animation_count() -> int:
 	return _anim_count
 
 
+func has_clip(anim_name: String) -> bool:
+	if anim_name.is_empty():
+		return false
+	if _anim_name_map.has(anim_name):
+		return true
+	return is_instance_valid(_anim_player) and _anim_player.has_animation(anim_name)
+
+
 func get_skeleton() -> Skeleton3D:
 	return _skeleton
 
@@ -552,6 +578,15 @@ func _resolve_anim_key(anim_name: String) -> String:
 		return str(_anim_name_map[anim_name])
 	if is_instance_valid(_anim_player) and _anim_player.has_animation(anim_name):
 		return anim_name
+	if ACTING_CLIP_FALLBACKS.has(anim_name):
+		var fallbacks_v: Variant = ACTING_CLIP_FALLBACKS[anim_name]
+		if fallbacks_v is Array:
+			for fb_v in (fallbacks_v as Array):
+				var fb: String = str(fb_v)
+				if _anim_name_map.has(fb):
+					return str(_anim_name_map[fb])
+				if is_instance_valid(_anim_player) and _anim_player.has_animation(fb):
+					return fb
 	return ""
 
 

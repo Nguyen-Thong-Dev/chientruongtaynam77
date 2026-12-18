@@ -179,6 +179,13 @@ var _manual_drag_active: bool = false
 var _has_drag_target: bool = false
 var _drag_target_pos: Vector3 = Vector3.ZERO
 
+# Stage B Cinematic & Scripted Acting State (CinematicSequencer / Sector 5B Medic Hold)
+var _cinematic_act_active: bool = false
+var _cinematic_act_clip: String = ""
+var _cinematic_act_target_pos: Vector3 = Vector3.ZERO
+var _cinematic_act_yaw_rad: float = 0.0
+var _cinematic_act_arrived: bool = false
+
 # Dynamic inter-wave method cache
 var _cover_query_arity: int = -1
 
@@ -377,6 +384,9 @@ func _exit_tree() -> void:
 	_evade_grenade_id = -1
 	_evade_timer = 0.0
 	_active_flank_side = 0.0
+	_cinematic_act_active = false
+	_cinematic_act_clip = ""
+	_cinematic_act_arrived = false
 
 
 func _ensure_rig() -> void:
@@ -598,6 +608,9 @@ func restore_checkpoint_state(target_pos: Vector3, yaw: float = 0.0, has_yaw: bo
 	_is_reviving_player = false
 	_player_revive_timer = 0.0
 	_rescue_smoke_thrown = false
+	_cinematic_act_active = false
+	_cinematic_act_clip = ""
+	_cinematic_act_arrived = false
 
 	_suppression_level = 0.0
 	_suppressed_duck_timer = 0.0
@@ -696,6 +709,9 @@ func force_downed() -> void:
 	_evade_grenade_id = -1
 	_evade_timer = 0.0
 	_active_flank_side = 0.0
+	_cinematic_act_active = false
+	_cinematic_act_clip = ""
+	_cinematic_act_arrived = false
 	_sync_mounted_weapon_visual()
 	_release_claimed_cover()
 
@@ -799,6 +815,78 @@ func get_damageable() -> DamageableComponent:
 	return damageable
 
 
+func enter_cinematic_act(clip_name: String, target_pos: Vector3, yaw_deg: float) -> void:
+	if is_dead or is_downed:
+		return
+
+	_release_claimed_cover()
+	_burst_shots_left = 0
+	_suppress_timer = 0.0
+	_is_bounding = false
+	_is_bounding_active = false
+	_bound_travel_timer = 0.0
+	_is_overwatch_firing = false
+	_peek_active = false
+	_peek_fired_any = false
+	_evade_grenade_id = -1
+	_evade_timer = 0.0
+	_active_flank_side = 0.0
+	_is_reviving_player = false
+	_player_revive_timer = 0.0
+
+	var clean_clip: String = clip_name.strip_edges()
+	if clean_clip.is_empty():
+		clean_clip = "idle_ready"
+
+	var resolved_pos: Vector3 = target_pos
+	if absf(resolved_pos.y) < 0.01 and clean_clip != "sit_truck_ride":
+		var lb: Node = _resolve_level_builder()
+		if lb != null and lb.has_method("get_terrain_height"):
+			resolved_pos.y = float(lb.call("get_terrain_height", resolved_pos.x, resolved_pos.z)) + 0.08
+
+	_cinematic_act_active = true
+	_cinematic_act_clip = clean_clip
+	_cinematic_act_target_pos = resolved_pos
+	_cinematic_act_yaw_rad = deg_to_rad(yaw_deg)
+
+	var dist_xz: float = _flat_distance(global_position, resolved_pos)
+	var snap_immediately: bool = (clean_clip == "sit_truck_ride" or dist_xz <= 1.6 or dist_xz > 45.0)
+	if snap_immediately:
+		global_position = resolved_pos
+		rotation.y = _cinematic_act_yaw_rad
+		velocity = Vector3.ZERO
+		_cinematic_act_arrived = true
+		_is_sprinting = false
+		_is_crouching = (clean_clip == "treat_wounded_kneel" or clean_clip == "sit_truck_ride")
+	else:
+		_cinematic_act_arrived = false
+
+	_update_skeletal_animation()
+	_emit_status_now()
+
+
+func exit_cinematic_act() -> void:
+	if not _cinematic_act_active:
+		return
+	_cinematic_act_active = false
+	_cinematic_act_clip = ""
+	_cinematic_act_arrived = false
+	_is_crouching = false
+	_is_sprinting = false
+	_cover_refresh_timer = 0.0
+	if is_alive() and is_instance_valid(rig_animator):
+		rig_animator.play_state("idle_ready", 0.16, true)
+	_emit_status_now()
+
+
+func is_in_cinematic_act() -> bool:
+	return _cinematic_act_active
+
+
+func get_cinematic_act_clip() -> String:
+	return _cinematic_act_clip
+
+
 func get_hp() -> float:
 	if is_instance_valid(damageable):
 		return damageable.current_hp
@@ -810,6 +898,8 @@ func get_state_name() -> String:
 		return "KIA"
 	if is_downed:
 		return "DRAGGED" if is_being_dragged else "DOWNED"
+	if _cinematic_act_active:
+		return "MEDIC_TREAT" if _cinematic_act_clip == "treat_wounded_kneel" else "CINEMATIC"
 	if _evade_timer > 0.0:
 		return "EVADE_GRENADE"
 	if _is_reviving_player:
@@ -868,15 +958,18 @@ func _physics_process(delta: float) -> void:
 	if not _spawn_clearance_checked:
 		_ensure_spawn_clear_of_crates()
 
-	_check_autonomous_player_rescue()
-
-	if _is_reviving_player:
-		_process_player_rescue(delta)
+	if _cinematic_act_active:
+		_process_cinematic_act(delta)
 	else:
-		_update_enemy_scan(delta)
-		_process_tactical_movement(delta)
-		_process_autonomous_combat(delta)
-		_process_support_resupply()
+		_check_autonomous_player_rescue()
+
+		if _is_reviving_player:
+			_process_player_rescue(delta)
+		else:
+			_update_enemy_scan(delta)
+			_process_tactical_movement(delta)
+			_process_autonomous_combat(delta)
+			_process_support_resupply()
 
 	var target_h: float = CROUCH_HEIGHT if (_is_crouching or _suppressed_duck_timer > 0.0) else STAND_HEIGHT
 	_update_capsule_height(delta, target_h)
@@ -2402,7 +2495,48 @@ func _launch_b41_at(aim_pos: Vector3, _target_node: Node, emit_chatter: bool = t
 		_emit_battle_chatter("b41_fire")
 
 
+func _process_cinematic_act(delta: float) -> void:
+	_burst_shots_left = 0
+	_is_overwatch_firing = false
+	_is_bounding = false
+	_is_bounding_active = false
+	_peek_active = false
+
+	if not _cinematic_act_arrived:
+		var flat_dist: float = _flat_distance(global_position, _cinematic_act_target_pos)
+		if flat_dist > 0.75:
+			_is_crouching = false
+			_is_sprinting = flat_dist > 3.5
+			_move_toward_point(_cinematic_act_target_pos, SPRINT_SPEED if _is_sprinting else WALK_SPEED, delta, false)
+			var mv: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
+			if mv.length_squared() > 0.04:
+				_rotate_toward_dir(mv.normalized(), delta)
+			return
+		_cinematic_act_arrived = true
+		velocity = Vector3.ZERO
+
+	_is_sprinting = false
+	_is_crouching = (_cinematic_act_clip == "treat_wounded_kneel" or _cinematic_act_clip == "sit_truck_ride")
+	if _cinematic_act_clip == "sit_truck_ride":
+		global_position = _cinematic_act_target_pos
+		velocity = Vector3.ZERO
+	else:
+		_brake_horizontal(delta)
+	rotation.y = lerp_angle(rotation.y, _cinematic_act_yaw_rad, minf(delta * TURN_SPEED, 1.0))
+
+
 # --- Skeletal Animation Driver ---
+
+func _rig_has_clip(ap: AnimationPlayer, clip_name: String) -> bool:
+	if ap == null or clip_name.is_empty():
+		return false
+	if ap.has_animation(StringName(clip_name)):
+		return true
+	for raw_n in ap.get_animation_list():
+		if raw_n == clip_name or raw_n.ends_with("/" + clip_name):
+			return true
+	return false
+
 
 func _update_skeletal_animation() -> void:
 	if not is_instance_valid(rig_animator):
@@ -2415,6 +2549,21 @@ func _update_skeletal_animation() -> void:
 
 	if is_downed:
 		rig_animator.play_state("downed_idle", 0.14)
+		return
+
+	if _cinematic_act_active:
+		var act_speed: float = Vector2(velocity.x, velocity.z).length()
+		if not _cinematic_act_arrived and act_speed > 0.35:
+			rig_animator.play_state("run_combat" if (_is_sprinting or act_speed > 4.0) else "walk_tactical", 0.14)
+			return
+		var play_clip: String = _cinematic_act_clip
+		var ap: AnimationPlayer = rig_animator.get_animation_player()
+		if play_clip != "" and (ap == null or not _rig_has_clip(ap, play_clip)):
+			if play_clip == "treat_wounded_kneel" or play_clip == "sit_truck_ride":
+				play_clip = "crouch_idle"
+			else:
+				play_clip = "idle_ready"
+		rig_animator.play_state(play_clip, 0.14)
 		return
 
 	if _hit_flinch_timer > 0.0:
@@ -2921,7 +3070,7 @@ func _on_grenade_threat_active(
 	faction: String,
 	fuse_remaining: float
 ) -> void:
-	if not is_alive() or not is_inside_tree():
+	if not is_alive() or not is_inside_tree() or _cinematic_act_active:
 		return
 	var safe_radius: float = maxf(blast_radius, 3.0)
 	var is_hostile: bool = (faction != GameConstants.FACTION_VN)
@@ -2999,7 +3148,7 @@ func _on_objective_updated(
 
 
 func _on_tactical_ping_issued(world_pos: Vector3, target_node: Node, ping_kind: String) -> void:
-	if not is_alive():
+	if not is_alive() or _cinematic_act_active:
 		return
 
 	var kind_l: String = ping_kind.to_lower()
@@ -3067,7 +3216,7 @@ func _on_tactical_ping_cleared() -> void:
 
 func _on_squad_order_issued(order: int, target_pos: Vector3, target_node: Node) -> void:
 	# Hostile Probe safe: downed or dead squadmate ignores all orders cleanly
-	if not is_alive():
+	if not is_alive() or _cinematic_act_active:
 		return
 
 	current_order = order
@@ -3122,7 +3271,7 @@ func _on_squad_order_issued(order: int, target_pos: Vector3, target_node: Node) 
 
 
 func _on_player_downed(_can_be_revived: bool) -> void:
-	if not is_alive():
+	if not is_alive() or _cinematic_act_active:
 		return
 	var player: Node3D = _resolve_player()
 	if not is_instance_valid(player):

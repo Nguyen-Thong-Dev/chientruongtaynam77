@@ -11,21 +11,29 @@ const BRIEFING_SCRIPT_PATH: String = "res://ui/BriefingCinematicUI.gd"
 const SETTINGS_SCRIPT_PATH: String = "res://ui/PauseAndSettingsUI.gd"
 const HUD_LAYOUT_EDITOR_PATH: String = "res://ui/HUDLayoutEditorUI.gd"
 const RESOURCE_MANAGER_PATH: String = "res://ui/ResourceManagerUI.gd"
+const MOTION_BRIEFING_SCRIPT_PATH: String = "res://ui/MotionBriefingPlayer.gd"
 
 var _battle_container: Node = null
 var _menu_layer: CanvasLayer = null
+var _motion_briefing_layer: CanvasLayer = null
 var _hud_editor_layer: CanvasLayer = null
 var _resource_manager_layer: CanvasLayer = null
 
 var _main_menu: Control = null
 var _briefing_ui: Control = null
 var _settings_ui: Control = null
+var _motion_briefing_player: Control = null
 var _hud_layout_editor: Control = null
 var _resource_manager_ui: Control = null
 var _active_battle: Node = null
 
 var _current_chapter_id: String = GameConstants.CHAPTER_IDS[0]
 var _pending_briefing_chapter_id: String = ""
+var _pending_prologue_mode: bool = false
+var _active_prologue_run: bool = false
+var _active_cinematics_run: bool = false
+var _pending_motion_launch_chapter: String = ""
+var _pending_motion_launch_prologue: bool = false
 var _signals_connected: bool = false
 var _hud_editor_open: bool = false
 var _settings_was_open_before_hud_editor: bool = false
@@ -131,6 +139,7 @@ func _exit_tree() -> void:
 		au.call("stop_all_gameplay_audio")
 	_disconnect_event_bus()
 	_disconnect_local_ui_signals()
+	_stop_motion_briefing_silently()
 	_close_menu_hud_editor_silently()
 	_close_resource_manager_silently()
 	if is_instance_valid(_active_battle):
@@ -158,11 +167,20 @@ func _ensure_warm_resource_cache() -> void:
 # ==============================================================================
 
 func start_chapter_direct(chapter_id: String) -> Node:
+	return _start_chapter_with_options(chapter_id, false, false)
+
+
+func _start_chapter_with_options(
+	chapter_id: String,
+	play_opening_cinematic: bool,
+	prologue_mode: bool
+) -> Node:
 	var target_id: String = chapter_id.strip_edges()
 	if target_id == "":
 		target_id = GameConstants.CHAPTER_IDS[0]
 
 	_ensure_warm_resource_cache()
+	_stop_motion_briefing_silently()
 	_destroy_active_battle()
 	_hide_menu_overlays()
 
@@ -179,12 +197,14 @@ func start_chapter_direct(chapter_id: String) -> Node:
 	_battle_container.add_child(battle_node)
 	_active_battle = battle_node
 	_current_chapter_id = target_id
+	_active_prologue_run = prologue_mode and (target_id == GameConstants.SANDBOX_CHAPTER_ID)
+	_active_cinematics_run = play_opening_cinematic or _active_prologue_run
 
 	var ok: bool = true
 	if battle_node.has_method("setup_chapter"):
-		ok = bool(battle_node.call("setup_chapter", target_id))
+		ok = bool(battle_node.call("setup_chapter", target_id, play_opening_cinematic, _active_prologue_run))
 	elif battle_node.has_method("load_chapter"):
-		ok = bool(battle_node.call("load_chapter", target_id))
+		ok = bool(battle_node.call("load_chapter", target_id, play_opening_cinematic, _active_prologue_run))
 
 	if not ok:
 		push_warning("Main: BattleLevel failed to load chapter '%s'; returning to menu." % target_id)
@@ -195,6 +215,10 @@ func start_chapter_direct(chapter_id: String) -> Node:
 
 
 func return_to_menu() -> void:
+	_stop_motion_briefing_silently()
+	_pending_prologue_mode = false
+	_active_prologue_run = false
+	_active_cinematics_run = false
 	_destroy_active_battle()
 
 	if is_inside_tree():
@@ -257,6 +281,12 @@ func get_resource_manager_ui() -> Control:
 	return null
 
 
+func get_motion_briefing_player() -> Control:
+	if is_instance_valid(_motion_briefing_player):
+		return _motion_briefing_player
+	return null
+
+
 func get_current_chapter_id() -> String:
 	return _current_chapter_id
 
@@ -292,6 +322,8 @@ func _build_root_containers() -> void:
 			_briefing_ui.connect("briefing_confirmed", _on_briefing_confirmed)
 		if _briefing_ui.has_signal("back_to_menu_requested"):
 			_briefing_ui.connect("back_to_menu_requested", _on_briefing_back_to_menu)
+		if _briefing_ui.has_signal("watch_motion_briefing_requested"):
+			_briefing_ui.connect("watch_motion_briefing_requested", _on_watch_motion_briefing_requested)
 		if _briefing_ui.has_method("hide_overlay"):
 			_briefing_ui.call("hide_overlay")
 
@@ -302,6 +334,22 @@ func _build_root_containers() -> void:
 			_settings_ui.connect("closed", _on_settings_closed)
 		if _settings_ui.has_method("close_panel"):
 			_settings_ui.call("close_panel")
+
+	# Dedicated High CanvasLayer (layer = 48, PROCESS_MODE_ALWAYS) for Tier-2 MotionBriefingPlayer
+	_motion_briefing_layer = CanvasLayer.new()
+	_motion_briefing_layer.name = "MotionBriefingLayer"
+	_motion_briefing_layer.layer = 48
+	_motion_briefing_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	_motion_briefing_layer.visible = false
+	add_child(_motion_briefing_layer)
+
+	_motion_briefing_player = _instantiate_control_script(MOTION_BRIEFING_SCRIPT_PATH, "MotionBriefingPlayer")
+	if is_instance_valid(_motion_briefing_player):
+		_motion_briefing_player.process_mode = Node.PROCESS_MODE_ALWAYS
+		_motion_briefing_player.visible = false
+		_motion_briefing_layer.add_child(_motion_briefing_player)
+		if _motion_briefing_player.has_signal("briefing_finished"):
+			_motion_briefing_player.connect("briefing_finished", _on_motion_briefing_finished)
 
 	# High CanvasLayer (layer = 50, PROCESS_MODE_ALWAYS) for Main Menu HUDLayoutEditorUI
 	_hud_editor_layer = CanvasLayer.new()
@@ -382,6 +430,17 @@ func _hide_menu_overlays() -> void:
 		_settings_ui.call("close_panel")
 
 
+func _stop_motion_briefing_silently() -> void:
+	_pending_motion_launch_chapter = ""
+	_pending_motion_launch_prologue = false
+	if is_instance_valid(_motion_briefing_player):
+		if _motion_briefing_player.has_method("stop_briefing"):
+			_motion_briefing_player.call("stop_briefing")
+		_motion_briefing_player.visible = false
+	if is_instance_valid(_motion_briefing_layer):
+		_motion_briefing_layer.visible = false
+
+
 func _close_menu_hud_editor_silently() -> void:
 	_hud_editor_open = false
 	_settings_was_open_before_hud_editor = false
@@ -455,6 +514,7 @@ func _get_event_bus_signal_pairs() -> Array:
 		["request_next_chapter", _on_request_next_chapter],
 		["request_open_hud_editor", _on_request_open_hud_editor],
 		["request_open_resource_manager", _on_request_open_resource_manager],
+		["prologue_mode_requested", _on_prologue_mode_requested],
 	]
 
 
@@ -500,6 +560,11 @@ func _disconnect_local_ui_signals() -> void:
 			_briefing_ui.disconnect("briefing_confirmed", _on_briefing_confirmed)
 		if _briefing_ui.has_signal("back_to_menu_requested") and _briefing_ui.is_connected("back_to_menu_requested", _on_briefing_back_to_menu):
 			_briefing_ui.disconnect("back_to_menu_requested", _on_briefing_back_to_menu)
+		if _briefing_ui.has_signal("watch_motion_briefing_requested") and _briefing_ui.is_connected("watch_motion_briefing_requested", _on_watch_motion_briefing_requested):
+			_briefing_ui.disconnect("watch_motion_briefing_requested", _on_watch_motion_briefing_requested)
+	if is_instance_valid(_motion_briefing_player) and _motion_briefing_player.has_signal("briefing_finished"):
+		if _motion_briefing_player.is_connected("briefing_finished", _on_motion_briefing_finished):
+			_motion_briefing_player.disconnect("briefing_finished", _on_motion_briefing_finished)
 	if is_instance_valid(_settings_ui) and _settings_ui.has_signal("closed"):
 		if _settings_ui.is_connected("closed", _on_settings_closed):
 			_settings_ui.disconnect("closed", _on_settings_closed)
@@ -542,11 +607,18 @@ func _on_deploy_chapter_requested(chapter_id: String) -> void:
 	_pending_briefing_chapter_id = target_id
 	_current_chapter_id = target_id
 
-	# Sandbox Training Range deploys immediately onto the live range without narrative briefing delay
+	# Sandbox Training Range deploys immediately unless Guided Campaign Prologue mode was requested
 	if target_id == GameConstants.SANDBOX_CHAPTER_ID:
+		if _pending_prologue_mode:
+			_pending_prologue_mode = false
+			if _play_motion_briefing_then_launch(target_id, true):
+				return
+			_start_chapter_with_options(target_id, true, true)
+			return
 		start_chapter_direct(target_id)
 		return
 
+	_pending_prologue_mode = false
 	var ch_data: Dictionary = _fetch_chapter_data(target_id)
 	if not ch_data.is_empty() and is_instance_valid(_briefing_ui) and _briefing_ui.has_method("show_briefing"):
 		if is_instance_valid(_main_menu):
@@ -554,6 +626,10 @@ func _on_deploy_chapter_requested(chapter_id: String) -> void:
 		_briefing_ui.call("show_briefing", ch_data)
 	else:
 		start_chapter_direct(target_id)
+
+
+func _on_prologue_mode_requested(enabled: bool) -> void:
+	_pending_prologue_mode = enabled
 
 
 func _on_open_settings_requested() -> void:
@@ -679,7 +755,84 @@ func _on_briefing_confirmed(chapter_id: String) -> void:
 	var target_id: String = chapter_id if chapter_id != "" else _pending_briefing_chapter_id
 	if target_id == "":
 		target_id = _current_chapter_id
-	start_chapter_direct(target_id)
+	if _play_motion_briefing_then_launch(target_id, false):
+		return
+	var ch_data: Dictionary = _fetch_chapter_data(target_id)
+	var has_opening: bool = _chapter_has_opening_cinematic(ch_data, target_id)
+	_start_chapter_with_options(target_id, has_opening, false)
+
+
+func _on_watch_motion_briefing_requested(chapter_id: String) -> void:
+	var target_id: String = chapter_id if chapter_id != "" else _pending_briefing_chapter_id
+	if target_id == "":
+		target_id = _current_chapter_id
+	if not _play_motion_briefing_then_launch(target_id, false):
+		_start_chapter_with_options(target_id, true, false)
+
+
+func _play_motion_briefing_then_launch(chapter_id: String, is_prologue: bool) -> bool:
+	if not is_instance_valid(_motion_briefing_player) or not _motion_briefing_player.has_method("play_briefing"):
+		return false
+	var mb_data: Dictionary = _resolve_motion_briefing_data(chapter_id)
+	if mb_data.is_empty():
+		return false
+
+	_destroy_active_battle()
+	_hide_menu_overlays()
+	if is_inside_tree():
+		var tree: SceneTree = get_tree()
+		if tree != null:
+			tree.paused = false
+
+	_pending_motion_launch_chapter = chapter_id
+	_pending_motion_launch_prologue = is_prologue
+	if is_instance_valid(_motion_briefing_layer):
+		_motion_briefing_layer.visible = true
+	var started: bool = bool(_motion_briefing_player.call("play_briefing", mb_data, chapter_id))
+	if not started:
+		_stop_motion_briefing_silently()
+		return false
+	return true
+
+
+func _on_motion_briefing_finished(_briefing_id: String, _skipped: bool) -> void:
+	var target_id: String = _pending_motion_launch_chapter
+	var is_pro: bool = _pending_motion_launch_prologue
+	_pending_motion_launch_chapter = ""
+	_pending_motion_launch_prologue = false
+	if is_instance_valid(_motion_briefing_layer):
+		_motion_briefing_layer.visible = false
+	if not target_id.is_empty():
+		_start_chapter_with_options(target_id, true, is_pro)
+
+
+func _resolve_motion_briefing_data(chapter_id: String) -> Dictionary:
+	var ch_data: Dictionary = _fetch_chapter_data(chapter_id)
+	var mb_v: Variant = ch_data.get("motion_briefing", null)
+	if mb_v is Dictionary and not (mb_v as Dictionary).is_empty():
+		return (mb_v as Dictionary).duplicate(true)
+	var cat: Node = _catalog()
+	if cat != null and cat.has_method("get_chapter_stage_b_manifest"):
+		var mf_v: Variant = cat.call("get_chapter_stage_b_manifest", chapter_id)
+		if mf_v is Dictionary:
+			var mf_mb: Variant = (mf_v as Dictionary).get("motion_briefing", null)
+			if mf_mb is Dictionary and not (mf_mb as Dictionary).is_empty():
+				return (mf_mb as Dictionary).duplicate(true)
+	return {}
+
+
+func _chapter_has_opening_cinematic(ch_data: Dictionary, chapter_id: String) -> bool:
+	var cin_v: Variant = ch_data.get("cinematics", null)
+	if cin_v is Dictionary and (cin_v as Dictionary).has("opening"):
+		return true
+	var cat: Node = _catalog()
+	if cat != null and cat.has_method("get_chapter_stage_b_manifest"):
+		var mf_v: Variant = cat.call("get_chapter_stage_b_manifest", chapter_id)
+		if mf_v is Dictionary:
+			var mf_c: Variant = (mf_v as Dictionary).get("cinematics", null)
+			if mf_c is Dictionary and (mf_c as Dictionary).has("opening"):
+				return true
+	return false
 
 
 func _on_briefing_back_to_menu() -> void:
@@ -702,10 +855,25 @@ func _on_request_restart_chapter() -> void:
 	var restart_id: String = _current_chapter_id
 	if restart_id == "":
 		restart_id = GameConstants.CHAPTER_IDS[0]
-	start_chapter_direct(restart_id)
+	var keep_prologue: bool = _active_prologue_run and (restart_id == GameConstants.SANDBOX_CHAPTER_ID)
+	var battle_had_cinematics: bool = false
+	if is_instance_valid(_active_battle):
+		if _active_battle.has_method("is_cinematics_enabled_for_run"):
+			battle_had_cinematics = bool(_active_battle.call("is_cinematics_enabled_for_run"))
+		elif "_cinematics_enabled_for_run" in _active_battle:
+			battle_had_cinematics = bool(_active_battle.get("_cinematics_enabled_for_run"))
+	var keep_cinematics: bool = _active_cinematics_run or battle_had_cinematics or keep_prologue
+	var restarted_battle: Node = _start_chapter_with_options(restart_id, false, keep_prologue)
+	_active_cinematics_run = keep_cinematics
+	if is_instance_valid(restarted_battle) and keep_cinematics:
+		if restarted_battle.has_method("set_cinematics_enabled_for_run"):
+			restarted_battle.call("set_cinematics_enabled_for_run", true)
+		elif "_cinematics_enabled_for_run" in restarted_battle:
+			restarted_battle.set("_cinematics_enabled_for_run", true)
 
 
 func _on_request_next_chapter(next_chapter_id: String) -> void:
+	var was_prologue: bool = _active_prologue_run
 	var target_id: String = next_chapter_id.strip_edges()
 	if target_id == "":
 		var cat: Node = _catalog()
@@ -714,6 +882,13 @@ func _on_request_next_chapter(next_chapter_id: String) -> void:
 
 	if target_id == "":
 		return_to_menu()
+		return
+
+	if was_prologue and target_id == "ch01_xa_mat_1977":
+		_active_prologue_run = false
+		if _play_motion_briefing_then_launch(target_id, false):
+			return
+		_start_chapter_with_options(target_id, true, false)
 		return
 
 	start_chapter_direct(target_id)

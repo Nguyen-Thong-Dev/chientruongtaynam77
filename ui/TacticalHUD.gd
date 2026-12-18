@@ -39,6 +39,9 @@ const FPS_REFRESH_INTERVAL: float = 0.25
 const RANGE_HIT_DURATION: float = 2.6
 const CHECKPOINT_TOAST_DURATION: float = 2.8
 const CINEMATIC_BANNER_DEFAULT_DURATION: float = 4.2
+const SECTOR_TOAST_DURATION: float = 3.6
+const ROE_VIOLATION_DURATION: float = 4.5
+const COL_SUBTITLE_PILL_BG: Color = Color(12.0 / 255.0, 16.0 / 255.0, 20.0 / 255.0, 0.84)
 
 # Bound gameplay references
 var _player_ref: Node3D = null
@@ -177,6 +180,44 @@ var _banner_subtitle: String = ""
 var _banner_timer: float = 0.0
 var _banner_duration: float = CINEMATIC_BANNER_DEFAULT_DURATION
 
+# Stage B Color-Coded 5-Speaker Cinematic Subtitle Bar (EventBus.cinematic_subtitle_shown)
+var _sub_active: bool = false
+var _sub_callsign: String = ""
+var _sub_speaker: String = ""
+var _sub_text: String = ""
+var _sub_color_hex: String = "#E8E4D8"
+var _sub_color: Color = Color(0.91, 0.894, 0.847, 1.0)
+var _sub_timer: float = 0.0
+var _sub_duration: float = 4.0
+
+# Stage B Tier-1 Letterbox 2.39:1 & Hold-to-Skip State (EventBus.cinematic_started / finished)
+var _letterbox_active: bool = false
+var _letterbox_blend: float = 0.0
+var _letterbox_sequence_id: String = ""
+var _skip_hold_progress: float = 0.0
+var _skip_btn_rect: Rect2 = Rect2()
+var _skip_touch_finger: int = -1
+var _skip_mouse_pressed: bool = false
+
+# Stage B Sector Transition Toast (EventBus.sector_changed)
+var _sector_toast_text: String = ""
+var _sector_toast_timer: float = 0.0
+var _active_sector_index: int = 0
+var _active_sector_id: String = ""
+
+# Stage B ROE Sanctuary Banner (EventBus.roe_sanctuary_entered / exited / violation)
+var _roe_banner_visible: bool = false
+var _roe_zone_id: String = ""
+var _roe_label_vi: String = ""
+var _roe_violation_text: String = ""
+var _roe_violation_timer: float = 0.0
+
+# Stage B Armored Escort Vehicle Mobility Indicator (EventBus.vehicle_mobility_changed)
+var _escort_vehicle_id: String = ""
+var _escort_immobilized: bool = false
+var _escort_repair_progress: float = 0.0
+var _escort_status_timer: float = 0.0
+
 var _anim_time: float = 0.0
 var _text_queue: Array[Dictionary] = []
 var _text_queue_count: int = 0
@@ -216,6 +257,8 @@ func set_hud_visible(enabled: bool) -> void:
 		_pause_mouse_pressed = false
 		_pause_hovered = false
 		_pause_touch_finger = -1
+		_skip_touch_finger = -1
+		_skip_mouse_pressed = false
 	queue_redraw()
 
 
@@ -224,6 +267,8 @@ func reset_pause_input() -> void:
 	_pause_mouse_pressed = false
 	_pause_hovered = false
 	_pause_touch_finger = -1
+	_skip_touch_finger = -1
+	_skip_mouse_pressed = false
 	queue_redraw()
 
 
@@ -292,6 +337,54 @@ func get_active_cinematic_banner() -> Dictionary:
 	}
 
 
+func get_active_subtitle_info() -> Dictionary:
+	var vis: bool = _sub_active and _sub_timer > 0.0 and not _sub_text.is_empty()
+	return {
+		"visible": vis,
+		"callsign": _sub_callsign if vis else "",
+		"speaker": _sub_speaker if vis else "",
+		"text": _sub_text if vis else "",
+		"color_hex": _sub_color_hex if vis else "",
+		"remaining": _sub_timer if vis else 0.0,
+	}
+
+
+func is_letterbox_active() -> bool:
+	return _letterbox_active
+
+
+func is_roe_banner_visible() -> bool:
+	return _roe_banner_visible or _roe_violation_timer > 0.0
+
+
+func get_last_sector_toast() -> String:
+	return _sector_toast_text
+
+
+func get_escort_mobility_state() -> Dictionary:
+	return {
+		"visible": _escort_immobilized or _escort_status_timer > 0.0,
+		"vehicle_id": _escort_vehicle_id,
+		"is_immobilized": _escort_immobilized,
+		"repair_progress": _escort_repair_progress,
+	}
+
+
+func set_cinematic_skip_progress(progress: float) -> void:
+	_skip_hold_progress = clampf(progress, 0.0, 1.0)
+	queue_redraw()
+
+
+func is_skip_button_held() -> bool:
+	return _letterbox_active and ((_skip_touch_finger != -1) or _skip_mouse_pressed)
+
+
+func get_skip_button_rect() -> Rect2:
+	if _skip_btn_rect.size.x < 1.0:
+		_rebuild_metrics()
+	return _skip_btn_rect
+
+
 func reset_hud_state() -> void:
 	_hp = 100.0
 	_max_hp = 100.0
@@ -344,6 +437,33 @@ func reset_hud_state() -> void:
 	_banner_subtitle = ""
 	_banner_timer = 0.0
 	_banner_duration = CINEMATIC_BANNER_DEFAULT_DURATION
+	_sub_active = false
+	_sub_callsign = ""
+	_sub_speaker = ""
+	_sub_text = ""
+	_sub_color_hex = "#E8E4D8"
+	_sub_color = Color(0.91, 0.894, 0.847, 1.0)
+	_sub_timer = 0.0
+	_sub_duration = 4.0
+	_letterbox_active = false
+	_letterbox_blend = 0.0
+	_letterbox_sequence_id = ""
+	_skip_hold_progress = 0.0
+	_skip_touch_finger = -1
+	_skip_mouse_pressed = false
+	_sector_toast_text = ""
+	_sector_toast_timer = 0.0
+	_active_sector_index = 0
+	_active_sector_id = ""
+	_roe_banner_visible = false
+	_roe_zone_id = ""
+	_roe_label_vi = ""
+	_roe_violation_text = ""
+	_roe_violation_timer = 0.0
+	_escort_vehicle_id = ""
+	_escort_immobilized = false
+	_escort_repair_progress = 0.0
+	_escort_status_timer = 0.0
 	_obj_progress = 0.0
 	_obj_completed = false
 	_pause_pressed = false
@@ -390,6 +510,27 @@ func _process(delta: float) -> void:
 
 	if _banner_timer > 0.0:
 		_banner_timer = maxf(0.0, _banner_timer - delta)
+
+	if _sub_active:
+		_sub_timer = maxf(0.0, _sub_timer - delta)
+		if _sub_timer <= 0.0:
+			_sub_active = false
+			_sub_text = ""
+
+	var lb_target: float = 1.0 if _letterbox_active else 0.0
+	if absf(_letterbox_blend - lb_target) > 0.001:
+		_letterbox_blend = move_toward(_letterbox_blend, lb_target, delta * 3.8)
+	else:
+		_letterbox_blend = lb_target
+
+	if _sector_toast_timer > 0.0:
+		_sector_toast_timer = maxf(0.0, _sector_toast_timer - delta)
+
+	if _roe_violation_timer > 0.0:
+		_roe_violation_timer = maxf(0.0, _roe_violation_timer - delta)
+
+	if not _escort_immobilized and _escort_status_timer > 0.0:
+		_escort_status_timer = maxf(0.0, _escort_status_timer - delta)
 
 	var target_ads: float = 1.0 if _is_ads else 0.0
 	var ws: Node = _get_bound_weapon_system()
@@ -469,6 +610,27 @@ func _input(event: InputEvent) -> void:
 
 	if event is InputEventScreenTouch:
 		var st: InputEventScreenTouch = event as InputEventScreenTouch
+		if _letterbox_active:
+			if blocked:
+				if not st.pressed and st.index == _skip_touch_finger:
+					_skip_touch_finger = -1
+				return
+			if not is_finite(st.position.x) or not is_finite(st.position.y):
+				if not st.pressed and st.index == _skip_touch_finger:
+					_skip_touch_finger = -1
+				return
+			var skip_local: Vector2 = _to_local_pos(st.position)
+			var in_skip: bool = _skip_btn_rect.grow(10.0 * _ui_scale).has_point(skip_local)
+			if st.pressed:
+				if in_skip and _skip_touch_finger == -1:
+					_skip_touch_finger = st.index
+					queue_redraw()
+					_mark_viewport_handled()
+			elif st.index == _skip_touch_finger:
+				_skip_touch_finger = -1
+				queue_redraw()
+				_mark_viewport_handled()
+			return
 		if blocked:
 			if not st.pressed and st.index == _pause_touch_finger:
 				_pause_touch_finger = -1
@@ -500,7 +662,10 @@ func _input(event: InputEvent) -> void:
 					_trigger_pause()
 				_mark_viewport_handled()
 	elif event is InputEventMouseButton:
-		_handle_pause_mouse_button(event as InputEventMouseButton, false, blocked)
+		if _letterbox_active:
+			_handle_skip_mouse_button(event as InputEventMouseButton, false, blocked)
+		else:
+			_handle_pause_mouse_button(event as InputEventMouseButton, false, blocked)
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -523,7 +688,48 @@ func _gui_input(event: InputEvent) -> void:
 			_pause_hovered = over
 			queue_redraw()
 	elif event is InputEventMouseButton:
-		_handle_pause_mouse_button(event as InputEventMouseButton, true, blocked)
+		if _letterbox_active:
+			_handle_skip_mouse_button(event as InputEventMouseButton, true, blocked)
+		else:
+			_handle_pause_mouse_button(event as InputEventMouseButton, true, blocked)
+
+
+func _handle_skip_mouse_button(mb: InputEventMouseButton, from_gui: bool, blocked: bool) -> void:
+	if mb.button_index != MOUSE_BUTTON_LEFT:
+		return
+	var ev_id: int = mb.get_instance_id()
+	if from_gui:
+		if ev_id != 0 and ev_id == _last_input_mouse_id and mb.pressed == _last_input_mouse_pressed:
+			_last_input_mouse_id = 0
+			return
+	else:
+		_last_input_mouse_id = ev_id
+		_last_input_mouse_pressed = mb.pressed
+
+	if blocked:
+		if not mb.pressed:
+			_skip_mouse_pressed = false
+		return
+	if not is_finite(mb.position.x) or not is_finite(mb.position.y):
+		if not mb.pressed:
+			_skip_mouse_pressed = false
+		return
+	var local_pt: Vector2 = mb.position if from_gui else _to_local_pos(mb.position)
+	var in_skip: bool = _skip_btn_rect.grow(10.0 * _ui_scale).has_point(local_pt)
+	if mb.pressed and in_skip:
+		_skip_mouse_pressed = true
+		queue_redraw()
+		if from_gui:
+			accept_event()
+		else:
+			_mark_viewport_handled()
+	elif not mb.pressed and _skip_mouse_pressed:
+		_skip_mouse_pressed = false
+		queue_redraw()
+		if from_gui:
+			accept_event()
+		else:
+			_mark_viewport_handled()
 
 
 func _handle_pause_mouse_button(mb: InputEventMouseButton, from_gui: bool, blocked: bool) -> void:
@@ -652,6 +858,14 @@ func _rebuild_metrics() -> void:
 		_pause_center - Vector2(pause_hit_r, pause_hit_r),
 		Vector2(pause_hit_r * 2.0, pause_hit_r * 2.0)
 	)
+	var skip_w: float = 186.0 * s
+	var skip_h: float = 30.0 * s
+	_skip_btn_rect = Rect2(
+		vp.x - _safe_right - skip_w,
+		vp.y - _safe_bottom - skip_h,
+		skip_w,
+		skip_h
+	)
 	queue_redraw()
 
 
@@ -677,43 +891,60 @@ func _draw() -> void:
 	var active_cam: Camera3D = cam_info.get("camera", null) as Camera3D
 
 	# PASS 0: Mortar binocular optical vignette when active
-	if _mortar_active:
+	if _mortar_active and not _letterbox_active:
 		_draw_mortar_binocular_backdrop(vp, s)
 
 	# PASS 1: Single batched VectorIconDrawer geometry pass for ALL HUD visuals!
 	VectorIconDrawer.begin_batch()
 
-	_draw_status_vignettes(vp, s, font)
-	_draw_world_3d_markers(vp, s, font, active_cam, player_pos)
-	_draw_slim_compass_bar(vp, s, font, player_pos, heading_deg)
-	if is_fps_counter_visible():
-		_draw_fps_counter_pill(s, font)
-	if _range_hit_timer > 0.0 and not _range_hit_text.is_empty():
-		_draw_range_hit_banner(vp, s, font)
-	if _checkpoint_toast_timer > 0.0 and not _checkpoint_toast_text.is_empty():
-		_draw_checkpoint_toast(vp, s, font)
-	if _banner_timer > 0.0 and (not _banner_title_upper.is_empty() or not _banner_subtitle.is_empty()):
-		_draw_cinematic_banner(vp, s, font)
-	_draw_pause_circle(s)
-	_draw_kill_feed(vp, s, font)
+	if _letterbox_active or _letterbox_blend > 0.01:
+		_draw_cinematic_letterbox_overlay(vp, s, font)
 
-	if not _mortar_active:
-		if GameConstants.SHOW_VIRTUAL_CROSSHAIR:
-			_draw_dynamic_crosshair(vp, s)
+	if not _letterbox_active:
+		_draw_status_vignettes(vp, s, font)
+		_draw_world_3d_markers(vp, s, font, active_cam, player_pos)
+		_draw_slim_compass_bar(vp, s, font, player_pos, heading_deg)
+		if is_fps_counter_visible():
+			_draw_fps_counter_pill(s, font)
+		if _escort_immobilized or _escort_status_timer > 0.0:
+			_draw_escort_mobility_pill(s, font)
+		if _range_hit_timer > 0.0 and not _range_hit_text.is_empty():
+			_draw_range_hit_banner(vp, s, font)
+		if _sector_toast_timer > 0.0 and not _sector_toast_text.is_empty():
+			_draw_sector_transition_toast(vp, s, font)
+		if _checkpoint_toast_timer > 0.0 and not _checkpoint_toast_text.is_empty():
+			_draw_checkpoint_toast(vp, s, font)
+		if _roe_banner_visible or _roe_violation_timer > 0.0:
+			_draw_roe_sanctuary_banner(vp, s, font)
+		if _banner_timer > 0.0 and (not _banner_title_upper.is_empty() or not _banner_subtitle.is_empty()):
+			_draw_cinematic_banner(vp, s, font)
+		_draw_pause_circle(s)
+		_draw_kill_feed(vp, s, font)
+
+		if not _mortar_active:
+			if GameConstants.SHOW_VIRTUAL_CROSSHAIR:
+				_draw_dynamic_crosshair(vp, s)
+		else:
+			_draw_mortar_reticle(vp, s, font, player_pos)
+
+		_draw_hitmarker(vp, s)
+		_draw_damage_arcs(vp, s, player_pos, yaw_rad)
+
+		if _bandage_active:
+			_draw_bandage_progress_ring(vp, s, font)
+		if _revive_visible:
+			_draw_drag_revive_bar(vp, s, font)
+		if _radio_active and not _radio_text.is_empty():
+			_draw_radio_toast_bottom_left(vp, s, font)
+
+		_draw_bottom_tactical_readout(vp, s, font)
 	else:
-		_draw_mortar_reticle(vp, s, font, player_pos)
+		if _banner_timer > 0.0 and (not _banner_title_upper.is_empty() or not _banner_subtitle.is_empty()):
+			_draw_cinematic_banner(vp, s, font)
 
-	_draw_hitmarker(vp, s)
-	_draw_damage_arcs(vp, s, player_pos, yaw_rad)
-
-	if _bandage_active:
-		_draw_bandage_progress_ring(vp, s, font)
-	if _revive_visible:
-		_draw_drag_revive_bar(vp, s, font)
-	if _radio_active and not _radio_text.is_empty():
-		_draw_radio_toast_bottom_left(vp, s, font)
-
-	_draw_bottom_tactical_readout(vp, s, font)
+	# Color-coded 5-speaker cinematic subtitle bar (active in both live gameplay & Tier-1 cutscenes)
+	if _sub_active and _sub_timer > 0.0 and not _sub_text.is_empty():
+		_draw_cinematic_subtitle_bar(vp, s, font)
 
 	VectorIconDrawer.flush_batch(self)
 
@@ -992,6 +1223,38 @@ func _draw_checkpoint_toast(vp: Vector2, s: float, font: Font) -> void:
 	)
 
 
+func _get_cinematic_banner_bottom_y(s: float) -> float:
+	if _banner_timer <= 0.0 or (_banner_title_upper.is_empty() and _banner_subtitle.is_empty()):
+		return -1.0
+	var has_title: bool = not _banner_title_upper.is_empty()
+	var has_sub: bool = not _banner_subtitle.is_empty()
+	var banner_h: float = (48.0 if (has_title and has_sub) else 32.0) * s
+	var top_offset: float = 72.0 * s
+	if _checkpoint_toast_timer > 0.0 and _range_hit_timer > 0.0:
+		top_offset = 116.0 * s
+	elif _checkpoint_toast_timer > 0.0 or _range_hit_timer > 0.0:
+		top_offset = 90.0 * s
+	return _safe_top + top_offset + banner_h
+
+
+func _format_speaker_callsign(raw_callsign: String) -> String:
+	var cs: String = raw_callsign.strip_edges()
+	if cs.is_empty():
+		return ""
+	var up: String = cs.to_upper()
+	match up:
+		"TRUC_BAN":
+			return "TRỰC BAN"
+		"XA_MAT":
+			return "ĐỒN XA MÁT"
+		"TRUC_BAN_F5":
+			return "TRỰC BAN F5"
+		_:
+			if up.find("_") != -1:
+				return up.replace("_", " ")
+			return cs
+
+
 func _draw_cinematic_banner(vp: Vector2, s: float, font: Font) -> void:
 	var fade_in: float = clampf((_banner_duration - _banner_timer) / 0.35, 0.0, 1.0)
 	var fade_out: float = clampf(_banner_timer / 0.65, 0.0, 1.0)
@@ -1153,6 +1416,8 @@ func _project_world_point(cam: Camera3D, wpos: Vector3, vp: Vector2, s: float) -
 	var pad_r: float = vp.x - _safe_right - 32.0 * s
 	var pad_t: float = _safe_top + 46.0 * s
 	var pad_b: float = vp.y - _safe_bottom - 110.0 * s
+	if cam == null or not is_instance_valid(cam) or not cam.is_inside_tree():
+		return {"pos": vp * 0.5, "on_screen": false, "behind": true}
 	var is_behind: bool = cam.is_position_behind(wpos)
 	var raw_pt: Vector2 = cam.unproject_position(wpos)
 	var center: Vector2 = vp * 0.5
@@ -1408,7 +1673,8 @@ func _draw_radio_toast_bottom_left(vp: Vector2, s: float, font: Font) -> void:
 
 	var bw: float = clampf(vp.x * 0.29, 250.0 * s, 360.0 * s)
 	var fs: int = maxi(10, int(round(11.0 * s)))
-	var prefix: String = "[%s] " % _radio_callsign if not _radio_callsign.is_empty() else "[RADIO] "
+	var disp_radio_cs: String = _format_speaker_callsign(_radio_callsign)
+	var prefix: String = "[%s] " % disp_radio_cs if not disp_radio_cs.is_empty() else "[RADIO] "
 	var full_line: String = prefix + _radio_text
 	var lines: PackedStringArray = _wrap_two_lines(font, full_line, fs, bw - 34.0 * s)
 	var bh: float = (38.0 if lines.size() > 1 else 26.0) * s
@@ -1688,6 +1954,248 @@ func _draw_mortar_reticle(vp: Vector2, s: float, font: Font, player_pos: Vector3
 	_queue_text(Vector2(prect.position.x + 12.0 * s, prect.position.y + 17.5 * s), status_txt, fs, status_col)
 
 
+# ==============================================================================
+# 9. STAGE B CINEMATIC LETTERBOX, 5-SPEAKER SUBTITLES, SECTOR, ROE & ESCORT HUD
+# ==============================================================================
+
+func _compute_letterbox_bar_height(vp: Vector2, s: float) -> float:
+	var aspect_h: float = vp.x / maxf(GameConstants.CINEMATIC_LETTERBOX_ASPECT, 1.5)
+	var ideal_bar: float = maxf((vp.y - aspect_h) * 0.5, 36.0 * s)
+	return clampf(ideal_bar, 34.0 * s, vp.y * 0.17) * clampf(_letterbox_blend, 0.0, 1.0)
+
+
+func _draw_cinematic_letterbox_overlay(vp: Vector2, s: float, font: Font) -> void:
+	var bar_h: float = _compute_letterbox_bar_height(vp, s)
+	if bar_h <= 0.5:
+		return
+	var bar_col: Color = Color(0.015, 0.02, 0.018, 0.96)
+	VectorIconDrawer.batch_rect_filled(Rect2(0.0, 0.0, vp.x, bar_h), bar_col)
+	VectorIconDrawer.batch_rect_filled(Rect2(0.0, vp.y - bar_h, vp.x, bar_h), bar_col)
+	VectorIconDrawer.batch_rect_filled(Rect2(0.0, bar_h - 1.2, vp.x, 1.2), Color(COL_AMBER.r, COL_AMBER.g, COL_AMBER.b, 0.32 * _letterbox_blend))
+	VectorIconDrawer.batch_rect_filled(Rect2(0.0, vp.y - bar_h, vp.x, 1.2), Color(COL_AMBER.r, COL_AMBER.g, COL_AMBER.b, 0.28 * _letterbox_blend))
+
+	if not _letterbox_active:
+		return
+
+	# Bottom-right Hold-to-Skip progress pill inside safe area
+	var lbl: String = "NHẤN GIỮ ĐỂ BỎ QUA"
+	var fs: int = maxi(9, int(round(11.0 * s)))
+	var tw: float = font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_CENTER, -1, fs).x
+	var btn_w: float = maxf(tw + 26.0 * s, 168.0 * s)
+	var btn_h: float = 28.0 * s
+	var btn_y: float = minf(vp.y - _safe_bottom - btn_h, vp.y - maxf(bar_h * 0.5 + btn_h * 0.5, _safe_bottom + btn_h))
+	btn_y = clampf(btn_y, vp.y - bar_h - btn_h - 8.0 * s, vp.y - _safe_bottom - btn_h)
+	_skip_btn_rect = Rect2(vp.x - _safe_right - btn_w, btn_y, btn_w, btn_h)
+
+	VectorIconDrawer.batch_rect_filled(_skip_btn_rect, Color(0.05, 0.06, 0.05, 0.84))
+	if _skip_hold_progress > 0.005:
+		VectorIconDrawer.batch_rect_filled(
+			Rect2(_skip_btn_rect.position, Vector2(_skip_btn_rect.size.x * _skip_hold_progress, _skip_btn_rect.size.y)),
+			Color(COL_AMBER.r, COL_AMBER.g, COL_AMBER.b, 0.64)
+		)
+	var border_col: Color = COL_GOLD if (_skip_hold_progress > 0.01 or is_skip_button_held()) else Color(COL_AMBER.r, COL_AMBER.g, COL_AMBER.b, 0.70)
+	VectorIconDrawer.batch_rect_outline(_skip_btn_rect, border_col, 1.5)
+	_queue_text(
+		Vector2(_skip_btn_rect.get_center().x - tw * 0.5, _skip_btn_rect.position.y + btn_h * 0.68),
+		lbl,
+		fs,
+		COL_GOLD if _skip_hold_progress > 0.01 else COL_TEXT
+	)
+
+
+func _draw_cinematic_subtitle_bar(vp: Vector2, s: float, font: Font) -> void:
+	var elapsed_sub: float = maxf(_sub_duration - _sub_timer, 0.0)
+	var fade_in: float = clampf((elapsed_sub + 0.03) / 0.15, 0.0, 1.0)
+	var fade_out: float = clampf(_sub_timer / 0.15, 0.0, 1.0)
+	var alpha: float = minf(fade_in, fade_out)
+	if alpha <= 0.02:
+		return
+
+	var fs: int = maxi(11, int(round(13.0 * s)))
+	var disp_cs: String = _format_speaker_callsign(_sub_callsign)
+	var prefix: String = "[%s] " % disp_cs if not disp_cs.is_empty() else ""
+	var full_str: String = prefix + _sub_text
+
+	# Strictly stay in center safe corridor clear of left elevated 1.85r "XUNG KICH" sprint zone & right buttons
+	var cx: float = vp.x * 0.5
+	var max_w: float = minf(vp.x - _safe_left - _safe_right - 220.0 * s, 640.0 * s) if _letterbox_active else minf(vp.x * 0.44, 540.0 * s)
+	max_w = maxf(max_w, 260.0 * s)
+
+	var bottom_y: float = vp.y - _safe_bottom - 122.0 * s
+	var gren_rect: Rect2 = Rect2()
+	var has_gren_rect: bool = false
+	if _letterbox_active:
+		var lb_h: float = _compute_letterbox_bar_height(vp, s)
+		bottom_y = minf(vp.y - lb_h - 10.0 * s, vp.y - _safe_bottom - 44.0 * s)
+	else:
+		# Compute exact ammo/weapon-strip ceiling matching _draw_bottom_tactical_readout()
+		var strip_top_y: float = vp.y - _safe_bottom - 62.0 * s
+		var safe_w: float = maxf(vp.x - _safe_left - _safe_right, 240.0)
+		var safe_h: float = maxf(vp.y - _safe_top - _safe_bottom, 120.0)
+		var cs: Node = _state()
+		if cs != null and cs.has_method("get_hud_control_config"):
+			var ws_cfg: Dictionary = cs.call("get_hud_control_config", "weapon_strip") as Dictionary
+			var ws_y_norm: float = float(ws_cfg.get("y", 0.92))
+			var ws_scale: float = clampf(float(ws_cfg.get("scale", 1.0)), 0.6, 1.6)
+			if ws_y_norm > 0.72:
+				var ws_cy: float = _safe_top + ws_y_norm * safe_h
+				strip_top_y = minf(strip_top_y, ws_cy - 21.0 * s * ws_scale - 8.0 * s)
+
+			# Query "grenade" ("3 F1 | DOI") pill bounds so subtitle lifts cleanly above it on 19.5:9 & 16:9
+			var gren_cfg: Dictionary = cs.call("get_hud_control_config", "grenade") as Dictionary
+			if bool(gren_cfg.get("visible", true)):
+				var touch_s: float = clampf(minf(vp.x / 1280.0, vp.y / 720.0), 0.72, 1.35)
+				var g_sc: float = clampf(float(gren_cfg.get("scale", 1.0)), 0.6, 1.6)
+				var g_sz: Vector2 = Vector2(94.0 * touch_s * g_sc, 40.0 * touch_s * g_sc)
+				var g_cx: float = clampf(_safe_left + clampf(float(gren_cfg.get("x", 0.70)), 0.0, 1.0) * safe_w, g_sz.x * 0.5 + 4.0, vp.x - g_sz.x * 0.5 - 4.0)
+				var g_cy: float = clampf(_safe_top + clampf(float(gren_cfg.get("y", 0.75)), 0.0, 1.0) * safe_h, g_sz.y * 0.5 + 4.0, vp.y - g_sz.y * 0.5 - 4.0)
+				gren_rect = Rect2(Vector2(g_cx, g_cy) - g_sz * 0.5, g_sz)
+				has_gren_rect = true
+
+		var readout_h: float = 42.0 * s
+		var readout_top_y: float = clampf(strip_top_y - readout_h, vp.y * 0.55, vp.y - _safe_bottom - readout_h - 46.0 * s)
+		if _in_foliage:
+			readout_top_y -= 26.0 * s
+		if _inspect_label_timer > 0.0:
+			readout_top_y -= 24.0 * s
+		# Hard ceiling strictly above ammo/stance readout (never drop below readout_top_y - 10*s)
+		bottom_y = readout_top_y - 10.0 * s
+
+	var lines: PackedStringArray = _wrap_two_lines(font, full_str, fs, max_w - 26.0 * s)
+	var text_w: float = 0.0
+	for ln in lines:
+		text_w = maxf(text_w, font.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
+	var pill_w: float = clampf(text_w + 26.0 * s, 210.0 * s, max_w)
+	var line_h: float = 17.5 * s
+	var pill_h: float = float(lines.size()) * line_h + 12.0 * s
+
+	# Lift cleanly >= 12px ABOVE the "3 F1 | DOI" grenade pill if horizontally overlapping (never push down onto ammo readout)
+	if not _letterbox_active and has_gren_rect:
+		var sub_left_x: float = cx - pill_w * 0.5
+		var sub_right_x: float = cx + pill_w * 0.5
+		if sub_right_x > gren_rect.position.x - 10.0 * s and sub_left_x < gren_rect.end.x + 10.0 * s:
+			var lifted_y: float = gren_rect.position.y - 12.0 * s
+			if lifted_y - pill_h >= _safe_top + 110.0 * s:
+				bottom_y = minf(bottom_y, lifted_y)
+
+	var rect: Rect2 = Rect2(cx - pill_w * 0.5, bottom_y - pill_h, pill_w, pill_h)
+	var bg: Color = Color(COL_SUBTITLE_PILL_BG.r, COL_SUBTITLE_PILL_BG.g, COL_SUBTITLE_PILL_BG.b, COL_SUBTITLE_PILL_BG.a * alpha)
+	var accent: Color = Color(_sub_color.r, _sub_color.g, _sub_color.b, alpha)
+
+	VectorIconDrawer.batch_rect_filled(rect, bg)
+	VectorIconDrawer.batch_rect_filled(Rect2(rect.position.x, rect.position.y, 3.0 * s, pill_h), accent)
+	VectorIconDrawer.batch_rect_outline(rect, Color(_sub_color.r, _sub_color.g, _sub_color.b, 0.34 * alpha), 1.5)
+
+	for li in range(lines.size()):
+		var ly: float = rect.position.y + 17.0 * s + float(li) * line_h
+		var ln_str: String = lines[li]
+		if li == 0 and not prefix.is_empty() and ln_str.begins_with(prefix):
+			var pw: float = font.get_string_size(prefix, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			var rest: String = ln_str.substr(prefix.length())
+			_queue_text(Vector2(rect.position.x + 12.0 * s, ly), prefix, fs, accent)
+			_queue_text(Vector2(rect.position.x + 12.0 * s + pw, ly), rest, fs, Color(COL_TEXT.r, COL_TEXT.g, COL_TEXT.b, alpha))
+		else:
+			_queue_text(Vector2(rect.position.x + 12.0 * s, ly), ln_str, fs, Color(COL_TEXT.r, COL_TEXT.g, COL_TEXT.b, alpha))
+
+
+func _draw_sector_transition_toast(vp: Vector2, s: float, font: Font) -> void:
+	var fade_in: float = clampf((SECTOR_TOAST_DURATION - _sector_toast_timer) / 0.25, 0.0, 1.0)
+	var fade_out: float = clampf(_sector_toast_timer / 0.65, 0.0, 1.0)
+	var alpha: float = minf(fade_in, fade_out)
+	if alpha <= 0.02:
+		return
+
+	var fs: int = maxi(10, int(round(11.5 * s)))
+	var max_tw: float = minf(460.0 * s, vp.x * 0.58)
+	var disp: String = _truncate_string(font, _sector_toast_text, fs, max_tw)
+	var tw: float = font.get_string_size(disp, HORIZONTAL_ALIGNMENT_CENTER, -1, fs).x
+	var pill_w: float = tw + 34.0 * s
+	var pill_h: float = 23.0 * s
+	var cx: float = vp.x * 0.5
+	var top_y: float = _safe_top + 60.0 * s
+	if _range_hit_timer > 0.0:
+		top_y += 28.0 * s
+	if _checkpoint_toast_timer > 0.0:
+		top_y += 26.0 * s
+	var banner_bottom_y: float = _get_cinematic_banner_bottom_y(s)
+	if banner_bottom_y > 0.0:
+		top_y = maxf(top_y, banner_bottom_y + maxf(10.0 * s, 10.0))
+	var rect: Rect2 = Rect2(cx - pill_w * 0.5, top_y, pill_w, pill_h)
+
+	VectorIconDrawer.batch_rect_filled(rect, Color(0.04, 0.06, 0.05, 0.78 * alpha))
+	VectorIconDrawer.batch_rect_filled(Rect2(rect.position.x, rect.position.y, 3.0 * s, pill_h), Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, alpha))
+	VectorIconDrawer.batch_rect_filled(Rect2(rect.end.x - 3.0 * s, rect.position.y, 3.0 * s, pill_h), Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, alpha))
+	VectorIconDrawer.batch_rect_outline(rect, Color(COL_AMBER.r, COL_AMBER.g, COL_AMBER.b, 0.62 * alpha), 1.5)
+	_queue_text(
+		Vector2(cx - tw * 0.5, rect.position.y + 15.8 * s),
+		disp,
+		fs,
+		Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, 0.98 * alpha)
+	)
+
+
+func _draw_roe_sanctuary_banner(vp: Vector2, s: float, font: Font) -> void:
+	var is_violation: bool = _roe_violation_timer > 0.0
+	var msg: String = _roe_violation_text if (is_violation and not _roe_violation_text.is_empty()) else _roe_label_vi
+	if msg.is_empty():
+		msg = "VI PHẠM QUY TẮC GIAO CHIẾN — CẤM HỎA LỰC NỔ" if is_violation else "KHU VỰC DÂN THƯỜNG — CẤM HỎA LỰC NỔ (M79/B41/CỐI)"
+	var fs: int = maxi(9, int(round(10.5 * s)))
+	var max_tw: float = minf(480.0 * s, vp.x * 0.60)
+	var disp: String = _truncate_string(font, msg.to_upper(), fs, max_tw)
+	var tw: float = font.get_string_size(disp, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var pill_w: float = tw + 38.0 * s
+	var pill_h: float = 23.0 * s
+	var cx: float = vp.x * 0.5
+	var top_y: float = _safe_top + 60.0 * s
+	if _checkpoint_toast_timer > 0.0:
+		top_y += 26.0 * s
+	var banner_bottom_y: float = _get_cinematic_banner_bottom_y(s)
+	if banner_bottom_y > 0.0:
+		top_y = maxf(top_y, banner_bottom_y + maxf(10.0 * s, 10.0))
+	if _sector_toast_timer > 0.0:
+		top_y += 27.0 * s
+	var rect: Rect2 = Rect2(cx - pill_w * 0.5, top_y, pill_w, pill_h)
+
+	var pulse: float = 0.78 + 0.22 * sin(_anim_time * (8.0 if is_violation else 3.2))
+	var accent: Color = Color(COL_CRIMSON.r, COL_CRIMSON.g, COL_CRIMSON.b, pulse) if is_violation else Color(COL_AMBER.r, COL_AMBER.g, COL_AMBER.b, 0.92)
+	var bg: Color = Color(0.22, 0.04, 0.04, 0.84) if is_violation else Color(0.08, 0.07, 0.03, 0.76)
+	VectorIconDrawer.batch_pill(rect, bg, accent, 1.5, 6)
+	VectorIconDrawer.draw_icon(self, "warning", Vector2(rect.position.x + 15.0 * s, rect.get_center().y), 12.0 * s, accent, 1.5)
+	_queue_text(Vector2(rect.position.x + 26.0 * s, rect.position.y + 15.5 * s), disp, fs, COL_TEXT if is_violation else COL_GOLD)
+
+
+func _draw_escort_mobility_pill(s: float, font: Font) -> void:
+	var tag: String = _escort_vehicle_id.to_upper() if not _escort_vehicle_id.is_empty() else "XE HỘ TỐNG"
+	var msg: String = ""
+	var accent: Color = COL_EMERALD
+	if _escort_immobilized:
+		var pct: int = int(round(clampf(_escort_repair_progress, 0.0, 1.0) * 100.0))
+		msg = "%s: ĐỨT XÍCH — SỬA CHỮA %d%%" % [tag, pct]
+		accent = COL_AMBER
+	else:
+		msg = "%s: ĐÃ KHÔI PHỤC CƠ ĐỘNG" % tag
+		accent = COL_EMERALD
+
+	var fs: int = maxi(9, int(round(10.0 * s)))
+	var tw: float = font.get_string_size(msg, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var pill_w: float = maxf(tw + 26.0 * s, 160.0 * s)
+	var pill_h: float = 26.0 * s if _escort_immobilized else 20.0 * s
+	var top_y: float = _safe_top + (26.0 * s if is_fps_counter_visible() else 2.0 * s)
+	var rect: Rect2 = Rect2(_safe_left, top_y, pill_w, pill_h)
+
+	VectorIconDrawer.batch_rect_filled(rect, Color(0.05, 0.06, 0.05, 0.76))
+	VectorIconDrawer.batch_rect_filled(Rect2(rect.position.x, rect.position.y, 3.0 * s, pill_h), accent)
+	VectorIconDrawer.batch_rect_outline(rect, Color(accent.r, accent.g, accent.b, 0.62), 1.5)
+	_queue_text(Vector2(rect.position.x + 10.0 * s, rect.position.y + 14.0 * s), msg, fs, COL_GOLD if _escort_immobilized else COL_EMERALD)
+
+	if _escort_immobilized:
+		var bw: float = pill_w - 20.0 * s
+		var bar_r: Rect2 = Rect2(rect.position.x + 10.0 * s, rect.end.y - 6.0 * s, bw, 3.0 * s)
+		VectorIconDrawer.batch_rect_filled(bar_r, COL_TRACK)
+		if _escort_repair_progress > 0.005:
+			VectorIconDrawer.batch_rect_filled(Rect2(bar_r.position, Vector2(bw * clampf(_escort_repair_progress, 0.0, 1.0), bar_r.size.y)), COL_GOLD)
+
+
 func _build_binocular_contour(
 	left_eye: Vector2,
 	right_eye: Vector2,
@@ -1720,11 +2228,11 @@ func _get_player_camera_pose() -> Dictionary:
 	var fwd: Vector3 = Vector3.FORWARD
 	var cam: Camera3D = null
 
-	if is_instance_valid(_player_ref):
+	if is_instance_valid(_player_ref) and _player_ref.is_inside_tree():
 		pos = _player_ref.global_position
 		if _player_ref.has_method("get_camera"):
 			var c_var: Variant = _player_ref.call("get_camera")
-			if c_var is Camera3D and is_instance_valid(c_var):
+			if c_var is Camera3D and is_instance_valid(c_var) and (c_var as Camera3D).is_inside_tree():
 				cam = c_var as Camera3D
 		if cam != null:
 			fwd = -cam.global_transform.basis.z
@@ -1732,7 +2240,7 @@ func _get_player_camera_pose() -> Dictionary:
 			fwd = -_player_ref.global_transform.basis.z
 	elif is_inside_tree():
 		var vp_cam: Camera3D = get_viewport().get_camera_3d()
-		if is_instance_valid(vp_cam):
+		if is_instance_valid(vp_cam) and vp_cam.is_inside_tree():
 			cam = vp_cam
 			pos = vp_cam.global_position
 			fwd = -vp_cam.global_transform.basis.z
@@ -1919,6 +2427,14 @@ func _get_signal_pairs() -> Array:
 		["checkpoint_reached", _on_checkpoint_reached],
 		["cinematic_banner_shown", _on_cinematic_banner_shown],
 		["hud_layout_changed", _on_hud_layout_changed],
+		["cinematic_subtitle_shown", _on_cinematic_subtitle_shown],
+		["cinematic_started", _on_cinematic_started],
+		["cinematic_finished", _on_cinematic_finished],
+		["sector_changed", _on_sector_changed],
+		["roe_sanctuary_entered", _on_roe_sanctuary_entered],
+		["roe_sanctuary_exited", _on_roe_sanctuary_exited],
+		["roe_violation_triggered", _on_roe_violation_triggered],
+		["vehicle_mobility_changed", _on_vehicle_mobility_changed],
 	]
 
 
@@ -2169,4 +2685,117 @@ func _on_cinematic_banner_shown(title: String, subtitle: String, duration: float
 
 
 func _on_hud_layout_changed() -> void:
+	queue_redraw()
+
+
+func _on_cinematic_subtitle_shown(callsign: String, speaker: String, text: String, color_hex: String, duration: float) -> void:
+	var clean_txt: String = text.strip_edges()
+	if clean_txt.is_empty():
+		return
+	var cs_clean: String = callsign.strip_edges()
+	var cs_key: String = cs_clean.to_upper()
+	var fallback_hex: String = str(GameConstants.SUBTITLE_SPEAKER_COLORS.get(cs_key, "#E8E4D8"))
+	var resolved_hex: String = color_hex.strip_edges()
+	if resolved_hex.is_empty():
+		resolved_hex = fallback_hex
+	_sub_active = true
+	_sub_callsign = cs_clean
+	_sub_speaker = speaker.strip_edges()
+	_sub_text = clean_txt
+	_sub_color_hex = resolved_hex
+	_sub_color = Color.from_string(resolved_hex, COL_TEXT)
+	var dur: float = clampf(duration if duration > 0.3 else 4.0, 1.0, 14.0)
+	_sub_duration = dur
+	_sub_timer = dur
+	queue_redraw()
+
+
+func _on_cinematic_started(sequence_id: String, _tier: int) -> void:
+	_letterbox_active = true
+	_letterbox_sequence_id = sequence_id.strip_edges()
+	_skip_hold_progress = 0.0
+	_skip_touch_finger = -1
+	_skip_mouse_pressed = false
+	_pause_pressed = false
+	_pause_mouse_pressed = false
+	_pause_hovered = false
+	_pause_touch_finger = -1
+	# Clear any stale subtitles or banner from prior gameplay / opening vignette before new t=0 cues arrive
+	_sub_active = false
+	_sub_timer = 0.0
+	_sub_callsign = ""
+	_sub_speaker = ""
+	_sub_text = ""
+	_banner_timer = 0.0
+	_banner_title = ""
+	_banner_title_upper = ""
+	_banner_subtitle = ""
+	queue_redraw()
+
+
+func _on_cinematic_finished(_sequence_id: String, _skipped: bool) -> void:
+	_letterbox_active = false
+	_letterbox_sequence_id = ""
+	_skip_hold_progress = 0.0
+	_skip_touch_finger = -1
+	_skip_mouse_pressed = false
+	# Clear leftover cutscene subtitles & banner cleanly on finish/skip
+	_sub_active = false
+	_sub_timer = 0.0
+	_sub_callsign = ""
+	_sub_speaker = ""
+	_sub_text = ""
+	_banner_timer = 0.0
+	_banner_title = ""
+	_banner_title_upper = ""
+	_banner_subtitle = ""
+	queue_redraw()
+
+
+func _on_sector_changed(sector_index: int, sector_id: String, title_vi: String) -> void:
+	_active_sector_index = sector_index
+	_active_sector_id = sector_id.strip_edges()
+	var clean_title: String = title_vi.strip_edges()
+	if clean_title.is_empty():
+		_sector_toast_text = "PHÂN KHU %02d" % (maxi(sector_index, 0) + 1)
+	elif clean_title.to_upper().begins_with("PHÂN KHU"):
+		_sector_toast_text = clean_title.to_upper()
+	else:
+		_sector_toast_text = "PHÂN KHU %02d — %s" % [maxi(sector_index, 0) + 1, clean_title.to_upper()]
+	_sector_toast_timer = SECTOR_TOAST_DURATION
+	queue_redraw()
+
+
+func _on_roe_sanctuary_entered(zone_id: String, label_vi: String) -> void:
+	_roe_banner_visible = true
+	_roe_zone_id = zone_id.strip_edges()
+	_roe_label_vi = label_vi.strip_edges()
+	if _roe_label_vi.is_empty():
+		_roe_label_vi = "KHU VỰC DÂN THƯỜNG — CẤM HỎA LỰC NỔ"
+	queue_redraw()
+
+
+func _on_roe_sanctuary_exited(zone_id: String) -> void:
+	var zid: String = zone_id.strip_edges()
+	if zid.is_empty() or zid == _roe_zone_id:
+		_roe_banner_visible = false
+		_roe_zone_id = ""
+		_roe_label_vi = ""
+	queue_redraw()
+
+
+func _on_roe_violation_triggered(zone_id: String, _weapon_id: String, reason_vi: String) -> void:
+	_roe_zone_id = zone_id.strip_edges()
+	_roe_violation_text = reason_vi.strip_edges()
+	if _roe_violation_text.is_empty():
+		_roe_violation_text = "VI PHẠM QUY TẮC GIAO CHIẾN — CẤM HỎA LỰC NỔ TRONG KHU DÂN CƯ"
+	_roe_violation_timer = ROE_VIOLATION_DURATION
+	queue_redraw()
+
+
+func _on_vehicle_mobility_changed(vehicle_id: String, is_immobilized: bool, repair_progress: float) -> void:
+	_escort_vehicle_id = vehicle_id.strip_edges()
+	_escort_immobilized = is_immobilized
+	_escort_repair_progress = clampf(repair_progress, 0.0, 1.0)
+	_escort_status_timer = 0.0 if is_immobilized else 2.2
 	queue_redraw()

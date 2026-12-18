@@ -93,6 +93,25 @@ func get_chapter_with_dlc_override(chapter_id: String) -> Dictionary:
 	return merged
 
 
+func get_chapter_stage_b_manifest(chapter_id: String) -> Dictionary:
+	if chapter_id.is_empty() or not is_inside_tree():
+		return {}
+	var tree: SceneTree = get_tree()
+	if tree == null or tree.root == null:
+		return {}
+	var dlc_mgr: Node = tree.root.get_node_or_null("DLCManager")
+	if dlc_mgr == null or not dlc_mgr.has_method("get_chapter_stage_b_manifest_path"):
+		return {}
+	var manifest_path_v: Variant = dlc_mgr.call("get_chapter_stage_b_manifest_path", chapter_id)
+	var manifest_path: String = str(manifest_path_v) if manifest_path_v != null else ""
+	if manifest_path.is_empty() or not FileAccess.file_exists(manifest_path):
+		return {}
+	var manifest_data: Variant = _load_json(manifest_path)
+	if manifest_data is Dictionary:
+		return (manifest_data as Dictionary).duplicate(true)
+	return {}
+
+
 func load_dlc_catalog_seed() -> Dictionary:
 	var raw: Variant = _load_json(GameConstants.DLC_SEED_CATALOG_PATH)
 	if raw is Dictionary:

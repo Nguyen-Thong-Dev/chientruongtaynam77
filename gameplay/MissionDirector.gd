@@ -6,10 +6,13 @@ extends Node
 # Battlefield-style dynamic combat intensity, setpieces, stats/rank scoring & defeat evaluation.
 
 const SetpieceDirectorClass = preload("res://gameplay/SetpieceDirector.gd")
+const SectorDirectorClass = preload("res://gameplay/SectorDirector.gd")
+const ROESanctuaryZoneClass = preload("res://gameplay/ROESanctuaryZone.gd")
 
 const DEFAULT_CAPTURE_RADIUS: float = 9.5
 const DEFAULT_CAPTURE_TIME: float = 6.5
-const CH01_FLARE_INTERVAL: float = 22.0
+const DEFAULT_MEDIC_HOLD_DURATION: float = 60.0
+const MEDIC_HOLD_PROXIMITY_RADIUS: float = 28.0
 const DOWNED_NO_RESCUER_TIMEOUT: float = 18.0
 const INTENSITY_EMIT_INTERVAL: float = 0.45
 
@@ -55,19 +58,35 @@ var score: int = 0
 var rank: String = "B"
 var _player_was_downed: bool = false
 
-# Dynamic Pacing, Flares & Defeat Timers
+# Dynamic Pacing & Defeat Timers (Zero Parachute Flares)
 var _combat_intensity: float = 0.20
 var _last_emitted_intensity: float = -1.0
 var _intensity_emit_timer: float = 0.0
 var _recent_firefight_heat: float = 0.0
-var _ch01_flare_timer: float = 0.0
-var _ch01_flare_side: float = 1.0
 var _player_downed_elapsed: float = 0.0
 
 var _setpiece_director: SetpieceDirectorClass = null
 var _owns_setpiece_director: bool = false
+var _sector_director: SectorDirectorClass = null
+var _owns_sector_director: bool = false
+var _roe_sanctuary_zone: ROESanctuaryZoneClass = null
+var _owns_roe_sanctuary_zone: bool = false
 var _restoring_checkpoint: bool = false
 var _checkpoint_saved_for_obj_idx: int = -1
+
+# Stage B 5-Sector Cap Queue, Named Checkpoints, Medic Hold & Natural Fire Glow
+var _pending_enemy_spawns: Array[Dictionary] = []
+var _named_checkpoints: Array[Dictionary] = []
+var _checkpoints_by_id: Dictionary = {}
+var _medic_hold_active: bool = false
+var _medic_hold_pending: bool = false
+var _medic_hold_pending_pos: Vector3 = Vector3.ZERO
+var _medic_hold_elapsed: float = 0.0
+var _medic_hold_duration: float = DEFAULT_MEDIC_HOLD_DURATION
+var _medic_hold_actor: SquadAIController = null
+var _setpiece_fire_light: OmniLight3D = null
+var _setpiece_fire_timer: float = 0.0
+var _setpiece_fire_duration: float = 3.5
 
 var _cached_eb: Node = null
 var _cached_state: Node = null
@@ -118,13 +137,17 @@ func _audio() -> Node:
 func _ready() -> void:
 	if not is_in_group("mission_director"):
 		add_to_group("mission_director")
-	_ensure_setpiece_director()
+	_ensure_stage_b_directors()
 
 
 func _exit_tree() -> void:
 	cleanup_mission()
 	if not _owns_setpiece_director:
 		_setpiece_director = null
+	if not _owns_sector_director:
+		_sector_director = null
+	if not _owns_roe_sanctuary_zone:
+		_roe_sanctuary_zone = null
 	_cached_eb = null
 	_cached_state = null
 	_cached_catalog = null
@@ -149,6 +172,52 @@ func get_setpiece_director() -> SetpieceDirectorClass:
 	return _ensure_setpiece_director()
 
 
+func set_sector_director(sd: SectorDirectorClass) -> void:
+	if sd == _sector_director:
+		return
+	if _owns_sector_director and is_instance_valid(_sector_director):
+		_sector_director.reset()
+		_sector_director.queue_free()
+	_sector_director = sd
+	_owns_sector_director = false
+
+
+func get_sector_director() -> SectorDirectorClass:
+	return _ensure_sector_director()
+
+
+func set_roe_sanctuary_zone(roe: ROESanctuaryZoneClass) -> void:
+	if roe == _roe_sanctuary_zone:
+		return
+	if _owns_roe_sanctuary_zone and is_instance_valid(_roe_sanctuary_zone):
+		_roe_sanctuary_zone.reset()
+		_roe_sanctuary_zone.queue_free()
+	_roe_sanctuary_zone = roe
+	_owns_roe_sanctuary_zone = false
+
+
+func get_roe_sanctuary_zone() -> ROESanctuaryZoneClass:
+	return _ensure_roe_sanctuary_zone()
+
+
+func is_medic_hold_active() -> bool:
+	return _medic_hold_active
+
+
+func is_medic_hold_pending() -> bool:
+	return _medic_hold_pending
+
+
+func get_medic_hold_actor() -> SquadAIController:
+	return _medic_hold_actor if is_instance_valid(_medic_hold_actor) else null
+
+
+func _ensure_stage_b_directors() -> void:
+	_ensure_setpiece_director()
+	_ensure_sector_director()
+	_ensure_roe_sanctuary_zone()
+
+
 func _ensure_setpiece_director() -> SetpieceDirectorClass:
 	if is_instance_valid(_setpiece_director):
 		return _setpiece_director
@@ -158,6 +227,28 @@ func _ensure_setpiece_director() -> SetpieceDirectorClass:
 	_setpiece_director = sd
 	_owns_setpiece_director = true
 	return _setpiece_director
+
+
+func _ensure_sector_director() -> SectorDirectorClass:
+	if is_instance_valid(_sector_director):
+		return _sector_director
+	var sec_d: SectorDirectorClass = SectorDirectorClass.new()
+	sec_d.name = "SectorDirector"
+	add_child(sec_d)
+	_sector_director = sec_d
+	_owns_sector_director = true
+	return _sector_director
+
+
+func _ensure_roe_sanctuary_zone() -> ROESanctuaryZoneClass:
+	if is_instance_valid(_roe_sanctuary_zone):
+		return _roe_sanctuary_zone
+	var roe_z: ROESanctuaryZoneClass = ROESanctuaryZoneClass.new()
+	roe_z.name = "ROESanctuaryZone"
+	add_child(roe_z)
+	_roe_sanctuary_zone = roe_z
+	_owns_roe_sanctuary_zone = true
+	return _roe_sanctuary_zone
 
 
 func start_chapter(
@@ -196,7 +287,16 @@ func start_chapter_from_checkpoint(
 	if not cp_ch_id.is_empty() and not ch_id.is_empty() and cp_ch_id != ch_id:
 		return false
 
-	_begin_chapter_internal(chapter_data, world_root, level_builder, player_ref, ballistics_ref, destructibles_map)
+	var initial_sec_idx: int = _resolve_checkpoint_sector_index(chapter_data, checkpoint_data)
+	_begin_chapter_internal(
+		chapter_data,
+		world_root,
+		level_builder,
+		player_ref,
+		ballistics_ref,
+		destructibles_map,
+		initial_sec_idx
+	)
 
 	# Restore accumulated mission telemetry
 	var stats_v: Variant = checkpoint_data.get("mission_stats", {})
@@ -220,6 +320,11 @@ func start_chapter_from_checkpoint(
 
 	_restoring_checkpoint = true
 	_checkpoint_saved_for_obj_idx = -1
+
+	# Sync SectorDirector state for restored checkpoint without re-saving checkpoint or spawning Sector 0
+	if is_instance_valid(_sector_director) and _sector_director.is_streaming_active():
+		if initial_sec_idx >= 0 and initial_sec_idx != _sector_director.get_active_sector_index():
+			_sector_director.sync_sector_for_checkpoint(initial_sec_idx)
 
 	if _objectives.size() > 0:
 		var raw_idx: int = int(checkpoint_data.get("objective_index", 0))
@@ -281,10 +386,12 @@ func save_checkpoint(
 	var pos_raw: Variant = player_state.get("player_pos", [0.0, 0.0, 0.0])
 	var pos_arr: Array = (pos_raw as Array).duplicate(true) if pos_raw is Array else [0.0, 0.0, 0.0]
 
+	var active_sec_idx: int = _sector_director.get_active_sector_index() if is_instance_valid(_sector_director) else 0
 	var payload: Dictionary = {
 		"chapter_id": _chapter_id,
 		"checkpoint_id": resolved_cp_id,
 		"objective_index": _active_objective_index,
+		"sector_index": active_sec_idx,
 		"label_vi": resolved_label,
 		"player_pos": pos_arr,
 		"player_yaw": float(player_state.get("player_yaw", 0.0)),
@@ -313,13 +420,37 @@ func save_checkpoint(
 	return payload
 
 
+func _resolve_checkpoint_sector_index(chapter_data: Dictionary, checkpoint_data: Dictionary) -> int:
+	if checkpoint_data.has("sector_index"):
+		return maxi(0, int(checkpoint_data.get("sector_index", 0)))
+	var cp_id: String = str(checkpoint_data.get("checkpoint_id", "")).strip_edges()
+	var raw_cps: Variant = chapter_data.get("checkpoints", [])
+	if not cp_id.is_empty() and raw_cps is Array:
+		for cp_v in (raw_cps as Array):
+			if cp_v is Dictionary and str((cp_v as Dictionary).get("id", "")).strip_edges() == cp_id:
+				return maxi(0, int((cp_v as Dictionary).get("sector_index", 0)))
+	var raw_objs: Variant = chapter_data.get("objectives", [])
+	var obj_idx: int = int(checkpoint_data.get("objective_index", 0))
+	if raw_objs is Array and obj_idx >= 0 and obj_idx < (raw_objs as Array).size():
+		var obj_v: Variant = (raw_objs as Array)[obj_idx]
+		if obj_v is Dictionary:
+			var od: Dictionary = obj_v as Dictionary
+			if od.has("sector_index"):
+				return maxi(0, int(od.get("sector_index", 0)))
+			var s_arr: Variant = od.get("sector_indices", [])
+			if s_arr is Array and not (s_arr as Array).is_empty():
+				return maxi(0, int((s_arr as Array)[0]))
+	return 0
+
+
 func _begin_chapter_internal(
 	chapter_data: Dictionary,
 	world_root: Node3D,
 	level_builder: Node,
 	player_ref: PlayerController,
 	ballistics_ref: ProjectileBallistics,
-	destructibles_map: Dictionary
+	destructibles_map: Dictionary,
+	initial_sector_index: int = 0
 ) -> void:
 	cleanup_mission()
 
@@ -347,6 +478,18 @@ func _begin_chapter_internal(
 			if item is Dictionary:
 				_objectives.append((item as Dictionary).duplicate(true))
 
+	_named_checkpoints.clear()
+	_checkpoints_by_id.clear()
+	var raw_cps: Variant = _chapter_data.get("checkpoints", [])
+	if raw_cps is Array:
+		for cp_v in (raw_cps as Array):
+			if cp_v is Dictionary:
+				var cp_d: Dictionary = (cp_v as Dictionary).duplicate(true)
+				var cp_id_str: String = str(cp_d.get("id", "")).strip_edges()
+				if not cp_id_str.is_empty():
+					_named_checkpoints.append(cp_d)
+					_checkpoints_by_id[cp_id_str] = cp_d
+
 	kills = 0
 	headshots = 0
 	squad_revives = 0
@@ -361,18 +504,26 @@ func _begin_chapter_internal(
 	_last_emitted_intensity = -1.0
 	_intensity_emit_timer = 0.0
 	_recent_firefight_heat = 0.0
-	_ch01_flare_timer = 8.0
 	_player_downed_elapsed = 0.0
 	_active_objective_index = -1
 	_active_objective = {}
 	_active_target_pos = Vector3.ZERO
 	_capture_progress = 0.0
 	_last_emitted_progress = -1.0
+	_pending_enemy_spawns.clear()
+	_medic_hold_active = false
+	_medic_hold_pending = false
+	_medic_hold_pending_pos = Vector3.ZERO
+	_medic_hold_elapsed = 0.0
+	_medic_hold_duration = DEFAULT_MEDIC_HOLD_DURATION
+	_medic_hold_actor = null
 	_mission_active = true
 	_mission_finished = false
 
-	var sd: SetpieceDirectorClass = _ensure_setpiece_director()
-	sd.configure(_chapter_data, _player, _ballistics, self)
+	_ensure_stage_b_directors()
+	_setpiece_director.configure(_chapter_data, _player, _ballistics, self)
+	_sector_director.configure(_chapter_data, _player, self, _level_builder, initial_sector_index)
+	_roe_sanctuary_zone.configure(_chapter_data, _player, self)
 
 	_connect_event_bus()
 	_spawn_chapter_vehicles()
@@ -476,11 +627,80 @@ func is_mission_finished() -> bool:
 	return _mission_finished
 
 
+func get_chapter_checkpoints() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for cp in _named_checkpoints:
+		out.append(cp.duplicate(true))
+	return out
+
+
+func get_checkpoint_spec(checkpoint_id: String) -> Dictionary:
+	var cid: String = checkpoint_id.strip_edges()
+	if _checkpoints_by_id.has(cid):
+		return (_checkpoints_by_id[cid] as Dictionary).duplicate(true)
+	return {}
+
+
+func trigger_roe_failure(reason_vi: String) -> void:
+	var msg: String = reason_vi.strip_edges()
+	if msg.is_empty():
+		msg = "Vi phạm quy tắc tác chiến bảo vệ thường dân"
+	_trigger_mission_failed(msg)
+
+
+func retire_sector_enemies(sector_index: int, z_min: float, z_max: float) -> int:
+	return retire_corpses_in_z_range(z_min, z_max, sector_index)
+
+
+func retire_corpses_in_z_range(z_min: float, z_max: float, max_sector_index: int = -1) -> int:
+	var z_lo: float = minf(z_min, z_max) - 2.0
+	var z_hi: float = maxf(z_min, z_max) + 2.0
+	var retired_count: int = 0
+	var keep_all: Array[EnemyAIController] = []
+
+	for en in _all_enemies:
+		if not is_instance_valid(en):
+			continue
+		var in_z: bool = (en.global_position.z >= z_lo and en.global_position.z <= z_hi)
+		var in_sec: bool = (max_sector_index >= 0 and en.sector_index <= max_sector_index)
+		var should_retire: bool = false
+		if not en.is_alive():
+			should_retire = (in_z or in_sec)
+		elif in_sec and not _objective_enemies.has(en) and not en.is_in_group("range_target"):
+			# Retire living non-objective stragglers left behind in retired sectors so later sectors never starve the 14-cap
+			should_retire = true
+
+		if should_retire:
+			if en.has_method("retire_corpse"):
+				en.call("retire_corpse")
+			else:
+				_retire_enemy_safely(en)
+			retired_count += 1
+			continue
+		keep_all.append(en)
+	_all_enemies = keep_all
+
+	if retired_count > 0 and not _objective_enemies.is_empty():
+		var keep_obj: Array[EnemyAIController] = []
+		for oen in _objective_enemies:
+			if is_instance_valid(oen) and not oen.is_retired:
+				keep_obj.append(oen)
+		_objective_enemies = keep_obj
+
+	if retired_count > 0:
+		_flush_pending_objective_enemies()
+
+	return retired_count
+
+
 func force_complete_current_objective() -> void:
 	if not _mission_active or _mission_finished:
 		return
 	if _active_objective_index < 0 or _active_objective_index >= _objectives.size():
 		return
+
+	_end_medic_hold()
+	_pending_enemy_spawns.clear()
 
 	# Cleanly retire leftover enemies from the skipped objective so waves never pile up
 	for en in _objective_enemies:
@@ -492,6 +712,9 @@ func force_complete_current_objective() -> void:
 
 
 func _retire_enemy_safely(en: EnemyAIController) -> void:
+	if en.has_method("retire_corpse"):
+		en.call("retire_corpse")
+		return
 	en.is_dead = true
 	if is_instance_valid(en.damageable):
 		en.damageable.is_dead = true
@@ -507,8 +730,14 @@ func _retire_enemy_safely(en: EnemyAIController) -> void:
 
 func cleanup_mission() -> void:
 	_disconnect_event_bus()
+	_end_medic_hold()
+	_clear_setpiece_fire_light()
 	if is_instance_valid(_setpiece_director):
 		_setpiece_director.reset()
+	if is_instance_valid(_sector_director):
+		_sector_director.reset()
+	if is_instance_valid(_roe_sanctuary_zone):
+		_roe_sanctuary_zone.reset()
 	_mission_active = false
 	_mission_finished = false
 	_restoring_checkpoint = false
@@ -519,6 +748,9 @@ func cleanup_mission() -> void:
 	_capture_progress = 0.0
 	_last_emitted_progress = -1.0
 	_player_downed_elapsed = 0.0
+	_pending_enemy_spawns.clear()
+	_named_checkpoints.clear()
+	_checkpoints_by_id.clear()
 
 	for en in _all_enemies:
 		if is_instance_valid(en):
@@ -560,6 +792,7 @@ func cleanup_mission() -> void:
 # ==============================================================================
 
 func _process(delta: float) -> void:
+	_update_setpiece_fire_light(delta)
 	if not _mission_active or _mission_finished:
 		return
 
@@ -569,7 +802,7 @@ func _process(delta: float) -> void:
 	if _evaluate_defeat(delta):
 		return
 
-	_update_ch01_periodic_flares(delta)
+	_flush_pending_objective_enemies()
 	_update_active_objective(delta)
 	_update_combat_intensity(delta)
 
@@ -577,6 +810,11 @@ func _process(delta: float) -> void:
 func _update_active_objective(delta: float) -> void:
 	if _active_objective.is_empty():
 		return
+
+	if _medic_hold_pending and not _medic_hold_active:
+		if _is_player_within_medic_hold_range(_medic_hold_pending_pos):
+			_medic_hold_pending = false
+			_begin_medic_hold(_active_objective)
 
 	var obj_id: String = str(_active_objective.get("id", "obj_%d" % _active_objective_index))
 	var obj_type: String = str(_active_objective.get("type", "clear_wave")).strip_edges().to_lower()
@@ -655,6 +893,15 @@ func _update_active_objective(delta: float) -> void:
 			if _capture_progress >= 1.0:
 				completed = true
 
+		"protect_medic_hold", "hold_medic":
+			var player_alive: bool = (not is_instance_valid(_player)) or (not _player.is_downed)
+			var medic_alive: bool = (not is_instance_valid(_medic_hold_actor)) or _medic_hold_actor.is_alive()
+			if _medic_hold_active and player_alive and medic_alive:
+				_medic_hold_elapsed = minf(_medic_hold_elapsed + delta, _medic_hold_duration)
+			progress = clampf(_medic_hold_elapsed / maxf(_medic_hold_duration, 0.1), 0.0, 1.0)
+			if _medic_hold_elapsed >= _medic_hold_duration:
+				completed = true
+
 		_:
 			var alive_fb: int = _count_alive_objective_enemies()
 			progress = 1.0 if alive_fb <= 0 else 0.0
@@ -678,6 +925,8 @@ func _activate_objective(idx: int) -> void:
 		_finish_mission_victory()
 		return
 
+	_end_medic_hold()
+	_pending_enemy_spawns.clear()
 	_active_objective_index = idx
 	_active_objective = _objectives[idx]
 	_capture_progress = 0.0
@@ -686,7 +935,23 @@ func _activate_objective(idx: int) -> void:
 	_active_target_vehicle_existed = false
 	_objective_enemies.clear()
 
+	# Sync SectorDirector forward if objective explicitly targets a later sector
+	if is_instance_valid(_sector_director) and _sector_director.is_streaming_active():
+		var obj_sec: int = -1
+		if _active_objective.has("sector_index"):
+			obj_sec = int(_active_objective.get("sector_index", 0))
+		elif _active_objective.has("sector_indices"):
+			var raw_s_arr: Variant = _active_objective.get("sector_indices", [])
+			if raw_s_arr is Array and not (raw_s_arr as Array).is_empty():
+				obj_sec = int((raw_s_arr as Array)[0])
+		if obj_sec > _sector_director.get_active_sector_index():
+			if _restoring_checkpoint:
+				_sector_director.sync_sector_for_checkpoint(obj_sec)
+			else:
+				_sector_director.activate_sector(obj_sec, false)
+
 	var obj_id: String = str(_active_objective.get("id", "obj_%d" % idx))
+	var obj_type: String = str(_active_objective.get("type", "clear_wave")).strip_edges().to_lower()
 	var title: String = str(_active_objective.get("title", "Muc tieu %d" % (idx + 1)))
 	var subtitle: String = str(_active_objective.get("subtitle", ""))
 
@@ -710,16 +975,28 @@ func _activate_objective(idx: int) -> void:
 
 	_last_emitted_target_pos = _active_target_pos
 
-	# Spawn enemies for this objective wave
+	# Gate Sector 5B Medic Protection Hold on player XZ proximity (<= 28m) so DUNG-33 never teleports ahead into uncleared Sector 5
+	var medic_prot_sec: float = float(_active_objective.get("medic_protection_sec", 0.0))
+	if obj_type == "protect_medic_hold" or obj_type == "hold_medic" or medic_prot_sec > 0.0:
+		var raw_mpos: Vector3 = _arr_to_vec3(_active_objective.get("medic_pos", _active_objective.get("target_pos", [0.0, 0.0, 0.0])), _active_target_pos)
+		_medic_hold_pending_pos = _ground_point(raw_mpos, 0.06)
+		if _is_player_within_medic_hold_range(_medic_hold_pending_pos):
+			_begin_medic_hold(_active_objective)
+		else:
+			_medic_hold_pending = true
+
+	# Spawn enemies for this objective wave (respecting SectorDirector live enemy cap <= 14)
+	var planned_enemy_count: int = 0
 	var enemies_spec: Variant = _active_objective.get("enemies", [])
 	if enemies_spec is Array:
 		var e_arr: Array = enemies_spec as Array
 		for i in range(e_arr.size()):
 			var item: Variant = e_arr[i]
 			if item is Dictionary:
+				planned_enemy_count += 1
 				_spawn_objective_enemy(item as Dictionary, obj_id, i)
 
-	_objective_initial_enemy_count = _objective_enemies.size()
+	_objective_initial_enemy_count = maxi(planned_enemy_count, _objective_enemies.size())
 
 	var eb: Node = _eb()
 	if eb != null:
@@ -733,19 +1010,21 @@ func _activate_objective(idx: int) -> void:
 	# Auto-save Mid-Mission Checkpoint whenever advancing to a subsequent objective during normal play
 	# (Skip when restoring from a checkpoint or if an objective_start setpiece already saved one)
 	if idx > 0 and not _restoring_checkpoint and _checkpoint_saved_for_obj_idx != idx:
-		var auto_cp_id: String = "cp_%s_%s" % [_chapter_id, obj_id]
-		save_checkpoint(auto_cp_id, title)
-
-	# Chapter 1 (Xa Mat 1977 Monsoon Night): launch tactical orange parachute flare over active objective
-	if _chapter_id == "ch01_xa_mat_1977":
-		_trigger_ch01_flare(_active_target_pos)
-		_ch01_flare_timer = CH01_FLARE_INTERVAL
+		var named_cp: Dictionary = _find_checkpoint_for_objective(idx)
+		var auto_cp_id: String = str(named_cp.get("id", "cp_%s_%s" % [_chapter_id, obj_id])).strip_edges()
+		var auto_cp_lbl: String = str(named_cp.get("label_vi", title)).strip_edges()
+		if auto_cp_id.is_empty():
+			auto_cp_id = "cp_%s_%s" % [_chapter_id, obj_id]
+		if auto_cp_lbl.is_empty():
+			auto_cp_lbl = title
+		save_checkpoint(auto_cp_id, auto_cp_lbl)
 
 
 func _complete_current_objective() -> void:
 	if _active_objective.is_empty():
 		return
 
+	_end_medic_hold()
 	var obj_id: String = str(_active_objective.get("id", "obj_%d" % _active_objective_index))
 	var title: String = str(_active_objective.get("title", "Muc tieu"))
 	var subtitle: String = str(_active_objective.get("subtitle", ""))
@@ -911,26 +1190,54 @@ func _update_combat_intensity(delta: float) -> void:
 			eb.emit_signal("combat_intensity_changed", _combat_intensity)
 
 
-func _update_ch01_periodic_flares(delta: float) -> void:
-	if _chapter_id != "ch01_xa_mat_1977":
-		return
-	_ch01_flare_timer -= delta
-	if _ch01_flare_timer > 0.0:
-		return
-	_ch01_flare_timer = CH01_FLARE_INTERVAL
-	_ch01_flare_side = -_ch01_flare_side
-	var base_pt: Vector3 = _active_target_pos
-	if is_instance_valid(_player):
-		base_pt = _player.global_position.lerp(_active_target_pos, 0.65)
-	_trigger_ch01_flare(base_pt + Vector3(_ch01_flare_side * randf_range(6.0, 14.0), 0.0, randf_range(-8.0, 8.0)))
+func _spawn_tower_collapse_fire_light(ground_anchor: Vector3) -> void:
+	_clear_setpiece_fire_light()
+	var host: Node = _world_root if is_instance_valid(_world_root) else self
+	var light: OmniLight3D = OmniLight3D.new()
+	light.name = "TowerCollapseFireGlow"
+	light.light_color = Color(1.0, 0.48, 0.16)
+	light.light_energy = 5.2
+	light.omni_range = 38.0
+	light.omni_attenuation = 1.15
+	light.shadow_enabled = false
+	light.position = Vector3(ground_anchor.x, ground_anchor.y + 3.2, ground_anchor.z)
+	host.add_child(light)
+	_setpiece_fire_light = light
+	_setpiece_fire_duration = 3.5
+	_setpiece_fire_timer = 7.5
 
 
-func _trigger_ch01_flare(ground_anchor: Vector3) -> void:
-	var env: EnvironmentLighting = _find_environment_lighting()
-	if not is_instance_valid(env):
+func _update_setpiece_fire_light(delta: float) -> void:
+	if not is_instance_valid(_setpiece_fire_light):
+		_setpiece_fire_light = null
+		_setpiece_fire_timer = 0.0
 		return
-	var flare_pos: Vector3 = Vector3(ground_anchor.x, ground_anchor.y + 24.0, ground_anchor.z)
-	env.spawn_illumination_flare(flare_pos, 28.0)
+	_setpiece_fire_timer -= delta
+	if _setpiece_fire_timer <= 0.0:
+		_clear_setpiece_fire_light()
+		return
+	var elapsed_fire: float = 7.5 - _setpiece_fire_timer
+	var flicker: float = 0.88 + 0.12 * sin(elapsed_fire * 21.0)
+	if elapsed_fire <= _setpiece_fire_duration:
+		# 3.5s bright natural wood fire illuminating border gate retreat (Zero Parachute Flares)
+		var t_fire: float = clampf(elapsed_fire / maxf(_setpiece_fire_duration, 0.1), 0.0, 1.0)
+		_setpiece_fire_light.omni_range = lerpf(38.0, 14.0, t_fire * t_fire)
+		_setpiece_fire_light.light_energy = lerpf(5.2, 2.0, t_fire) * flicker
+	else:
+		# Soft dying ember glow (10m radius) before extinguishing cleanly
+		var t_ember: float = clampf((elapsed_fire - _setpiece_fire_duration) / 4.0, 0.0, 1.0)
+		_setpiece_fire_light.omni_range = lerpf(10.0, 4.0, t_ember)
+		_setpiece_fire_light.light_energy = lerpf(1.6, 0.0, t_ember) * flicker
+
+
+func _clear_setpiece_fire_light() -> void:
+	if is_instance_valid(_setpiece_fire_light):
+		var parent_n: Node = _setpiece_fire_light.get_parent()
+		if parent_n != null:
+			parent_n.remove_child(_setpiece_fire_light)
+		_setpiece_fire_light.queue_free()
+	_setpiece_fire_light = null
+	_setpiece_fire_timer = 0.0
 
 
 func _execute_setpiece(setpiece_id: String, description: String) -> void:
@@ -938,13 +1245,13 @@ func _execute_setpiece(setpiece_id: String, description: String) -> void:
 	if eb != null:
 		eb.emit_signal("setpiece_triggered", setpiece_id, description)
 
-	# Cinematic battlefield feedback for major campaign setpieces
+	# Cinematic battlefield feedback for major campaign setpieces (Zero Parachute Flares)
 	if is_instance_valid(_player):
-		_player.apply_camera_shake(0.32)
+		_player.apply_camera_shake(0.28)
 
 	var sp_lower: String = setpiece_id.to_lower()
-	if sp_lower.contains("flare") or _chapter_id == "ch01_xa_mat_1977":
-		_trigger_ch01_flare(_active_target_pos)
+	if sp_lower.contains("watchtower") or sp_lower.contains("tower_collapse"):
+		_spawn_tower_collapse_fire_light(_active_target_pos)
 	if (sp_lower.contains("barrage") or sp_lower.contains("artillery") or sp_lower.contains("breach")) and is_instance_valid(_ballistics):
 		# Distant dramatic off-target atmospheric artillery shell so setpiece feels alive
 		var safe_offset: Vector3 = Vector3(randf_range(-16.0, 16.0), 0.0, -24.0)
@@ -995,22 +1302,93 @@ func _spawn_chapter_vehicles() -> void:
 		_vehicles_list.append(veh)
 
 
+func _get_live_enemy_cap() -> int:
+	if is_instance_valid(_sector_director):
+		return mini(maxi(_sector_director.get_enemy_cap(), 1), GameConstants.STAGE_B_SECTOR_ENEMY_CAP)
+	return GameConstants.STAGE_B_SECTOR_ENEMY_CAP
+
+
+func _resolve_enemy_spawn_pos(spec: Dictionary) -> Vector3:
+	var raw_pos: Vector3 = _arr_to_vec3(spec.get("pos", spec.get("position", [0.0, 0.0, 0.0])), Vector3.ZERO)
+	var ground_y: float = _sample_terrain_y(raw_pos.x, raw_pos.z)
+	# Preserve intentional vertical elevation (watchtower / stilt house balcony) above terrain
+	var final_y: float = (ground_y + raw_pos.y) if raw_pos.y > 0.35 else (ground_y + 0.06)
+	return Vector3(raw_pos.x, final_y, raw_pos.z)
+
+
+func _find_alive_enemy_near(spawn_pos: Vector3, max_horiz_dist: float = 0.85) -> EnemyAIController:
+	var max_sq: float = max_horiz_dist * max_horiz_dist
+	for en in _all_enemies:
+		if not is_instance_valid(en) or not en.is_alive():
+			continue
+		var dx: float = en.global_position.x - spawn_pos.x
+		var dz: float = en.global_position.z - spawn_pos.z
+		if (dx * dx + dz * dz) <= max_sq and absf(en.global_position.y - spawn_pos.y) <= 1.25:
+			return en
+	return null
+
+
+func spawn_sector_enemy(spec: Dictionary, sector_index: int, sector_id: String, idx: int = 0) -> EnemyAIController:
+	if not is_instance_valid(_enemies_root):
+		return null
+	var spawn_pos: Vector3 = _resolve_enemy_spawn_pos(spec)
+	var existing: EnemyAIController = _find_alive_enemy_near(spawn_pos, 0.85)
+	if is_instance_valid(existing):
+		return existing
+	if get_alive_enemy_count() >= _get_live_enemy_cap():
+		return null
+	return _instantiate_enemy_from_spec(spec, sector_id, idx, sector_index, false)
+
+
 func _spawn_objective_enemy(spec: Dictionary, obj_id: String, idx: int) -> void:
 	if not is_instance_valid(_enemies_root):
 		return
 
-	var e_id: String = str(spec.get("id", "%s_kr_%02d" % [obj_id, idx]))
-	var arch_id: String = str(spec.get("archetype", spec.get("type", spec.get("role", "kr_rifleman"))))
 	var raw_pos: Vector3 = _arr_to_vec3(spec.get("pos", spec.get("position", [0.0, 0.0, 0.0])), Vector3.ZERO)
+	var spawn_pos: Vector3 = _resolve_enemy_spawn_pos(spec)
+	var existing: EnemyAIController = _find_alive_enemy_near(spawn_pos, 0.85)
+	if is_instance_valid(existing):
+		if not _objective_enemies.has(existing):
+			_objective_enemies.append(existing)
+		return
 
-	var ground_y: float = _sample_terrain_y(raw_pos.x, raw_pos.z)
-	# Preserve intentional vertical elevation (watchtower / stilt house balcony) above terrain
-	var final_y: float = (ground_y + raw_pos.y) if raw_pos.y > 0.35 else (ground_y + 0.06)
-	var spawn_pos: Vector3 = Vector3(raw_pos.x, final_y, raw_pos.z)
+	var sec_idx: int = int(spec.get("sector_index", -1))
+	if sec_idx < 0:
+		if is_instance_valid(_sector_director) and _sector_director.is_streaming_active():
+			sec_idx = _sector_director.get_sector_index_for_z(raw_pos.z)
+		else:
+			sec_idx = 0
+
+	if get_alive_enemy_count() >= _get_live_enemy_cap():
+		_pending_enemy_spawns.append({
+			"spec": spec.duplicate(true),
+			"obj_id": obj_id,
+			"idx": idx,
+			"sector_index": sec_idx,
+		})
+		return
+
+	_instantiate_enemy_from_spec(spec, obj_id, idx, sec_idx, true)
+
+
+func _instantiate_enemy_from_spec(
+	spec: Dictionary,
+	prefix_id: String,
+	idx: int,
+	sector_idx: int,
+	add_to_objective: bool
+) -> EnemyAIController:
+	if not is_instance_valid(_enemies_root):
+		return null
+
+	var e_id: String = str(spec.get("id", "%s_kr_%02d" % [prefix_id, idx]))
+	var arch_id: String = str(spec.get("archetype", spec.get("type", spec.get("role", "kr_rifleman"))))
+	var spawn_pos: Vector3 = _resolve_enemy_spawn_pos(spec)
 	var yaw_deg: float = float(spec.get("yaw_deg", spec.get("rot_y", spec.get("rotation_y", 0.0))))
 
 	var enemy: EnemyAIController = EnemyAIController.new()
 	enemy.name = "Enemy_" + e_id
+	enemy.sector_index = maxi(sector_idx, 0)
 	_enemies_root.add_child(enemy)
 	enemy.global_position = spawn_pos
 	enemy.rotation_degrees = Vector3(0.0, yaw_deg, 0.0)
@@ -1018,8 +1396,92 @@ func _spawn_objective_enemy(spec: Dictionary, obj_id: String, idx: int) -> void:
 	if is_instance_valid(_level_builder) and enemy.has_method("set_level_builder"):
 		enemy.set_level_builder(_level_builder)
 
-	_objective_enemies.append(enemy)
+	if add_to_objective:
+		_objective_enemies.append(enemy)
 	_all_enemies.append(enemy)
+	return enemy
+
+
+func _flush_pending_objective_enemies() -> void:
+	if _pending_enemy_spawns.is_empty() or not is_instance_valid(_enemies_root):
+		return
+	var cap: int = _get_live_enemy_cap()
+	while not _pending_enemy_spawns.is_empty():
+		var entry: Dictionary = _pending_enemy_spawns[0] as Dictionary
+		var spec: Dictionary = entry.get("spec", {}) as Dictionary
+		var existing: EnemyAIController = _find_alive_enemy_near(_resolve_enemy_spawn_pos(spec), 0.85)
+		if is_instance_valid(existing):
+			_pending_enemy_spawns.pop_front()
+			if not _objective_enemies.has(existing):
+				_objective_enemies.append(existing)
+			continue
+		if get_alive_enemy_count() >= cap:
+			break
+		_pending_enemy_spawns.pop_front()
+		var obj_id: String = str(entry.get("obj_id", "obj"))
+		var idx: int = int(entry.get("idx", 0))
+		var sec_idx: int = int(entry.get("sector_index", 0))
+		_instantiate_enemy_from_spec(spec, obj_id, idx, sec_idx, true)
+
+
+func _is_player_within_medic_hold_range(medic_pos: Vector3) -> bool:
+	if not is_instance_valid(_player):
+		return true
+	var dx: float = _player.global_position.x - medic_pos.x
+	var dz: float = _player.global_position.z - medic_pos.z
+	return (dx * dx + dz * dz) <= (MEDIC_HOLD_PROXIMITY_RADIUS * MEDIC_HOLD_PROXIMITY_RADIUS)
+
+
+func _begin_medic_hold(obj_dict: Dictionary) -> void:
+	_end_medic_hold()
+	_medic_hold_pending = false
+	_medic_hold_active = true
+	_medic_hold_elapsed = 0.0
+	_medic_hold_duration = maxf(
+		float(obj_dict.get("medic_protection_sec", obj_dict.get("hold_duration", obj_dict.get("capture_time", DEFAULT_MEDIC_HOLD_DURATION)))),
+		1.0
+	)
+	_medic_hold_actor = null
+
+	var raw_mpos: Vector3 = _arr_to_vec3(obj_dict.get("medic_pos", obj_dict.get("target_pos", [0.0, 0.0, 0.0])), _active_target_pos)
+	var medic_pos: Vector3 = _ground_point(raw_mpos, 0.06)
+	var medic_yaw: float = float(obj_dict.get("medic_yaw_deg", 0.0))
+	var medic_clip: String = str(obj_dict.get("medic_clip", "treat_wounded_kneel")).strip_edges()
+	var medic_callsign: String = str(obj_dict.get("medic_callsign", "DUNG-33")).strip_edges().to_upper()
+
+	var tree: SceneTree = get_tree()
+	if tree == null:
+		return
+	var chosen: SquadAIController = null
+	for n in tree.get_nodes_in_group("squad"):
+		if not (n is SquadAIController) or not is_instance_valid(n):
+			continue
+		var sq: SquadAIController = n as SquadAIController
+		if not sq.is_alive():
+			continue
+		if sq.callsign.to_upper() == medic_callsign or sq.member_id == "dung_33" or sq.role == GameConstants.ROLE_ENGINEER_MEDIC:
+			chosen = sq
+			break
+	if is_instance_valid(chosen) and chosen.has_method("enter_cinematic_act"):
+		chosen.enter_cinematic_act(medic_clip, medic_pos, medic_yaw)
+		_medic_hold_actor = chosen
+
+
+func _end_medic_hold() -> void:
+	if is_instance_valid(_medic_hold_actor) and _medic_hold_actor.has_method("exit_cinematic_act"):
+		_medic_hold_actor.exit_cinematic_act()
+	_medic_hold_actor = null
+	_medic_hold_active = false
+	_medic_hold_pending = false
+	_medic_hold_pending_pos = Vector3.ZERO
+	_medic_hold_elapsed = 0.0
+
+
+func _find_checkpoint_for_objective(obj_idx: int) -> Dictionary:
+	for cp in _named_checkpoints:
+		if int(cp.get("objective_index", -1)) == obj_idx:
+			return cp
+	return {}
 
 
 # ==============================================================================
@@ -1079,6 +1541,7 @@ func _on_enemy_killed(_enemy_id: String, _enemy_role: String, _world_pos: Vector
 	kills += 1
 	score += 120 if by_player else 60
 	_recent_firefight_heat = clampf(_recent_firefight_heat + 0.18, 0.0, 1.5)
+	_flush_pending_objective_enemies()
 
 
 func _on_kill_feed_entry(_killer_name: String, _victim_name: String, _weapon_name: String, is_headshot: bool) -> void:
@@ -1130,7 +1593,7 @@ func _on_explosion_occurred(_world_pos: Vector3, _radius: float, intensity: floa
 # ==============================================================================
 
 func _count_alive_objective_enemies() -> int:
-	var alive: int = 0
+	var alive: int = _pending_enemy_spawns.size()
 	for en in _objective_enemies:
 		if is_instance_valid(en) and en.is_alive() and not en.is_in_group("range_target"):
 			alive += 1
@@ -1170,6 +1633,8 @@ func _compute_current_objective_progress() -> float:
 			return clampf(1.0 - veh.get_hp_ratio(), 0.0, 0.99)
 		"capture_zone":
 			return clampf(_capture_progress, 0.0, 1.0)
+		"protect_medic_hold", "hold_medic":
+			return clampf(_medic_hold_elapsed / maxf(_medic_hold_duration, 0.1), 0.0, 1.0)
 		_:
 			return 0.0
 

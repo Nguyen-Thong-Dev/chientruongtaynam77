@@ -8,6 +8,7 @@ extends Node3D
 # and Ammo Crate Proximity Resupply.
 
 const LEVEL_BUILDER_PATH: String = "res://world/LevelBuilder.gd"
+const CINEMATIC_SEQUENCER_PATH: String = "res://gameplay/CinematicSequencer.gd"
 const SCREEN_FEEDBACK_SHADER_PATH: String = "res://assets/shaders/screen_feedback.gdshader"
 const TACTICAL_HUD_PATH: String = "res://ui/TacticalHUD.gd"
 const TOUCH_CONTROLS_PATH: String = "res://ui/TouchControlsOverlay.gd"
@@ -252,6 +253,7 @@ var _ballistics: ProjectileBallistics = null
 var _vfx_manager: CombatVFXManager = null
 var _mortar_designator: MortarDesignator = null
 var _mission_director: MissionDirector = null
+var _cinematic_sequencer: Node = null
 
 # Active Entities
 var _player: PlayerController = null
@@ -266,6 +268,16 @@ var _is_loaded: bool = false
 var _cleaned_up: bool = false
 var _is_paused: bool = false
 var _after_action_showing: bool = false
+var _prologue_mode: bool = false
+var _cinematics_enabled_for_run: bool = false
+var _cinematic_active: bool = false
+var _cinematic_skip_key_held: bool = false
+var _cinematic_local_skip_active: bool = false
+var _cinematic_look_finger: int = -1
+var _cinematic_look_last_pos: Vector2 = Vector2.ZERO
+var _cinematic_closing_playing: bool = false
+var _pending_victory_stats: Dictionary = {}
+var _pending_prologue_transition_to_ch01: bool = false
 var _hud_editor_open: bool = false
 var _pause_was_open_before_hud_editor: bool = false
 var _was_paused_before_hud_editor: bool = false
@@ -379,11 +391,11 @@ func _exit_tree() -> void:
 # PUBLIC API
 # ==============================================================================
 
-func setup_chapter(chapter_id: String) -> bool:
-	return load_chapter(chapter_id)
+func setup_chapter(chapter_id: String, play_opening_cinematic: bool = false, prologue_mode: bool = false) -> bool:
+	return load_chapter(chapter_id, play_opening_cinematic, prologue_mode)
 
 
-func load_chapter(chapter_id: String) -> bool:
+func load_chapter(chapter_id: String, play_opening_cinematic: bool = false, prologue_mode: bool = false) -> bool:
 	_ensure_systems_and_ui()
 	_connect_event_bus()
 	cleanup_level()
@@ -407,6 +419,14 @@ func load_chapter(chapter_id: String) -> bool:
 
 	_chapter_id = chapter_id
 	_chapter_data = ch_data.duplicate(true)
+	_prologue_mode = prologue_mode and (chapter_id == GameConstants.SANDBOX_CHAPTER_ID)
+	_cinematics_enabled_for_run = play_opening_cinematic or _prologue_mode
+	_cinematic_active = false
+	_cinematic_skip_key_held = false
+	_cinematic_look_finger = -1
+	_cinematic_closing_playing = false
+	_pending_victory_stats.clear()
+	_pending_prologue_transition_to_ch01 = false
 	_is_loaded = true
 	_cleaned_up = false
 	_is_paused = false
@@ -505,6 +525,13 @@ func load_chapter(chapter_id: String) -> bool:
 		if au.has_method("start_chapter_ambience"):
 			au.call("start_chapter_ambience", chapter_id)
 
+	# 9. Configure Tier-1 In-Engine 3D CinematicSequencer & optionally launch Opening Vignette
+	if is_instance_valid(_cinematic_sequencer) and _cinematic_sequencer.has_method("configure"):
+		var cin_cfg: Dictionary = _build_cinematic_chapter_data(_chapter_data, _prologue_mode)
+		_cinematic_sequencer.call("configure", cin_cfg, _player, _world_root, _squad, _env_lighting)
+		if play_opening_cinematic and _cinematic_sequencer.has_method("has_sequence") and bool(_cinematic_sequencer.call("has_sequence", "opening")):
+			_cinematic_sequencer.call("play_sequence", "opening")
+
 	return true
 
 
@@ -515,7 +542,19 @@ func cleanup_level() -> void:
 	_is_loaded = false
 	_is_paused = false
 	_after_action_showing = false
+	_prologue_mode = false
+	_cinematics_enabled_for_run = false
+	_cinematic_active = false
+	_cinematic_skip_key_held = false
+	_cinematic_local_skip_active = false
+	_cinematic_look_finger = -1
+	_cinematic_closing_playing = false
+	_pending_victory_stats.clear()
+	_pending_prologue_transition_to_ch01 = false
 	_close_hud_editor_silently()
+
+	if is_instance_valid(_cinematic_sequencer) and _cinematic_sequencer.has_method("reset"):
+		_cinematic_sequencer.call("reset")
 
 	if is_inside_tree():
 		var tree: SceneTree = get_tree()
@@ -564,6 +603,9 @@ func cleanup_level() -> void:
 				sq_parent.remove_child(sq)
 			sq.queue_free()
 	_squad.clear()
+
+	if is_instance_valid(_hud) and _hud.has_method("bind_battle_context"):
+		_hud.call("bind_battle_context", null, null)
 
 	if is_instance_valid(_player):
 		_player.set_physics_process(false)
@@ -657,6 +699,46 @@ func get_mortar_designator() -> MortarDesignator:
 	return _mortar_designator
 
 
+func get_cinematic_sequencer() -> Node:
+	return _cinematic_sequencer if is_instance_valid(_cinematic_sequencer) else null
+
+
+func get_sector_director() -> Node:
+	if is_instance_valid(_mission_director):
+		if _mission_director.has_method("get_sector_director"):
+			var sd_v: Variant = _mission_director.call("get_sector_director")
+			if sd_v is Node and is_instance_valid(sd_v):
+				return sd_v as Node
+		var found_sd: Node = _mission_director.find_child("SectorDirector", true, false)
+		if is_instance_valid(found_sd):
+			return found_sd
+	return find_child("SectorDirector", true, false)
+
+
+func get_roe_sanctuary_zone() -> Node:
+	if is_instance_valid(_mission_director):
+		if _mission_director.has_method("get_roe_sanctuary_zone"):
+			var roe_v: Variant = _mission_director.call("get_roe_sanctuary_zone")
+			if roe_v is Node and is_instance_valid(roe_v):
+				return roe_v as Node
+		var found_roe: Node = _mission_director.find_child("ROESanctuaryZone", true, false)
+		if is_instance_valid(found_roe):
+			return found_roe
+	return find_child("ROESanctuaryZone", true, false)
+
+
+func is_prologue_mode() -> bool:
+	return _prologue_mode
+
+
+func set_cinematics_enabled_for_run(enabled: bool) -> void:
+	_cinematics_enabled_for_run = enabled
+
+
+func is_cinematics_enabled_for_run() -> bool:
+	return _cinematics_enabled_for_run
+
+
 func get_chapter_id() -> String:
 	return _chapter_id
 
@@ -704,6 +786,8 @@ func _ensure_systems_and_ui() -> void:
 	_env_lighting = EnvironmentLighting.new()
 	_env_lighting.name = "EnvironmentLighting"
 	_world_root.add_child(_env_lighting)
+	if not _env_lighting.is_in_group("environment_lighting"):
+		_env_lighting.add_to_group("environment_lighting")
 
 	if ResourceLoader.exists(LEVEL_BUILDER_PATH):
 		var lb_res: Resource = load(LEVEL_BUILDER_PATH)
@@ -745,6 +829,18 @@ func _ensure_systems_and_ui() -> void:
 	add_child(_mission_director)
 	if not _mission_director.is_in_group("mission_director"):
 		_mission_director.add_to_group("mission_director")
+
+	if ResourceLoader.exists(CINEMATIC_SEQUENCER_PATH):
+		var cs_res: Resource = load(CINEMATIC_SEQUENCER_PATH)
+		if cs_res is GDScript:
+			var cs_inst: Variant = (cs_res as GDScript).new()
+			if cs_inst is Node:
+				_cinematic_sequencer = cs_inst as Node
+				_cinematic_sequencer.name = "CinematicSequencer"
+				_cinematic_sequencer.process_mode = Node.PROCESS_MODE_INHERIT
+				add_child(_cinematic_sequencer)
+				if not _cinematic_sequencer.is_in_group("cinematic_sequencer"):
+					_cinematic_sequencer.add_to_group("cinematic_sequencer")
 
 	_build_ui_stack()
 
@@ -1116,11 +1212,64 @@ func _register_ammo_crates(built_crates: Variant, chapter_crates: Variant) -> vo
 # FRAME UPDATE: SCREEN FEEDBACK, AMMO RESUPPLY & INPUT SHORTCUTS
 # ==============================================================================
 
+func _input(event: InputEvent) -> void:
+	if (event is InputEventMouseButton or event is InputEventMouseMotion) and event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
+	if not _is_loaded or _is_paused or _after_action_showing:
+		return
+	if not _is_cinematic_playing():
+		return
+
+	var vp: Viewport = get_viewport()
+	if event is InputEventKey:
+		var ke: InputEventKey = event as InputEventKey
+		var is_skip_key: bool = (
+			ke.keycode == KEY_SPACE
+			or ke.physical_keycode == KEY_SPACE
+			or ke.keycode == KEY_ESCAPE
+			or ke.physical_keycode == KEY_ESCAPE
+		)
+		if is_skip_key:
+			_cinematic_skip_key_held = ke.pressed
+			if vp != null:
+				vp.set_input_as_handled()
+		return
+
+	# Semi-Free Look touch drag during Tier-1 cinematics (while TouchControlsOverlay is hidden)
+	if event is InputEventScreenTouch:
+		var st: InputEventScreenTouch = event as InputEventScreenTouch
+		if not is_finite(st.position.x) or not is_finite(st.position.y):
+			return
+		var skip_rect: Rect2 = Rect2()
+		if is_instance_valid(_hud) and _hud.has_method("get_skip_button_rect"):
+			var sr_v: Variant = _hud.call("get_skip_button_rect")
+			if sr_v is Rect2:
+				skip_rect = (sr_v as Rect2).grow(12.0)
+		var local_pt: Vector2 = _hud.get_global_transform_with_canvas().affine_inverse() * st.position if is_instance_valid(_hud) else st.position
+		if st.pressed:
+			if _cinematic_look_finger == -1 and not skip_rect.has_point(local_pt):
+				_cinematic_look_finger = st.index
+				_cinematic_look_last_pos = st.position
+		elif st.index == _cinematic_look_finger:
+			_cinematic_look_finger = -1
+	elif event is InputEventScreenDrag:
+		var sd: InputEventScreenDrag = event as InputEventScreenDrag
+		if sd.index == _cinematic_look_finger and is_finite(sd.position.x) and is_finite(sd.position.y):
+			var delta_px: Vector2 = sd.position - _cinematic_look_last_pos
+			_cinematic_look_last_pos = sd.position
+			delta_px = Vector2(clampf(delta_px.x, -160.0, 160.0), clampf(delta_px.y, -160.0, 160.0))
+			var eb: Node = _eb()
+			if eb != null and eb.has_signal("touch_look_delta"):
+				eb.emit_signal("touch_look_delta", delta_px)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not _is_loaded or _after_action_showing:
 		return
 	var vp: Viewport = get_viewport()
 	if vp != null and vp.is_input_handled():
+		return
+	if _is_cinematic_playing():
 		return
 
 	var is_pause_press: bool = InputMap.has_action(&"pause_menu") and event.is_action_pressed(&"pause_menu")
@@ -1148,8 +1297,60 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if not _is_loaded:
 		return
+	if _is_cinematic_playing() and not _is_paused:
+		var hud_skip_held: bool = is_instance_valid(_hud) and _hud.has_method("is_skip_button_held") and bool(_hud.call("is_skip_button_held"))
+		var holding_skip: bool = _cinematic_skip_key_held or hud_skip_held
+		var prog: float = 0.0
+		if holding_skip:
+			_cinematic_local_skip_active = true
+			if _cinematic_sequencer.has_method("update_hold_skip"):
+				prog = float(_cinematic_sequencer.call("update_hold_skip", true, delta))
+		elif _cinematic_local_skip_active:
+			if _cinematic_sequencer.has_method("update_hold_skip"):
+				prog = float(_cinematic_sequencer.call("update_hold_skip", false, delta))
+			if prog <= 0.001:
+				_cinematic_local_skip_active = false
+		elif _cinematic_sequencer.has_method("get_skip_progress"):
+			prog = float(_cinematic_sequencer.call("get_skip_progress"))
+		if is_instance_valid(_hud) and _hud.has_method("set_cinematic_skip_progress"):
+			_hud.call("set_cinematic_skip_progress", prog)
 	_update_screen_feedback(delta)
 	_update_ammo_crate_resupply()
+
+
+func _is_cinematic_playing() -> bool:
+	return is_instance_valid(_cinematic_sequencer) and _cinematic_sequencer.has_method("is_playing") and bool(_cinematic_sequencer.call("is_playing"))
+
+
+func _build_cinematic_chapter_data(raw_data: Dictionary, use_prologue: bool) -> Dictionary:
+	var cfg: Dictionary = raw_data.duplicate(true)
+	if use_prologue:
+		var pro_v: Variant = cfg.get("prologue_cinematics", null)
+		if pro_v is Dictionary and not (pro_v as Dictionary).is_empty():
+			cfg["cinematics"] = (pro_v as Dictionary).duplicate(true)
+	var cin_v: Variant = cfg.get("cinematics", null)
+	if not (cin_v is Dictionary) or (cin_v as Dictionary).is_empty():
+		var cat: Node = _catalog()
+		if cat != null and cat.has_method("get_chapter_stage_b_manifest"):
+			var mf_v: Variant = cat.call("get_chapter_stage_b_manifest", _chapter_id)
+			if mf_v is Dictionary and (mf_v as Dictionary).has("cinematics"):
+				cfg["cinematics"] = ((mf_v as Dictionary).get("cinematics", {}) as Dictionary).duplicate(true)
+	# Normalize schema aliases (landing_player_pos -> end_player_pos, dawn_transition.duration_sec -> dawn_transition_sec)
+	var final_cin_v: Variant = cfg.get("cinematics", null)
+	if final_cin_v is Dictionary:
+		var final_cin: Dictionary = final_cin_v as Dictionary
+		for key_v in final_cin.keys():
+			var seq_v: Variant = final_cin[key_v]
+			if not (seq_v is Dictionary):
+				continue
+			var seq_d: Dictionary = seq_v as Dictionary
+			if seq_d.has("landing_player_pos") and not seq_d.has("end_player_pos"):
+				seq_d["end_player_pos"] = seq_d["landing_player_pos"]
+			if seq_d.has("landing_player_yaw_deg") and not seq_d.has("end_player_yaw_deg"):
+				seq_d["end_player_yaw_deg"] = seq_d["landing_player_yaw_deg"]
+			if seq_d.has("dawn_transition") and seq_d["dawn_transition"] is Dictionary and not seq_d.has("dawn_transition_sec"):
+				seq_d["dawn_transition_sec"] = float((seq_d["dawn_transition"] as Dictionary).get("duration_sec", 12.0))
+	return cfg
 
 
 func _update_ammo_crate_resupply() -> void:
@@ -1377,6 +1578,9 @@ func _get_event_bus_signal_pairs() -> Array:
 		["request_reload_checkpoint", _on_request_reload_checkpoint],
 		["mission_completed", _on_mission_completed],
 		["mission_failed", _on_mission_failed],
+		["cinematic_started", _on_cinematic_started],
+		["cinematic_finished", _on_cinematic_finished],
+		["setpiece_triggered", _on_setpiece_triggered],
 	]
 
 
@@ -1675,9 +1879,19 @@ func reload_from_checkpoint() -> bool:
 	if cp_ch != _chapter_id:
 		return false
 
-	# 1. Close modals & resume SceneTree cleanly
+	# 1. Close modals, stop any active cutscene cleanly & resume SceneTree
 	_is_paused = false
 	_after_action_showing = false
+	_cinematic_active = false
+	_cinematic_closing_playing = false
+	_cinematic_skip_key_held = false
+	_cinematic_local_skip_active = false
+	_cinematic_look_finger = -1
+	_pending_victory_stats.clear()
+	_pending_prologue_transition_to_ch01 = false
+	if is_instance_valid(_cinematic_sequencer) and _cinematic_sequencer.has_method("is_playing") and bool(_cinematic_sequencer.call("is_playing")):
+		if _cinematic_sequencer.has_method("reset"):
+			_cinematic_sequencer.call("reset")
 	_close_hud_editor_silently()
 	if is_inside_tree():
 		var tree: SceneTree = get_tree()
@@ -1746,7 +1960,10 @@ func reload_from_checkpoint() -> bool:
 				_destructibles_map
 			)
 
-	# 6. Re-bind TacticalHUD, sync range bar & restore touch controls
+	# 6. Re-bind TacticalHUD, re-arm CinematicSequencer, sync range bar & restore touch controls
+	if is_instance_valid(_cinematic_sequencer) and _cinematic_sequencer.has_method("configure"):
+		var cin_cfg_cp: Dictionary = _build_cinematic_chapter_data(_chapter_data, _prologue_mode)
+		_cinematic_sequencer.call("configure", cin_cfg_cp, _player, _world_root, _squad, _env_lighting)
 	if is_instance_valid(_hud) and _hud.has_method("bind_battle_context"):
 		_hud.call("bind_battle_context", _player, _mission_director)
 	_restore_gameplay_overlays_after_pause()
@@ -1927,7 +2144,80 @@ func _on_pause_ui_closed() -> void:
 
 
 func _on_mission_completed(_chapter_id_done: String, stats: Dictionary) -> void:
+	# Guided Prologue (ch00_thao_truong) transitions via camp alarm directly into ch01_xa_mat_1977
+	if _prologue_mode and _chapter_id == GameConstants.SANDBOX_CHAPTER_ID:
+		var au: Node = _audio()
+		if au != null and au.has_method("play_cinematic_sfx"):
+			au.call("play_cinematic_sfx", "camp_alarm")
+		if is_instance_valid(_cinematic_sequencer) and _cinematic_sequencer.has_method("has_sequence") and bool(_cinematic_sequencer.call("has_sequence", "closing")):
+			_pending_prologue_transition_to_ch01 = true
+			_cinematic_sequencer.call("play_sequence", "closing")
+			return
+		var eb: Node = _eb()
+		if eb != null and eb.has_signal("request_next_chapter"):
+			eb.emit_signal("request_next_chapter", "ch01_xa_mat_1977")
+		return
+
+	# Campaign chapters launched via story flow play Tier-1 Closing Vignette before After-Action modal
+	if _cinematics_enabled_for_run and is_instance_valid(_cinematic_sequencer) and _cinematic_sequencer.has_method("has_sequence") and bool(_cinematic_sequencer.call("has_sequence", "closing")):
+		_pending_victory_stats = stats.duplicate(true)
+		_cinematic_closing_playing = true
+		_cinematic_sequencer.call("play_sequence", "closing")
+		return
+
 	_show_after_action_modal(true, stats, "")
+
+
+func _on_cinematic_started(_sequence_id: String, _tier: int) -> void:
+	_cinematic_active = true
+	_cinematic_skip_key_held = false
+	_cinematic_local_skip_active = false
+	_cinematic_look_finger = -1
+	if is_instance_valid(_range_weapon_bar):
+		_range_weapon_bar.reset_input_state()
+		_range_weapon_bar.visible = false
+	if is_instance_valid(_touch_overlay):
+		if _touch_overlay.has_method("reset_all_touches"):
+			_touch_overlay.call("reset_all_touches")
+		if _touch_overlay.has_method("set_controls_visible"):
+			_touch_overlay.call("set_controls_visible", false)
+		else:
+			_touch_overlay.visible = false
+
+
+func _on_cinematic_finished(_sequence_id: String, _skipped: bool) -> void:
+	_cinematic_active = false
+	_cinematic_skip_key_held = false
+	_cinematic_local_skip_active = false
+	_cinematic_look_finger = -1
+	if _pending_prologue_transition_to_ch01:
+		_pending_prologue_transition_to_ch01 = false
+		var eb: Node = _eb()
+		if eb != null and eb.has_signal("request_next_chapter"):
+			eb.emit_signal("request_next_chapter", "ch01_xa_mat_1977")
+		return
+	if _cinematic_closing_playing:
+		_cinematic_closing_playing = false
+		var saved_stats: Dictionary = _pending_victory_stats.duplicate(true)
+		_pending_victory_stats.clear()
+		_show_after_action_modal(true, saved_stats, "")
+		return
+	if _is_loaded and not _is_paused and not _after_action_showing:
+		_restore_gameplay_overlays_after_pause()
+
+
+func _on_setpiece_triggered(setpiece_id: String, _description: String) -> void:
+	var sid: String = setpiece_id.strip_edges().to_lower()
+	if sid == "sp_ch01_tower_collapse" or sid == "xamat_watchtower_collapse":
+		var tower_pos: Vector3 = Vector3(27.5, 0.0, -212.0)
+		if _destructibles_map.has("tower_xamat_01"):
+			var tn: Variant = _destructibles_map["tower_xamat_01"]
+			if tn is Node3D and is_instance_valid(tn):
+				tower_pos = (tn as Node3D).global_position
+		# SetpieceDirector._exec_firelight() is the single authoritative trigger for tower firelight (V40-AUD-P2-04).
+		var au: Node = _audio()
+		if au != null and au.has_method("play_cinematic_sfx"):
+			au.call("play_cinematic_sfx", "tower_crash", tower_pos)
 
 
 func _on_mission_failed(_chapter_id_fail: String, reason: String) -> void:
@@ -1971,6 +2261,9 @@ func _on_after_action_confirmed(target_chapter_id: String) -> void:
 
 
 func _hide_gameplay_overlays_for_pause() -> void:
+	_cinematic_skip_key_held = false
+	_cinematic_local_skip_active = false
+	_cinematic_look_finger = -1
 	if is_instance_valid(_hud):
 		if _hud.has_method("set_hud_visible"):
 			_hud.call("set_hud_visible", false)
@@ -1996,6 +2289,15 @@ func _restore_gameplay_overlays_after_pause() -> void:
 			_hud.call("set_hud_visible", true)
 		else:
 			_hud.visible = true
+	if _cinematic_active or _is_cinematic_playing():
+		if is_instance_valid(_range_weapon_bar):
+			_range_weapon_bar.visible = false
+		if is_instance_valid(_touch_overlay):
+			if _touch_overlay.has_method("set_controls_visible"):
+				_touch_overlay.call("set_controls_visible", false)
+			else:
+				_touch_overlay.visible = false
+		return
 	_update_range_weapon_bar_state()
 	_restore_touch_controls_visibility()
 

@@ -23,6 +23,7 @@ var _pending_actions: Array[Dictionary] = []
 var _configured: bool = false
 var _poll_timer: float = 0.0
 var _cached_eb: Node = null
+var _cached_audio: Node = null
 
 
 func _eb() -> Node:
@@ -35,6 +36,16 @@ func _eb() -> Node:
 	return _cached_eb
 
 
+func _audio() -> Node:
+	if not is_instance_valid(_cached_audio):
+		if not is_inside_tree():
+			return null
+		var tree: SceneTree = get_tree()
+		if tree != null and tree.root != null:
+			_cached_audio = tree.root.get_node_or_null("AudioManager")
+	return _cached_audio
+
+
 func _ready() -> void:
 	# Inherit BattleLevel's PROCESS_MODE_PAUSABLE so timed setpiece timelines pause cleanly
 	process_mode = Node.PROCESS_MODE_INHERIT
@@ -45,6 +56,7 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	reset()
 	_cached_eb = null
+	_cached_audio = null
 
 
 # ==============================================================================
@@ -381,6 +393,12 @@ func _execute_action(act: Dictionary, sp: Dictionary) -> void:
 			_exec_artillery_barrage(act, sp)
 		"checkpoint":
 			_exec_checkpoint(act, sp)
+		"firelight":
+			_exec_firelight(act, sp)
+		"cinematic":
+			_exec_cinematic(act)
+		"subtitle":
+			_exec_subtitle(act)
 		_:
 			pass
 
@@ -503,6 +521,107 @@ func _exec_checkpoint(act: Dictionary, sp: Dictionary) -> void:
 	_mission_director.call("save_checkpoint", cp_id, label_vi)
 
 
+func _exec_firelight(act: Dictionary, sp: Dictionary) -> void:
+	var env: Node = _resolve_env_lighting()
+	if not is_instance_valid(env) or not env.has_method("trigger_temporary_firelight"):
+		return
+	var raw_pos: Vector3 = _resolve_action_anchor(act, sp, 18.0)
+	var has_explicit_pos: bool = act.has("pos") or act.has("position") or act.has("target_pos")
+	var pos: Vector3 = raw_pos
+	if not has_explicit_pos:
+		pos = _ground_point(raw_pos, float(act.get("y_offset", 2.2)))
+	elif absf(raw_pos.y) < 0.05:
+		pos = _ground_point(raw_pos, float(act.get("y_offset", 2.2)))
+	var duration: float = maxf(float(act.get("duration", act.get("duration_sec", 3.5))), 0.25)
+	var radius: float = maxf(float(act.get("radius", act.get("range", 38.0))), 4.0)
+	env.call("trigger_temporary_firelight", pos, duration, radius)
+
+
+func _exec_cinematic(act: Dictionary) -> void:
+	var sequence_id: String = str(act.get("sequence_id", act.get("sequence", act.get("id", "")))).strip_edges()
+	if sequence_id.is_empty():
+		return
+	var seq: Node = _resolve_cinematic_sequencer()
+	if is_instance_valid(seq) and seq.has_method("play_sequence"):
+		seq.call("play_sequence", sequence_id)
+
+
+func _exec_subtitle(act: Dictionary) -> void:
+	var text: String = str(act.get("text", "")).strip_edges()
+	if text.is_empty():
+		return
+	var callsign: String = str(act.get("callsign", "HUNG-30")).strip_edges()
+	if callsign.is_empty():
+		callsign = "HUNG-30"
+	var speaker: String = str(act.get("speaker", "")).strip_edges()
+	if speaker.is_empty():
+		speaker = _speaker_for_callsign(callsign)
+	var color_hex: String = str(act.get("color_hex", act.get("color", ""))).strip_edges()
+	if color_hex.is_empty():
+		color_hex = _color_for_callsign(callsign)
+	var duration: float = maxf(float(act.get("duration", act.get("duration_sec", 4.5))), 0.5)
+
+	var eb: Node = _eb()
+	if eb != null and eb.has_signal("cinematic_subtitle_shown"):
+		eb.emit_signal("cinematic_subtitle_shown", callsign, speaker, text, color_hex, duration)
+
+	var au: Node = _audio()
+	if au == null:
+		return
+	var sfx_key: String = str(act.get("sfx_key", "")).strip_edges()
+	if not sfx_key.is_empty() and au.has_method("play_cinematic_sfx"):
+		au.call("play_cinematic_sfx", sfx_key)
+	if bool(act.get("ptt", false)):
+		if au.has_method("play_radio_vo"):
+			au.call("play_radio_vo", "", callsign)
+		elif au.has_method("play_radio_beep"):
+			au.call("play_radio_beep")
+
+
+func _resolve_env_lighting() -> Node:
+	if not is_inside_tree():
+		return null
+	var tree: SceneTree = get_tree()
+	if tree == null:
+		return null
+	for n in tree.get_nodes_in_group("environment_lighting"):
+		if is_instance_valid(n):
+			return n
+	if tree.root != null:
+		var found: Node = tree.root.find_child("EnvironmentLighting", true, false)
+		if is_instance_valid(found):
+			return found
+	return null
+
+
+func _resolve_cinematic_sequencer() -> Node:
+	if not is_inside_tree():
+		return null
+	var tree: SceneTree = get_tree()
+	if tree == null:
+		return null
+	for n in tree.get_nodes_in_group("cinematic_sequencer"):
+		if is_instance_valid(n):
+			return n
+	if tree.root != null:
+		var found: Node = tree.root.find_child("CinematicSequencer", true, false)
+		if is_instance_valid(found):
+			return found
+	return null
+
+
+func _color_for_callsign(callsign: String) -> String:
+	var s: String = callsign.strip_edges().to_upper()
+	var key: String = s
+	if s.contains("TRỰC BAN") or s.contains("TRUC BAN") or s == "TRUC_BAN":
+		key = "TRUC_BAN"
+	elif s.contains("XA MÁT") or s.contains("XA MAT") or s == "XA_MAT":
+		key = "XA_MAT"
+	if GameConstants.SUBTITLE_SPEAKER_COLORS.has(key):
+		return str(GameConstants.SUBTITLE_SPEAKER_COLORS[key])
+	return "#E8E4D8"
+
+
 # ==============================================================================
 # INTERNAL HELPERS
 # ==============================================================================
@@ -583,7 +702,8 @@ func _ground_point(raw_pos: Vector3, y_offset: float) -> Vector3:
 
 
 func _speaker_for_callsign(callsign: String) -> String:
-	match callsign.strip_edges().to_upper():
+	var upper: String = callsign.strip_edges().to_upper()
+	match upper:
 		"HUNG-30":
 			return "Trung sĩ Lê Văn Hùng"
 		"NAM-32":
@@ -592,6 +712,10 @@ func _speaker_for_callsign(callsign: String) -> String:
 			return "Binh nhất Phạm Đức Dũng"
 		"QUAN-31":
 			return "Hạ sĩ Trần Minh Quân"
+		"TRUC_BAN", "TRỰC BAN", "TRUC BAN":
+			return "Trực ban Trung đoàn"
+		"XA_MAT", "XA MÁT", "XA MAT":
+			return "Chiến sĩ Đồn Xa Mát"
 		_:
 			return "Trung sĩ Lê Văn Hùng"
 

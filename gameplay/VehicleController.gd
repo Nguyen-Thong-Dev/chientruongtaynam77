@@ -52,6 +52,12 @@ var _configured: bool = false
 var _applying_ap_bonus: bool = false
 var _damaged_smoke_emitted: bool = false
 
+# Stage B Armored Escort track mobility & field repair state
+var _is_immobilized: bool = false
+var _repair_elapsed: float = 0.0
+var _track_damage_triggered: bool = false
+var _last_repair_emit_progress: float = 0.0
+
 var _waypoints: Array[Vector3] = []
 var _waypoint_idx: int = 0
 var _current_speed: float = 0.0
@@ -152,6 +158,10 @@ func configure_vehicle(
 
 	is_dead = false
 	_damaged_smoke_emitted = false
+	_is_immobilized = false
+	_repair_elapsed = 0.0
+	_track_damage_triggered = false
+	_last_repair_emit_progress = 0.0
 	_current_speed = 0.0
 	_fire_cooldown = 1.0
 	_burst_shots_left = M113_MG_BURST_LEN
@@ -231,6 +241,43 @@ func get_vehicle_type() -> String:
 	return vehicle_type
 
 
+func is_immobilized() -> bool:
+	return _is_immobilized and not is_dead
+
+
+func get_repair_progress() -> float:
+	if is_dead:
+		return 0.0
+	return clampf(_repair_elapsed / maxf(GameConstants.VEHICLE_TRACK_REPAIR_SEC, 0.1), 0.0, 1.0)
+
+
+func apply_track_damage(amount: float = 0.0) -> void:
+	if is_dead:
+		return
+	_track_damage_triggered = true
+	if amount > 0.0 and is_instance_valid(damageable) and not damageable.is_dead:
+		damageable.apply_damage(
+			amount,
+			GameConstants.DamageType.EXPLOSIVE,
+			GameConstants.HitZone.TORSO,
+			global_position + Vector3(0.0, 0.55, 0.0),
+			global_position,
+			"",
+			"Track Damage"
+		)
+	if is_dead:
+		return
+	_is_immobilized = true
+	_repair_elapsed = 0.0
+	_last_repair_emit_progress = 0.0
+	_current_speed = 0.0
+	velocity.x = 0.0
+	velocity.z = 0.0
+	var eb: Node = _eb()
+	if eb != null and eb.has_signal("vehicle_mobility_changed"):
+		eb.emit_signal("vehicle_mobility_changed", vehicle_id, true, 0.0)
+
+
 # --- Physics Loop ---
 
 func _physics_process(delta: float) -> void:
@@ -257,6 +304,27 @@ func _process_waypoint_navigation(delta: float) -> void:
 		velocity.y -= GRAVITY * delta
 	elif velocity.y < 0.0:
 		velocity.y = -0.15
+
+	if _is_immobilized:
+		_current_speed = 0.0
+		velocity.x = 0.0
+		velocity.z = 0.0
+		move_and_slide()
+		var repair_dur: float = maxf(GameConstants.VEHICLE_TRACK_REPAIR_SEC, 0.1)
+		_repair_elapsed = minf(_repair_elapsed + maxf(delta, 0.0), repair_dur)
+		var prog: float = clampf(_repair_elapsed / repair_dur, 0.0, 1.0)
+		if _repair_elapsed >= repair_dur:
+			_is_immobilized = false
+			_last_repair_emit_progress = 1.0
+			var eb_done: Node = _eb()
+			if eb_done != null and eb_done.has_signal("vehicle_mobility_changed"):
+				eb_done.emit_signal("vehicle_mobility_changed", vehicle_id, false, 1.0)
+		elif prog - _last_repair_emit_progress >= 0.10:
+			_last_repair_emit_progress = prog
+			var eb_prog: Node = _eb()
+			if eb_prog != null and eb_prog.has_signal("vehicle_mobility_changed"):
+				eb_prog.emit_signal("vehicle_mobility_changed", vehicle_id, true, prog)
+		return
 
 	var want_move: bool = false
 	var target_speed: float = 0.0
@@ -633,7 +701,7 @@ func _emit_status_signal() -> void:
 
 func _on_damaged(
 	_amount: float,
-	_damage_type: int,
+	damage_type: int,
 	_hit_zone: int,
 	world_pos: Vector3,
 	attacker_pos: Vector3,
@@ -668,6 +736,19 @@ func _on_damaged(
 
 	_emit_status_signal()
 
+	var is_heavy_track_hit: bool = (
+		damage_type == GameConstants.DamageType.EXPLOSIVE
+		or damage_type == GameConstants.DamageType.ARMOR_PIERCING
+		or damage_type == GameConstants.DamageType.ARTILLERY
+	)
+	if (
+		not _track_damage_triggered
+		and not _is_immobilized
+		and is_heavy_track_hit
+		and get_hp_ratio() <= GameConstants.VEHICLE_TRACK_DAMAGE_HP_RATIO
+	):
+		apply_track_damage(0.0)
+
 	if not _damaged_smoke_emitted and get_hp_ratio() <= 0.45:
 		_damaged_smoke_emitted = true
 		var eb: Node = _eb()
@@ -679,6 +760,8 @@ func _on_died(attacker_name: String, weapon_name: String, _is_headshot: bool, _w
 	if is_dead:
 		return
 	is_dead = true
+	_is_immobilized = false
+	_repair_elapsed = 0.0
 	velocity = Vector3.ZERO
 	_current_speed = 0.0
 	_current_target = null

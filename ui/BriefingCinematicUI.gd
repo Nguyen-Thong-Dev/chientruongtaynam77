@@ -8,6 +8,7 @@ extends Control
 signal briefing_confirmed(chapter_id: String)
 signal back_to_menu_requested()
 signal reload_checkpoint_requested()
+signal watch_motion_briefing_requested(chapter_id: String)
 
 const KEY_ART_PATH: String = "res://assets/textures/key_art_banner.png"
 const MIN_SAFE_PAD_X: float = 32.0
@@ -93,6 +94,7 @@ class RankMedallion extends Control:
 
 var _current_chapter_id: String = "ch01_xa_mat_1977"
 var _next_chapter_id: String = ""
+var _has_motion_briefing: bool = false
 
 var _margin_root: MarginContainer = null
 var _briefing_root: PanelContainer = null
@@ -105,6 +107,7 @@ var _lbl_brief_title: Label = null
 var _lbl_brief_subtitle: Label = null
 var _brief_paragraphs_box: VBoxContainer = null
 var _lbl_player_loadout_tag: Label = null
+var _btn_watch_motion: Button = null
 
 # After-Action UI References
 var _aar_top_accent: ColorRect = null
@@ -150,6 +153,14 @@ func _input(event: InputEvent) -> void:
 
 func get_reload_checkpoint_button() -> Button:
 	return _btn_reload_checkpoint
+
+
+func get_watch_briefing_button() -> Button:
+	return _btn_watch_motion
+
+
+func has_motion_briefing() -> bool:
+	return _has_motion_briefing
 
 
 func show_briefing(chapter_data: Dictionary) -> void:
@@ -204,6 +215,10 @@ func show_briefing(chapter_data: Dictionary) -> void:
 			sec = str(sv).to_upper()
 	if is_instance_valid(_lbl_player_loadout_tag):
 		_lbl_player_loadout_tag.text = "Xung kích // %s + %s" % [prim, sec]
+
+	_has_motion_briefing = _detect_motion_briefing(chapter_data, _current_chapter_id)
+	if is_instance_valid(_btn_watch_motion):
+		_btn_watch_motion.visible = _has_motion_briefing
 
 	if is_instance_valid(_briefing_root):
 		_briefing_root.visible = true
@@ -453,7 +468,13 @@ func _build_briefing_panel(parent: Control) -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_row.add_child(spacer)
 
-	var btn_confirm: Button = _create_button("TRIỂN KHAI NGAY", Vector2(246.0, 44.0), true)
+	_btn_watch_motion = _create_button("XEM TÓM LƯỢC ĐIỆN ẢNH", Vector2(226.0, 44.0), false)
+	_btn_watch_motion.name = "BtnWatchMotionBriefing"
+	_btn_watch_motion.visible = false
+	_btn_watch_motion.pressed.connect(_on_watch_motion_briefing_pressed)
+	btn_row.add_child(_btn_watch_motion)
+
+	var btn_confirm: Button = _create_button("TRIỂN KHAI NGAY", Vector2(230.0, 44.0), true)
 	btn_confirm.pressed.connect(_on_deploy_confirmed)
 	btn_row.add_child(btn_confirm)
 
@@ -652,6 +673,26 @@ func _on_deploy_confirmed() -> void:
 	_play_ui_click()
 	hide_overlay()
 	briefing_confirmed.emit(_current_chapter_id)
+
+
+func _on_watch_motion_briefing_pressed() -> void:
+	_play_ui_click()
+	hide_overlay()
+	watch_motion_briefing_requested.emit(_current_chapter_id)
+
+
+func _detect_motion_briefing(chapter_data: Dictionary, chapter_id: String) -> bool:
+	var mb_v: Variant = chapter_data.get("motion_briefing", null)
+	if mb_v is Dictionary and not (mb_v as Dictionary).is_empty():
+		return true
+	var cat: Node = _catalog()
+	if cat != null and cat.has_method("get_chapter_stage_b_manifest"):
+		var mf_v: Variant = cat.call("get_chapter_stage_b_manifest", chapter_id)
+		if mf_v is Dictionary:
+			var mf_mb: Variant = (mf_v as Dictionary).get("motion_briefing", null)
+			if mf_mb is Dictionary and not (mf_mb as Dictionary).is_empty():
+				return true
+	return false
 
 
 func _on_next_chapter_pressed() -> void:

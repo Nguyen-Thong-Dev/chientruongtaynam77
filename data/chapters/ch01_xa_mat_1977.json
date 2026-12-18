@@ -1,324 +1,1453 @@
 {
 	"chapter_id": "ch01_xa_mat_1977",
 	"chapter_number": 1,
-	"date_label": "24/09/1977",
-	"location_label": "CHỐT BIÊN PHÒNG XA MÁT — TÂN BIÊN, TÂY NINH",
+	"date_label": "24–25/09/1977",
+	"location_label": "CHỐT BIÊN PHÒNG XA MÁT — TÂN LẬP, TÂN BIÊN, TÂY NINH",
 	"title": "ĐÊM XA MÁT",
 	"subtitle": "Giữ vững cửa khẩu biên giới Tây Ninh giữa màn mưa đêm tập kích",
+	"stage_b_pack_id": "pack_ch01_xa_mat",
+	"next_chapter_id": "ch02_lo_go_1977",
+	"geo_anchor": {
+		"lat": 11.57,
+		"lon": 105.87,
+		"asl_range_m": [20.0, 34.0]
+	},
 	"briefing_paragraphs": [
-		"Đêm 24 tháng 9 năm 1977, lợi dụng cơn mưa rừng tây nam tầm tã, nhiều toán quân Pol Pot bất ngờ vượt biên giới tập kích vào khu vực cửa khẩu và chốt biên phòng Xa Mát thuộc huyện Tân Biên, tỉnh Tây Ninh.",
-		"Giữa ánh trăng mờ xuyên qua màn mưa đêm rừng biên giới, Tiểu đội 3 'Bão Lửa' nhận lệnh khẩn cấp bám giữ tuyến bao cát phía nam, đẩy lùi mũi xung phong đầu tiên và không để địch chọc thủng trục lộ biên giới.",
-		"Sau khi bẻ gãy đợt tập kích, tổ xung kích phải sử dụng hỏa lực B41 đánh sập tháp canh quan sát mà địch vừa chiếm giữ, rồi tiến lên giành lại cột cờ biên giới phía bắc chốt Xa Mát."
+		"Đêm 24 rạng sáng 25 tháng 9 năm 1977, lợi dụng cơn mưa rừng gió mùa Tây Nam tầm tã ngay sát Trung Thu, 9 sư đoàn chủ lực Khmer Đỏ đồng loạt tập kích 5 tỉnh biên giới Tây Nam; riêng hướng Tây Ninh có 4 sư đoàn tràn vào Tân Biên, Bến Cầu và Châu Thành.",
+		"Đường dây hữu tuyến về Đồn Biên phòng Xa Mát (CANDVT) bị địch cắt đứt. Tiểu đội 3 'Bão Lửa' nhận lệnh hỏa tốc cơ động bằng xe tải dọc Đường 22B lên bìa rừng phía nam, bám tuyến giao thông hào chữ chi chặn mũi xung phong đầu tiên và quét sạch quân địch ẩn nấp trong xóm nhà sàn Tân Lập.",
+		"Từ ngã ba cổng chốt 1977, tổ xung kích phải vô hiệu hóa ổ đại liên DShK 12.7mm, dùng B41 hoặc bắn nổ thùng nhiên liệu đánh sập tháp canh gỗ, đột kích hệ thống lô cốt chữ A nội đồn và chiếm lại sân Cột cờ Xa Mát để bảo vệ DUNG-33 cứu thương chiến sĩ biên phòng."
 	],
 	"default_loadout": {
 		"primary": "akm",
 		"secondary": "b41"
 	},
 	"terrain": {
-		"size": [180.0, 220.0],
+		"size": [240.0, 620.0],
+		"x_min": -120.0,
+		"x_max": 120.0,
+		"z_min": -490.0,
+		"z_max": 130.0,
+		"center_z": -180.0,
+		"origin_z": -180.0,
 		"height_amp": 3.4,
 		"has_river": false,
 		"river_z": 0.0,
 		"river_width": 0.0,
-		"road_width": 14.0,
-		"biome": "monsoon_outpost"
+		"road_width": 8.0,
+		"biome": "monsoon_outpost",
+		"dem_rel_path": "dem/ch01_xa_mat_dem.json",
+		"road_spline": [
+			[4.0, 80.0],
+			[-2.0, 20.0],
+			[-18.0, -60.0],
+			[-10.0, -130.0],
+			[16.0, -210.0],
+			[12.0, -295.0],
+			[2.0, -370.0],
+			[0.0, -445.0]
+		],
+		"horizon_landmark": {
+			"name": "Nui Ba Den",
+			"azimuth_rad": 2.155,
+			"azimuth_deg": 123.44,
+			"distance_km": 39.72,
+			"peak_m": 986,
+			"ring_radius_m": 510.0,
+			"peak_elev_deg": 3.2,
+			"flatten_north_west": true
+		},
+		"trenches": [
+			{
+				"x_min": -26.0,
+				"x_max": -6.5,
+				"z_base": 32.0,
+				"zig_amp": 2.1,
+				"zig_freq": 0.36,
+				"phase": 0.4
+			},
+			{
+				"x_min": 5.5,
+				"x_max": 24.0,
+				"z_base": 31.0,
+				"zig_amp": 1.9,
+				"zig_freq": 0.34,
+				"phase": 1.7
+			},
+			{
+				"x_min": -14.0,
+				"x_max": 6.0,
+				"z_base": -302.0,
+				"zig_amp": 2.2,
+				"zig_freq": 0.32,
+				"phase": 0.9
+			},
+			{
+				"x_min": 21.0,
+				"x_max": 36.0,
+				"z_base": -308.0,
+				"zig_amp": 1.8,
+				"zig_freq": 0.35,
+				"phase": 2.3
+			}
+		]
 	},
-	"player_spawn": [0.0, 0.0, 48.0],
+	"player_spawn": [-1.5, 0.0, 34.0],
 	"squad_spawns": [
-		[-3.2, 0.0, 50.5],
-		[3.2, 0.0, 50.5],
-		[0.0, 0.0, 52.2]
+		[-4.8, 0.0, 36.2],
+		[2.6, 0.0, 36.0],
+		[-0.5, 0.0, 37.8]
 	],
 	"destructibles": [
 		{
 			"id": "sb_xamat_01",
 			"type": "sandbag_wall",
-			"pos": [-3.6, 0.0, 39.5],
+			"pos": [-4.2, 0.0, 27.5],
 			"rot_y": 8.0
-		},
-		{
-			"id": "sb_xamat_02",
-			"type": "sandbag_wall",
-			"pos": [3.6, 0.0, 39.5],
-			"rot_y": -8.0
-		},
-		{
-			"id": "sb_xamat_03",
-			"type": "sandbag_wall",
-			"pos": [-4.2, 0.0, 19.0],
-			"rot_y": 14.0
-		},
-		{
-			"id": "sb_xamat_04",
-			"type": "sandbag_wall",
-			"pos": [4.5, 0.0, 17.5],
-			"rot_y": -12.0
 		},
 		{
 			"id": "barrel_xamat_01",
 			"type": "fuel_barrel",
-			"pos": [-2.2, 0.0, 18.2],
-			"rot_y": 0.0
+			"pos": [3.8, 0.0, 14.5],
+			"rot_y": 15.0
 		},
 		{
 			"id": "barrel_xamat_02",
 			"type": "fuel_barrel",
-			"pos": [-1.2, 0.0, 17.8],
-			"rot_y": 35.0
+			"pos": [-12.5, 0.0, -64.0],
+			"rot_y": 28.0
 		},
 		{
 			"id": "dshk_xamat_01",
 			"type": "dshk_nest",
-			"pos": [-7.5, 0.0, -15.5],
+			"pos": [4.5, 0.0, -206.0],
 			"rot_y": 168.0
 		},
 		{
 			"id": "tower_xamat_01",
 			"type": "watchtower",
-			"pos": [6.5, 0.0, -18.0],
-			"rot_y": 165.0
+			"pos": [27.5, 0.0, -212.0],
+			"rot_y": 162.0
 		},
 		{
-			"id": "barrel_xamat_03",
+			"id": "barrel_tower_01",
 			"type": "fuel_barrel",
-			"pos": [4.2, 0.0, -16.8],
-			"rot_y": 15.0
-		},
-		{
-			"id": "sb_xamat_05",
-			"type": "sandbag_wall",
-			"pos": [-1.5, 0.0, -13.0],
-			"rot_y": 0.0
-		},
-		{
-			"id": "sb_xamat_06",
-			"type": "sandbag_wall",
-			"pos": [4.8, 0.0, -25.5],
-			"rot_y": -18.0
+			"pos": [25.0, 0.0, -210.5],
+			"rot_y": 12.0
 		},
 		{
 			"id": "bunker_xamat_01",
 			"type": "bunker_log",
-			"pos": [-8.5, 0.0, -49.0],
-			"rot_y": 160.0
-		},
-		{
-			"id": "sb_xamat_07",
-			"type": "sandbag_wall",
-			"pos": [4.5, 0.0, -44.0],
-			"rot_y": -15.0
+			"pos": [-5.5, 0.0, -305.0],
+			"rot_y": 164.0
 		},
 		{
 			"id": "barrel_xamat_04",
 			"type": "fuel_barrel",
-			"pos": [-5.2, 0.0, -47.2],
+			"pos": [-2.2, 0.0, -303.0],
 			"rot_y": 40.0
+		},
+		{
+			"id": "dshk_xamat_02",
+			"type": "dshk_nest",
+			"pos": [14.5, 0.0, -408.0],
+			"rot_y": 172.0
+		},
+		{
+			"id": "barrel_xamat_05",
+			"type": "fuel_barrel",
+			"pos": [11.8, 0.0, -406.5],
+			"rot_y": 24.0
+		}
+	],
+	"enterable_structures": [
+		{
+			"id": "ch01_s2_stilt_west",
+			"type": "stilt_house_enterable",
+			"pos": [-28.5, 0.0, -56.0],
+			"rot_y": -75.0
+		},
+		{
+			"id": "ch01_s2_stilt_east",
+			"type": "stilt_house_enterable",
+			"pos": [-4.5, 0.0, -88.0],
+			"rot_y": 65.0
+		},
+		{
+			"id": "ch01_s3_stilt_west",
+			"type": "stilt_house_enterable",
+			"pos": [-4.0, 0.0, -172.0],
+			"rot_y": -45.0
+		},
+		{
+			"id": "ch01_s4_bunker_aframe",
+			"type": "bunker_aframe_enterable",
+			"pos": [16.0, 0.0, -296.0],
+			"rot_y": 175.0
+		},
+		{
+			"id": "ch01_s4_stilt_east",
+			"type": "stilt_house_enterable",
+			"pos": [29.0, 0.0, -318.0],
+			"rot_y": 115.0
+		},
+		{
+			"id": "ch01_s5_bunker_aframe",
+			"type": "bunker_aframe_enterable",
+			"pos": [-14.0, 0.0, -412.0],
+			"rot_y": -12.0
 		}
 	],
 	"static_props": [
 		{
-			"model": "res://assets/models/env/stilt_house.glb",
-			"pos": [-15.5, 0.0, 32.0],
-			"rot_y": 82.0,
-			"collider": [5.8, 4.6, 4.4]
+			"id": "prop_truck_1977",
+			"dlc_rel_path": "models/truck_cargo_1977_static.glb",
+			"fallback_model": "res://assets/models/env/bunker_log.glb",
+			"model": "res://assets/models/env/bunker_log.glb",
+			"pos": [-1.8, 0.0, 78.0],
+			"rot_y": 180.0,
+			"collider": [2.4, 2.85, 6.6],
+			"surface_material": "metal"
 		},
 		{
-			"model": "res://assets/models/env/stilt_house.glb",
-			"pos": [16.0, 0.0, 24.0],
-			"rot_y": -78.0,
-			"collider": [5.8, 4.6, 4.4]
+			"id": "prop_border_gate_1977",
+			"dlc_rel_path": "models/border_gate_1977.glb",
+			"fallback_model": "res://assets/models/env/barbed_wire.glb",
+			"model": "res://assets/models/env/barbed_wire.glb",
+			"pos": [14.4, 0.0, -244.0],
+			"rot_y": 4.0,
+			"walkable_arch": true,
+			"arch_width": 8.6,
+			"collider": [1.4, 3.8, 1.4],
+			"surface_material": "wood"
 		},
 		{
-			"model": "res://assets/models/env/brick_wall_breached.glb",
-			"pos": [10.5, 0.0, 8.0],
-			"rot_y": -25.0,
-			"collider": [3.6, 2.2, 0.55]
-		},
-		{
-			"model": "res://assets/models/env/stilt_house.glb",
-			"pos": [-16.5, 0.0, -4.0],
-			"rot_y": 95.0,
-			"collider": [5.8, 4.6, 4.4]
-		},
-		{
-			"model": "res://assets/models/env/stilt_house.glb",
-			"pos": [17.0, 0.0, -26.0],
-			"rot_y": -90.0,
-			"collider": [5.8, 4.6, 4.4]
-		},
-		{
-			"model": "res://assets/models/env/pagoda_gate.glb",
-			"pos": [0.0, 0.0, -34.0],
+			"id": "prop_flagpole_xamat",
+			"dlc_rel_path": "models/flagpole_xamat_1977.glb",
+			"fallback_model": "res://assets/models/env/sandbag_wall_intact.glb",
+			"model": "res://assets/models/env/sandbag_wall_intact.glb",
+			"pos": [0.0, 0.0, -412.0],
 			"rot_y": 0.0,
-			"collider": [6.2, 6.0, 1.35]
+			"collider": [1.0, 7.6, 1.0],
+			"surface_material": "metal"
 		},
 		{
-			"model": "res://assets/models/env/stilt_house.glb",
-			"pos": [-15.5, 0.0, -56.0],
-			"rot_y": 65.0,
-			"collider": [5.8, 4.6, 4.4]
+			"id": "prop_milestone_s1",
+			"dlc_rel_path": "models/border_milestone_1977.glb",
+			"fallback_model": "res://assets/models/env/boulder_cliff.glb",
+			"model": "res://assets/models/env/boulder_cliff.glb",
+			"pos": [6.8, 0.0, 26.0],
+			"rot_y": -15.0,
+			"collider": [1.2, 1.25, 0.7],
+			"surface_material": "rock"
 		},
 		{
+			"id": "prop_milestone_s5",
+			"dlc_rel_path": "models/border_milestone_1977.glb",
+			"fallback_model": "res://assets/models/env/boulder_cliff.glb",
+			"model": "res://assets/models/env/boulder_cliff.glb",
+			"pos": [0.0, 0.0, -438.0],
+			"rot_y": 0.0,
+			"collider": [1.2, 1.25, 0.7],
+			"surface_material": "rock"
+		},
+		{
+			"id": "prop_microprops_s1",
+			"dlc_rel_path": "models/xamat_microprops_atlas.glb",
+			"fallback_model": "res://assets/models/env/crate_ammo.glb",
+			"model": "res://assets/models/env/crate_ammo.glb",
+			"pos": [-6.5, 0.0, 32.5],
+			"rot_y": 14.0,
+			"collider": [0.9, 1.4, 0.7],
+			"surface_material": "wood"
+		},
+		{
+			"id": "prop_microprops_s2",
+			"dlc_rel_path": "models/xamat_microprops_atlas.glb",
+			"fallback_model": "res://assets/models/env/crate_ammo.glb",
+			"model": "res://assets/models/env/crate_ammo.glb",
+			"pos": [-16.0, 0.0, -70.0],
+			"rot_y": -32.0,
+			"collider": [0.9, 1.4, 0.7],
+			"surface_material": "wood"
+		},
+		{
+			"id": "prop_microprops_s5",
+			"dlc_rel_path": "models/xamat_microprops_atlas.glb",
+			"fallback_model": "res://assets/models/env/crate_ammo.glb",
+			"model": "res://assets/models/env/crate_ammo.glb",
+			"pos": [8.5, 0.0, -407.0],
+			"rot_y": 24.0,
+			"collider": [0.9, 1.4, 0.7],
+			"surface_material": "wood"
+		},
+		{
+			"id": "prop_medic_notebook_s5",
+			"dlc_rel_path": "models/prop_medic_notebook.glb",
+			"fallback_model": "res://assets/models/env/crate_ammo.glb",
+			"model": "res://assets/models/env/crate_ammo.glb",
+			"pos": [1.4, 0.58, -410.2],
+			"rot_y": 18.0,
+			"collider": [0.4, 0.4, 0.4],
+			"surface_material": "wood"
+		},
+		{
+			"id": "prop_s1_guard_shack",
 			"model": "res://assets/models/env/stilt_house.glb",
-			"pos": [14.5, 0.0, -55.0],
-			"rot_y": -68.0,
-			"collider": [5.8, 4.6, 4.4]
+			"pos": [-14.5, 0.0, 32.0],
+			"rot_y": 82.0,
+			"collider": [5.8, 4.6, 4.4],
+			"surface_material": "wood"
+		},
+		{
+			"id": "prop_s2_burning_house_east",
+			"model": "res://assets/models/env/stilt_house.glb",
+			"pos": [22.0, 0.0, -72.0],
+			"rot_y": -78.0,
+			"collider": [5.8, 4.6, 4.4],
+			"surface_material": "wood",
+			"ambient_fire_glow": {
+				"pos": [22.0, 2.2, -72.0],
+				"color_hex": "#FF6A24",
+				"energy": 2.4,
+				"radius": 18.0
+			}
+		},
+		{
+			"id": "prop_s2_brick_01",
+			"model": "res://assets/models/env/brick_wall_breached.glb",
+			"pos": [-20.5, 0.0, -40.0],
+			"rot_y": 18.0,
+			"collider": [3.6, 2.2, 0.55],
+			"surface_material": "brick"
+		},
+		{
+			"id": "prop_s2_brick_02",
+			"model": "res://assets/models/env/brick_wall_breached.glb",
+			"pos": [-8.0, 0.0, -104.0],
+			"rot_y": -22.0,
+			"collider": [3.6, 2.2, 0.55],
+			"surface_material": "brick"
+		},
+		{
+			"id": "prop_s4_brick_01",
+			"model": "res://assets/models/env/brick_wall_breached.glb",
+			"pos": [8.5, 0.0, -278.0],
+			"rot_y": 14.0,
+			"collider": [3.6, 2.2, 0.55],
+			"surface_material": "brick"
+		},
+		{
+			"id": "prop_s4_brick_02",
+			"model": "res://assets/models/env/brick_wall_breached.glb",
+			"pos": [18.5, 0.0, -330.0],
+			"rot_y": -16.0,
+			"collider": [3.6, 2.2, 0.55],
+			"surface_material": "brick"
+		},
+		{
+			"id": "prop_sb_s1_02",
+			"model": "res://assets/models/env/sandbag_wall_intact.glb",
+			"pos": [3.2, 0.0, 27.5],
+			"rot_y": -8.0,
+			"collider": [3.2, 1.25, 0.85],
+			"surface_material": "sandbag"
+		},
+		{
+			"id": "prop_sb_s1_03",
+			"model": "res://assets/models/env/sandbag_wall_intact.glb",
+			"pos": [-5.2, 0.0, 14.0],
+			"rot_y": 14.0,
+			"collider": [3.2, 1.25, 0.85],
+			"surface_material": "sandbag"
+		},
+		{
+			"id": "prop_sb_s1_04",
+			"model": "res://assets/models/env/sandbag_wall_intact.glb",
+			"pos": [4.5, 0.0, 2.0],
+			"rot_y": -12.0,
+			"collider": [3.2, 1.25, 0.85],
+			"surface_material": "sandbag"
+		},
+		{
+			"id": "prop_sb_s2_01",
+			"model": "res://assets/models/env/sandbag_wall_intact.glb",
+			"pos": [-11.5, 0.0, -36.0],
+			"rot_y": 16.0,
+			"collider": [3.2, 1.25, 0.85],
+			"surface_material": "sandbag"
+		},
+		{
+			"id": "prop_sb_s2_02",
+			"model": "res://assets/models/env/sandbag_wall_intact.glb",
+			"pos": [-21.5, 0.0, -76.0],
+			"rot_y": -10.0,
+			"collider": [3.2, 1.25, 0.85],
+			"surface_material": "sandbag"
+		},
+		{
+			"id": "prop_sb_s2_03",
+			"model": "res://assets/models/env/sandbag_wall_intact.glb",
+			"pos": [-12.5, 0.0, -118.0],
+			"rot_y": 8.0,
+			"collider": [3.2, 1.25, 0.85],
+			"surface_material": "sandbag"
+		},
+		{
+			"id": "prop_sb_s3_01",
+			"model": "res://assets/models/env/sandbag_wall_intact.glb",
+			"pos": [-2.5, 0.0, -152.0],
+			"rot_y": -14.0,
+			"collider": [3.2, 1.25, 0.85],
+			"surface_material": "sandbag"
+		},
+		{
+			"id": "prop_sb_s3_02",
+			"model": "res://assets/models/env/sandbag_wall_intact.glb",
+			"pos": [8.0, 0.0, -184.0],
+			"rot_y": 12.0,
+			"collider": [3.2, 1.25, 0.85],
+			"surface_material": "sandbag"
+		},
+		{
+			"id": "prop_sb_s3_03",
+			"model": "res://assets/models/env/sandbag_wall_intact.glb",
+			"pos": [18.5, 0.0, -200.0],
+			"rot_y": -10.0,
+			"collider": [3.2, 1.25, 0.85],
+			"surface_material": "sandbag"
+		},
+		{
+			"id": "prop_sb_s3_04",
+			"model": "res://assets/models/env/sandbag_wall_intact.glb",
+			"pos": [9.5, 0.0, -230.0],
+			"rot_y": 10.0,
+			"collider": [3.2, 1.25, 0.85],
+			"surface_material": "sandbag"
+		},
+		{
+			"id": "prop_sb_s4_01",
+			"model": "res://assets/models/env/sandbag_wall_intact.glb",
+			"pos": [15.0, 0.0, -264.0],
+			"rot_y": -8.0,
+			"collider": [3.2, 1.25, 0.85],
+			"surface_material": "sandbag"
+		},
+		{
+			"id": "prop_sb_s4_02",
+			"model": "res://assets/models/env/sandbag_wall_intact.glb",
+			"pos": [6.5, 0.0, -296.0],
+			"rot_y": 14.0,
+			"collider": [3.2, 1.25, 0.85],
+			"surface_material": "sandbag"
+		},
+		{
+			"id": "prop_sb_s4_03",
+			"model": "res://assets/models/env/sandbag_wall_intact.glb",
+			"pos": [12.0, 0.0, -322.0],
+			"rot_y": -12.0,
+			"collider": [3.2, 1.25, 0.85],
+			"surface_material": "sandbag"
+		},
+		{
+			"id": "prop_sb_s5_01",
+			"model": "res://assets/models/env/sandbag_wall_intact.glb",
+			"pos": [-4.5, 0.0, -396.0],
+			"rot_y": 12.0,
+			"collider": [3.2, 1.25, 0.85],
+			"surface_material": "sandbag"
+		},
+		{
+			"id": "prop_sb_s5_02",
+			"model": "res://assets/models/env/sandbag_wall_intact.glb",
+			"pos": [5.5, 0.0, -396.0],
+			"rot_y": -12.0,
+			"collider": [3.2, 1.25, 0.85],
+			"surface_material": "sandbag"
+		},
+		{
+			"id": "prop_sb_s5_03",
+			"model": "res://assets/models/env/sandbag_wall_intact.glb",
+			"pos": [-3.5, 0.0, -419.0],
+			"rot_y": 6.0,
+			"collider": [3.2, 1.25, 0.85],
+			"surface_material": "sandbag"
+		},
+		{
+			"id": "prop_sb_s5_04",
+			"model": "res://assets/models/env/sandbag_wall_intact.glb",
+			"pos": [4.5, 0.0, -419.0],
+			"rot_y": -6.0,
+			"collider": [3.2, 1.25, 0.85],
+			"surface_material": "sandbag"
 		}
 	],
 	"foliage": {
 		"seed": 19770924,
-		"dipterocarp_count": 38,
-		"palm_count": 16,
-		"bamboo_count": 32,
-		"clearing_radius_x": 14.5
+		"dipterocarp_count": 68,
+		"palm_count": 2,
+		"bamboo_count": 42,
+		"clearing_radius_x": 10.5
 	},
 	"ammo_crates": [
-		[4.2, 0.0, 41.5],
-		[-4.8, 0.0, 4.0],
-		[4.8, 0.0, -29.0]
+		[3.5, 0.0, 31.0],
+		[-13.5, 0.0, -122.0],
+		[1.5, 0.0, -166.0],
+		[5.0, 0.0, -340.0],
+		[-2.5, 0.0, -394.0]
 	],
 	"vehicles": [],
+	"occluders": [
+		{
+			"id": "occ_ch01_01",
+			"pos": [-4.0, 0.0, -22.0],
+			"size": [72.0, 9.0, 2.5],
+			"rot_y_deg": 12.0,
+			"sector_index": 0
+		},
+		{
+			"id": "occ_ch01_02",
+			"pos": [-8.0, 0.0, -132.0],
+			"size": [76.0, 9.5, 2.5],
+			"rot_y_deg": -14.0,
+			"sector_index": 1
+		},
+		{
+			"id": "occ_ch01_03",
+			"pos": [14.4, 0.0, -244.0],
+			"size": [74.0, 9.0, 2.5],
+			"rot_y_deg": 4.0,
+			"sector_index": 2
+		},
+		{
+			"id": "occ_ch01_04",
+			"pos": [4.0, 0.0, -348.0],
+			"size": [76.0, 9.0, 2.5],
+			"rot_y_deg": 0.0,
+			"sector_index": 3
+		}
+	],
+	"checkpoints": [
+		{
+			"id": "cp_ch01_01",
+			"sector_index": 0,
+			"objective_index": 0,
+			"label_vi": "TUYẾN HÀO CHỮ CHI NAM",
+			"pos": [-3.0, 0.0, 32.0],
+			"yaw_deg": 0.0
+		},
+		{
+			"id": "cp_ch01_02",
+			"sector_index": 1,
+			"objective_index": 0,
+			"label_vi": "XÓM NHÀ SÀN 22B",
+			"pos": [-11.0, 0.0, -124.0],
+			"yaw_deg": -18.0
+		},
+		{
+			"id": "cp_ch01_03",
+			"sector_index": 2,
+			"objective_index": 1,
+			"label_vi": "NGÃ BA THÁP CANH",
+			"pos": [12.0, 0.0, -238.0],
+			"yaw_deg": 6.0
+		},
+		{
+			"id": "cp_ch01_04",
+			"sector_index": 3,
+			"objective_index": 2,
+			"label_vi": "CÔNG SỰ NỘI ĐỒN",
+			"pos": [3.0, 0.0, -342.0],
+			"yaw_deg": 5.0
+		},
+		{
+			"id": "cp_ch01_05",
+			"sector_index": 4,
+			"objective_index": 3,
+			"label_vi": "TỬ THỦ CỘT CỜ XA MÁT",
+			"pos": [0.0, 0.0, -396.0],
+			"yaw_deg": 0.0
+		}
+	],
+	"sectors": [
+		{
+			"id": "sec_ch01_01",
+			"index": 0,
+			"title_vi": "BÌA RỪNG NAM & HÀO CHỮ CHI 22B",
+			"z_min": -20.0,
+			"z_max": 80.0,
+			"trigger_z": 80.0,
+			"sightline_cap_m": 95.0,
+			"enemy_cap": 12,
+			"checkpoint_id": "cp_ch01_01",
+			"supply_pos": [3.5, 0.0, 31.0],
+			"enemy_spawns": [
+				{"id": "ch01_s1_e1", "archetype": "kr_rifleman", "pos": [-6.5, 0.0, 14.5]},
+				{"id": "ch01_s1_e2", "archetype": "kr_rifleman", "pos": [1.0, 0.0, 12.0]},
+				{"id": "ch01_s1_e3", "archetype": "kr_rifleman", "pos": [6.2, 0.0, 11.0]},
+				{"id": "ch01_s1_e4", "archetype": "kr_rpd", "pos": [-9.5, 0.0, 6.0]},
+				{"id": "ch01_s1_e5", "archetype": "kr_officer", "pos": [3.5, 0.0, 3.0]},
+				{"id": "ch01_s1_e6", "archetype": "kr_rifleman", "pos": [-3.0, 0.0, -2.5]},
+				{"id": "ch01_s1_e7", "archetype": "kr_rifleman", "pos": [7.5, 0.0, -5.0]},
+				{"id": "ch01_s1_e8", "archetype": "kr_rpd", "pos": [-6.0, 0.0, -10.5]},
+				{"id": "ch01_s1_e9", "archetype": "kr_rifleman", "pos": [2.0, 0.0, -13.0]},
+				{"id": "ch01_s1_e10", "archetype": "kr_rifleman", "pos": [-11.0, 0.0, -15.5]}
+			]
+		},
+		{
+			"id": "sec_ch01_02",
+			"index": 1,
+			"title_vi": "XÓM NHÀ SÀN TÂN LẬP",
+			"z_min": -130.0,
+			"z_max": -20.0,
+			"trigger_z": -20.0,
+			"sightline_cap_m": 105.0,
+			"enemy_cap": 12,
+			"checkpoint_id": "cp_ch01_02",
+			"supply_pos": [-13.5, 0.0, -122.0],
+			"enemy_spawns": [
+				{"id": "ch01_s2_e1", "archetype": "kr_rifleman", "pos": [-18.0, 0.0, -38.0]},
+				{"id": "ch01_s2_e2", "archetype": "kr_rifleman", "pos": [-10.0, 0.0, -48.0]},
+				{"id": "ch01_s2_e3", "archetype": "kr_rpd", "pos": [-27.5, 1.45, -56.0]},
+				{"id": "ch01_s2_e4", "archetype": "kr_rifleman", "pos": [-19.5, 0.0, -64.0]},
+				{"id": "ch01_s2_e5", "archetype": "kr_officer", "pos": [-13.5, 0.0, -76.0]},
+				{"id": "ch01_s2_e6", "archetype": "kr_rifleman", "pos": [-4.5, 1.45, -88.0]},
+				{"id": "ch01_s2_e7", "archetype": "kr_rpd", "pos": [-17.0, 0.0, -96.0]},
+				{"id": "ch01_s2_e8", "archetype": "kr_rifleman", "pos": [-8.5, 0.0, -106.0]},
+				{"id": "ch01_s2_e9", "archetype": "kr_rifleman", "pos": [-14.0, 0.0, -114.0]},
+				{"id": "ch01_s2_e10", "archetype": "kr_officer", "pos": [-9.5, 0.0, -120.0]}
+			]
+		},
+		{
+			"id": "sec_ch01_03",
+			"index": 2,
+			"title_vi": "CỬA NGÕ KIỂM SOÁT — DShK & THÁP CANH",
+			"z_min": -245.0,
+			"z_max": -130.0,
+			"trigger_z": -130.0,
+			"sightline_cap_m": 120.0,
+			"enemy_cap": 14,
+			"checkpoint_id": "cp_ch01_03",
+			"supply_pos": [1.5, 0.0, -166.0],
+			"enemy_spawns": [
+				{"id": "ch01_s3_e1", "archetype": "kr_rifleman", "pos": [-4.5, 0.0, -150.0]},
+				{"id": "ch01_s3_e2", "archetype": "kr_rifleman", "pos": [6.0, 0.0, -162.0]},
+				{"id": "ch01_s3_e3", "archetype": "kr_rpd", "pos": [-3.5, 1.45, -172.0]},
+				{"id": "ch01_s3_e4", "archetype": "kr_rifleman", "pos": [11.0, 0.0, -182.0]},
+				{"id": "ch01_s3_e5", "archetype": "kr_rifleman", "pos": [18.5, 0.0, -194.0]},
+				{"id": "ch01_s3_e6", "archetype": "kr_dshk_gunner", "pos": [4.5, 0.0, -207.2]},
+				{"id": "ch01_s3_e7", "archetype": "kr_rpd", "pos": [21.0, 0.0, -208.0]},
+				{"id": "ch01_s3_e8", "archetype": "kr_b40", "pos": [25.5, 0.0, -218.0]},
+				{"id": "ch01_s3_e9", "archetype": "kr_officer", "pos": [14.0, 0.0, -222.0]},
+				{"id": "ch01_s3_e10", "archetype": "kr_rifleman", "pos": [8.5, 0.0, -228.0]},
+				{"id": "ch01_s3_e11", "archetype": "kr_rifleman", "pos": [19.5, 0.0, -234.0]},
+				{"id": "ch01_s3_e12", "archetype": "kr_rifleman", "pos": [13.5, 0.0, -240.0]}
+			]
+		},
+		{
+			"id": "sec_ch01_04",
+			"index": 3,
+			"title_vi": "LÔ CỐT CHỮ A & GIAO THÔNG HÀO NỘI ĐỒN",
+			"z_min": -350.0,
+			"z_max": -245.0,
+			"trigger_z": -245.0,
+			"sightline_cap_m": 110.0,
+			"enemy_cap": 13,
+			"checkpoint_id": "cp_ch01_04",
+			"supply_pos": [5.0, 0.0, -340.0],
+			"enemy_spawns": [
+				{"id": "ch01_s4_e1", "archetype": "kr_rifleman", "pos": [14.5, 0.0, -262.0]},
+				{"id": "ch01_s4_e2", "archetype": "kr_rifleman", "pos": [6.0, 0.0, -274.0]},
+				{"id": "ch01_s4_e3", "archetype": "kr_rpd", "pos": [16.0, 0.1, -296.0]},
+				{"id": "ch01_s4_e4", "archetype": "kr_rifleman", "pos": [8.5, 0.0, -294.0]},
+				{"id": "ch01_s4_e5", "archetype": "kr_rpd", "pos": [-5.0, 0.0, -307.0]},
+				{"id": "ch01_s4_e6", "archetype": "kr_rifleman", "pos": [-11.5, 0.0, -302.0]},
+				{"id": "ch01_s4_e7", "archetype": "kr_b40", "pos": [26.5, 0.0, -315.0]},
+				{"id": "ch01_s4_e8", "archetype": "kr_rifleman", "pos": [29.0, 1.45, -318.0]},
+				{"id": "ch01_s4_e9", "archetype": "kr_officer", "pos": [11.0, 0.0, -320.0]},
+				{"id": "ch01_s4_e10", "archetype": "kr_rifleman", "pos": [2.0, 0.0, -328.0]},
+				{"id": "ch01_s4_e11", "archetype": "kr_rifleman", "pos": [15.5, 0.0, -334.0]},
+				{"id": "ch01_s4_e12", "archetype": "kr_rpd", "pos": [5.5, 0.0, -342.0]}
+			]
+		},
+		{
+			"id": "sec_ch01_05",
+			"index": 4,
+			"title_vi": "SÂN CỘT CỜ XA MÁT — TỬ THỦ & CỨU THƯƠNG",
+			"z_min": -445.0,
+			"z_max": -350.0,
+			"trigger_z": -350.0,
+			"sightline_cap_m": 135.0,
+			"enemy_cap": 14,
+			"checkpoint_id": "cp_ch01_05",
+			"supply_pos": [-2.5, 0.0, -394.0],
+			"enemy_spawns": [
+				{"id": "ch01_s5_e1", "archetype": "kr_rifleman", "pos": [-6.0, 0.0, -392.0]},
+				{"id": "ch01_s5_e2", "archetype": "kr_rifleman", "pos": [6.5, 0.0, -394.0]},
+				{"id": "ch01_s5_e3", "archetype": "kr_dshk_gunner", "pos": [14.5, 0.0, -409.2]},
+				{"id": "ch01_s5_e4", "archetype": "kr_rifleman", "pos": [-11.5, 0.0, -406.0]},
+				{"id": "ch01_s5_e5", "archetype": "kr_rpd", "pos": [-2.0, 0.0, -418.0]},
+				{"id": "ch01_s5_e6", "archetype": "kr_officer", "pos": [4.5, 0.0, -422.0]},
+				{"id": "ch01_s5_e7", "archetype": "kr_b40", "pos": [-9.0, 0.0, -428.0]},
+				{"id": "ch01_s5_e8", "archetype": "kr_rifleman", "pos": [10.0, 0.0, -430.0]},
+				{"id": "ch01_s5_e9", "archetype": "kr_rifleman", "pos": [-15.0, 0.0, -434.0]},
+				{"id": "ch01_s5_e10", "archetype": "kr_rpd", "pos": [0.5, 0.0, -436.0]},
+				{"id": "ch01_s5_e11", "archetype": "kr_rifleman", "pos": [14.0, 0.0, -438.0]},
+				{"id": "ch01_s5_e12", "archetype": "kr_b40", "pos": [-6.5, 0.0, -440.0]},
+				{"id": "ch01_s5_e13", "archetype": "kr_rifleman", "pos": [7.5, 0.0, -441.0]},
+				{"id": "ch01_s5_e14", "archetype": "kr_officer", "pos": [-1.5, 0.0, -442.0]}
+			]
+		}
+	],
+	"setpieces": [
+		{
+			"id": "sp_ch01_s1_trench_entry",
+			"description": "Phân khu 1: Vào tuyến hào chữ chi phía nam Đường 22B",
+			"trigger_type": "objective_start",
+			"trigger_value": "obj_ch01_01",
+			"zone_pos": [-3.0, 0.0, 32.0],
+			"zone_radius": 0.0,
+			"once": true,
+			"actions": [
+				{
+					"type": "banner",
+					"title": "ĐÊM XA MÁT — 24–25/09/1977",
+					"subtitle": "PHÂN KHU 1: TUYẾN HÀO CHỮ CHI NAM ĐƯỜNG 22B",
+					"duration": 3.4
+				},
+				{
+					"type": "checkpoint",
+					"checkpoint_id": "cp_ch01_01",
+					"label_vi": "TUYẾN HÀO CHỮ CHI NAM"
+				},
+				{
+					"type": "radio",
+					"cue_id": "cue_m01_s1b",
+					"delay": 10.5,
+					"callsign": "QUAN-31",
+					"speaker": "Binh nhất Trần Minh Quân",
+					"color_hex": "#E8E4D8",
+					"text": "Mưa dày quá anh Hùng ơi, phía trái có chớp lửa trung liên! Bóng áo đen đang bò sát hàng cỏ tranh!",
+					"duration": 5.5,
+					"priority": 2
+				}
+			]
+		},
+		{
+			"id": "sp_ch01_s2_village_entry",
+			"description": "Phân khu 2: Địch rút về xóm nhà sàn Tân Lập",
+			"trigger_type": "zone_enter",
+			"trigger_value": "sec_ch01_02",
+			"zone_pos": [-14.0, 0.0, -28.0],
+			"zone_radius": 22.0,
+			"once": true,
+			"actions": [
+				{
+					"type": "banner",
+					"title": "PHÂN KHU 2: XÓM NHÀ SÀN TÂN LẬP",
+					"subtitle": "CẨN THẬN ĐỊCH PHỤC KÍCH TRONG NHÀ SÀN GỖ DẦU",
+					"duration": 3.2
+				},
+				{
+					"type": "radio",
+					"cue_id": "cue_m01_s1c",
+					"callsign": "HUNG-30",
+					"speaker": "Trung sĩ Lê Văn Hùng",
+					"color_hex": "#E5C16C",
+					"text": "Đợt xung phong đầu gãy rồi! Chúng rút lên xóm nhà sàn Tân Lập phía trước — tiến bám hai bên rãnh đường, coi chừng địch phục trong nhà sàn!",
+					"duration": 6.0,
+					"priority": 2
+				},
+				{
+					"type": "radio",
+					"cue_id": "cue_m01_s2a",
+					"delay": 7.5,
+					"callsign": "DUNG-33",
+					"speaker": "Binh nhất Phạm Đức Dũng",
+					"color_hex": "#89B9D8",
+					"text": "Nhà sàn bên đông đang bốc cháy rồi... Dân làng vừa chạy khỏi đây không lâu. Nghiêng góc kiểm tra từng ô cửa sổ trước khi băng qua lộ!",
+					"duration": 6.2,
+					"priority": 2
+				}
+			]
+		},
+		{
+			"id": "sp_ch01_s2_breather",
+			"description": "Breather 1: Tiếp tế xóm nhà sàn 22B & thoáng thấy Núi Bà Đen SE",
+			"trigger_type": "zone_enter",
+			"trigger_value": "cp_ch01_02",
+			"zone_pos": [-11.0, 0.0, -120.0],
+			"zone_radius": 18.0,
+			"once": true,
+			"actions": [
+				{
+					"type": "checkpoint",
+					"checkpoint_id": "cp_ch01_02",
+					"label_vi": "XÓM NHÀ SÀN 22B"
+				},
+				{
+					"type": "radio",
+					"cue_id": "cue_m01_s2b",
+					"callsign": "NAM-32",
+					"speaker": "Binh nhất Nguyễn Hoàng Nam",
+					"color_hex": "#8CC4A2",
+					"text": "Sạch xóm nhà sàn rồi! Nạp đầy băng đạn ở thùng tiếp tế bên hiên đi Quân. Phía đông nam kìa — bóng Núi Bà Đen vẫn còn rõ sau màn mây...",
+					"duration": 6.4,
+					"priority": 2
+				},
+				{
+					"type": "radio",
+					"cue_id": "cue_m01_s2c",
+					"delay": 7.2,
+					"callsign": "HUNG-30",
+					"speaker": "Trung sĩ Lê Văn Hùng",
+					"color_hex": "#E5C16C",
+					"text": "Trinh sát báo phía trước là ngã ba cổng chốt: địch đã chiếm tháp canh gỗ cánh phải và dựng ổ đại liên 12 ly 7 cánh trái khóa cứng mặt đường 22B!",
+					"duration": 6.4,
+					"priority": 2
+				}
+			]
+		},
+		{
+			"id": "sp_ch01_s3_dshk_contact",
+			"description": "Phân khu 3: Chạm hỏa lực DShK 12.7mm & tháp canh gỗ",
+			"trigger_type": "objective_start",
+			"trigger_value": "obj_ch01_02",
+			"zone_pos": [8.0, 0.0, -172.0],
+			"zone_radius": 0.0,
+			"once": true,
+			"actions": [
+				{
+					"type": "banner",
+					"title": "PHÂN KHU 3: NGÃ BA CỔNG CHỐT 22B",
+					"subtitle": "LUỒN CÁNH TRÁI NÉM KHÓI — ĐÁNH SẬP THÁP CANH GỖ",
+					"duration": 3.4
+				},
+				{
+					"type": "radio",
+					"cue_id": "cue_m01_s3a",
+					"callsign": "HUNG-30",
+					"speaker": "Trung sĩ Lê Văn Hùng",
+					"color_hex": "#E5C16C",
+					"text": "Nằm rạp xuống! Tuyệt đối không chạy thẳng giữa đường! Luồn qua nhà sàn cánh trái, ném lựu đạn khói che mắt xạ thủ 12 ly 7!",
+					"duration": 6.0,
+					"priority": 2
+				}
+			]
+		},
+		{
+			"id": "sp_ch01_tower_collapse",
+			"description": "Cao trào Phân khu 3: Tháp canh gỗ đổ sập bùng lửa tự nhiên 3.5 giây (0 pháo sáng)",
+			"trigger_type": "objective_complete",
+			"trigger_value": "obj_ch01_02",
+			"zone_pos": [27.5, 0.0, -212.0],
+			"zone_radius": 0.0,
+			"once": true,
+			"actions": [
+				{
+					"type": "camera_shake",
+					"intensity": 0.28
+				},
+				{
+					"type": "firelight",
+					"pos": [27.5, 2.2, -212.0],
+					"color_hex": "#FF7A29",
+					"color_kelvin": 2300,
+					"energy": 5.5,
+					"radius": 38.0,
+					"duration": 3.5,
+					"ember_radius": 10.0,
+					"ember_duration": 12.0
+				},
+				{
+					"type": "smoke_curtain",
+					"pos": [14.4, 0.0, -242.0],
+					"count": 2,
+					"spread": 6.5,
+					"radius": 7.0,
+					"duration": 14.0
+				},
+				{
+					"type": "checkpoint",
+					"checkpoint_id": "cp_ch01_03",
+					"label_vi": "NGÃ BA THÁP CANH"
+				},
+				{
+					"type": "radio",
+					"cue_id": "cue_m01_s3c",
+					"callsign": "NAM-32",
+					"speaker": "Binh nhất Nguyễn Hoàng Nam",
+					"color_hex": "#8CC4A2",
+					"text": "Tháp canh đổ sập rồi! Lửa soi rõ cả đám chúng đang tháo chạy qua barie! Tranh thủ khói lửa còn mù, vượt cổng chốt đánh thẳng vào nội đồn!",
+					"duration": 6.2,
+					"priority": 2
+				}
+			]
+		},
+		{
+			"id": "sp_ch01_s4_bunker_assault",
+			"description": "Phân khu 4: Đột kích lô cốt chữ A & giao thông hào nội đồn",
+			"trigger_type": "objective_start",
+			"trigger_value": "obj_ch01_03",
+			"zone_pos": [12.0, 0.0, -268.0],
+			"zone_radius": 0.0,
+			"once": true,
+			"actions": [
+				{
+					"type": "banner",
+					"title": "PHÂN KHU 4: NỘI ĐỒN LÔ CỐT CHỮ A",
+					"subtitle": "VÒNG CỬA SAU LÔ CỐT GỖ ĐẤT — CẢNH GIÁC B40 ĐỊCH",
+					"duration": 3.4
+				},
+				{
+					"type": "radio",
+					"cue_id": "cue_m01_s4b",
+					"delay": 9.0,
+					"callsign": "QUAN-31",
+					"speaker": "Binh nhất Trần Minh Quân",
+					"color_hex": "#E8E4D8",
+					"text": "Phát hiện lính B40 địch sau góc nhà sàn cánh phải! Tôi đã đánh dấu tọa độ, ghìm đầu nó lại!",
+					"duration": 5.4,
+					"priority": 2
+				}
+			]
+		},
+		{
+			"id": "sp_ch01_s4_breather_distress",
+			"description": "Breather 2: Tín hiệu cầu cứu PRC-25 từ sân Cột cờ Xa Mát",
+			"trigger_type": "objective_complete",
+			"trigger_value": "obj_ch01_03",
+			"zone_pos": [3.0, 0.0, -342.0],
+			"zone_radius": 0.0,
+			"once": true,
+			"actions": [
+				{
+					"type": "checkpoint",
+					"checkpoint_id": "cp_ch01_04",
+					"label_vi": "CÔNG SỰ NỘI ĐỒN"
+				},
+				{
+					"type": "radio",
+					"cue_id": "cue_m01_s4c",
+					"callsign": "XA_MAT",
+					"speaker": "Chiến sĩ Đồn Biên phòng Xa Mát",
+					"color_hex": "#D9936A",
+					"text": "[PRC-25] ...Còn ai nghe thấy không?! Đây là chốt cột cờ Xa Mát! Chúng tôi chỉ còn vài người, có đồng chí bị thương nặng sau bờ bao cát, địch đang ép vào sân cờ!",
+					"duration": 7.0,
+					"priority": 3
+				}
+			]
+		},
+		{
+			"id": "sp_ch01_s5_flagpole_defense",
+			"description": "Phân khu 5: Bảo vệ DUNG-33 băng bó thương binh biên phòng 60 giây",
+			"trigger_type": "zone_enter",
+			"trigger_value": "cp_ch01_05",
+			"zone_pos": [0.0, 0.0, -396.0],
+			"zone_radius": 18.0,
+			"once": true,
+			"actions": [
+				{
+					"type": "banner",
+					"title": "PHÂN KHU 5: SÂN CỘT CỜ XA MÁT",
+					"subtitle": "TỬ THỦ 60 GIÂY BẢO VỆ DUNG-33 CỨU THƯƠNG CHIẾN SĨ BIÊN PHÒNG",
+					"duration": 3.8
+				},
+				{
+					"type": "checkpoint",
+					"checkpoint_id": "cp_ch01_05",
+					"label_vi": "TỬ THỦ CỘT CỜ XA MÁT"
+				},
+				{
+					"type": "radio",
+					"cue_id": "cue_m01_s5b",
+					"callsign": "DUNG-33",
+					"speaker": "Binh nhất Phạm Đức Dũng",
+					"color_hex": "#89B9D8",
+					"text": "Tôi tiếp cận được thương binh biên phòng dưới chân cột cờ rồi! Cho tôi sáu mươi giây cầm máu — anh em bám lô cốt phía bắc chặn đợt phản kích của chúng!",
+					"duration": 6.8,
+					"priority": 3
+				}
+			]
+		}
+	],
+	"motion_briefing": {
+		"id": "briefing_ch01_xa_mat",
+		"tier": 2,
+		"duration_sec": 45.0,
+		"skippable": true,
+		"hold_skip_sec": 1.25,
+		"shader_path": "res://assets/shaders/film_grain_briefing.gdshader",
+		"music_cue": "mus_stealth_loop",
+		"fade_music_at_sec": 44.0,
+		"fade_music_duration_sec": 1.0,
+		"telemetry_lines": [
+			"24/09/1977 // 23:45 ICT // 11.57 N, 105.87 E",
+			"XA MAT - TAN LAP - TAN BIEN - TAY NINH",
+			"TINH HINH: 9 SU DOAN KHMER DO VUOT BIEN 5 TINH TAY NAM",
+			"HUONG TAY NINH: 4 SU DOAN EP SAT TAN BIEN, BEN CAU, CHAU THANH",
+			"LENH HOA TOC: TIEU DOI 3 CO DONG DUONG 22B CHOT GIU XA MAT"
+		],
+		"map_arrows": [
+			{"start_sec": 1.5, "end_sec": 14.0, "from_uv": [0.34, 0.24], "to_uv": [0.49, 0.31], "color_hex": "#C43E32", "label": "TAY NINH (4 SD)"},
+			{"start_sec": 2.4, "end_sec": 14.0, "from_uv": [0.38, 0.38], "to_uv": [0.52, 0.44], "color_hex": "#C43E32", "label": "LONG AN"},
+			{"start_sec": 3.2, "end_sec": 14.0, "from_uv": [0.36, 0.49], "to_uv": [0.49, 0.55], "color_hex": "#C43E32", "label": "DONG THAP"},
+			{"start_sec": 4.0, "end_sec": 14.0, "from_uv": [0.30, 0.60], "to_uv": [0.44, 0.66], "color_hex": "#C43E32", "label": "AN GIANG"},
+			{"start_sec": 4.8, "end_sec": 14.0, "from_uv": [0.24, 0.72], "to_uv": [0.38, 0.78], "color_hex": "#C43E32", "label": "KIEN GIANG"},
+			{"start_sec": 14.5, "end_sec": 26.0, "from_uv": [0.36, 0.18], "to_uv": [0.54, 0.28], "color_hex": "#C43E32", "label": "TAN BIEN / XA MAT"},
+			{"start_sec": 15.8, "end_sec": 26.0, "from_uv": [0.32, 0.34], "to_uv": [0.50, 0.41], "color_hex": "#C43E32", "label": "CHAU THANH"},
+			{"start_sec": 17.0, "end_sec": 26.0, "from_uv": [0.34, 0.52], "to_uv": [0.52, 0.56], "color_hex": "#C43E32", "label": "BEN CAU"},
+			{"start_sec": 18.2, "end_sec": 26.0, "from_uv": [0.38, 0.24], "to_uv": [0.56, 0.33], "color_hex": "#C43E32", "label": "TAN LAP"},
+			{"start_sec": 19.5, "end_sec": 26.0, "from_uv": [0.62, 0.62], "to_uv": [0.55, 0.30], "color_hex": "#E5C16C", "label": "TIEU DOI 3 // 22B"}
+		],
+		"plates": [
+			{
+				"id": "m01_plate_01",
+				"asset_rel_path": "plates/m01_plate_01_border_dusk.jpg",
+				"start_sec": 26.0,
+				"end_sec": 32.0,
+				"pan_from": [0.0, 0.02],
+				"pan_to": [0.04, -0.02],
+				"zoom_from": 1.02,
+				"zoom_to": 1.12,
+				"rain_intensity": 0.75
+			},
+			{
+				"id": "m01_plate_02",
+				"asset_rel_path": "plates/m01_plate_02_outpost_siege.jpg",
+				"start_sec": 32.0,
+				"end_sec": 38.0,
+				"pan_from": [-0.03, 0.01],
+				"pan_to": [0.03, -0.01],
+				"zoom_from": 1.04,
+				"zoom_to": 1.14,
+				"rain_intensity": 0.90
+			},
+			{
+				"id": "m01_plate_03",
+				"asset_rel_path": "plates/m01_plate_03_convoy_mobilize.jpg",
+				"start_sec": 38.0,
+				"end_sec": 44.8,
+				"pan_from": [0.02, 0.0],
+				"pan_to": [-0.02, -0.02],
+				"zoom_from": 1.03,
+				"zoom_to": 1.13,
+				"rain_intensity": 1.0
+			}
+		],
+		"subtitles": [
+			{
+				"id": "cue_m01_b1",
+				"start_sec": 5.0,
+				"duration_sec": 12.0,
+				"callsign": "TRUC_BAN",
+				"speaker": "Trực ban Trung đoàn",
+				"text": "[PRC-25] Báo cáo khẩn lúc 0 giờ 15 ngày 25 tháng 9: Chín sư đoàn Khmer Đỏ đồng loạt đánh sang năm tỉnh biên giới!",
+				"color_hex": "#D9936A",
+				"sfx_key": "sfx_radio_open",
+				"ptt": true
+			},
+			{
+				"id": "cue_m01_b2",
+				"start_sec": 20.0,
+				"duration_sec": 14.0,
+				"callsign": "TRUC_BAN",
+				"speaker": "Trực ban Trung đoàn",
+				"text": "[PRC-25] Riêng Tây Ninh có bốn sư đoàn tràn vào Tân Biên, Bến Cầu, Châu Thành. Đồn biên phòng Xa Mát đã đứt dây hữu tuyến, đang bị ép sát phía nam!",
+				"color_hex": "#D9936A",
+				"sfx_key": "sfx_radio_static",
+				"ptt": true
+			}
+		]
+	},
+	"cinematics": {
+		"opening": {
+			"id": "cin_ch01_opening_truck",
+			"tier": 1,
+			"duration_sec": 35.0,
+			"letterbox_aspect": 2.39,
+			"skippable": true,
+			"hold_skip_sec": 1.25,
+			"music_cue": "",
+			"fade_music_on_end_sec": 0.5,
+			"end_player_pos": [-1.5, 0.0, 34.0],
+			"end_player_yaw_deg": 0.0,
+			"landing_player_pos": [-1.5, 0.0, 34.0],
+			"landing_player_yaw_deg": 0.0,
+			"interior_light": {
+				"pos": [-1.8, 2.45, 76.4],
+				"color": [1.0, 0.72, 0.42],
+				"energy": 0.55,
+				"range": 4.8
+			},
+			"shots": [
+				{
+					"start_sec": 0.0,
+					"end_sec": 18.0,
+					"mode": "fp_semi_free",
+					"pos": [-1.8, 2.08, 77.6],
+					"look_at": [-1.5, 1.75, 42.0],
+					"waypoints": [[-1.8, 2.08, 77.6]],
+					"max_yaw_deg": 30.0,
+					"max_pitch_deg": 15.0,
+					"fov": 76.0
+				},
+				{
+					"start_sec": 18.0,
+					"end_sec": 24.0,
+					"mode": "spline",
+					"pos": [-1.8, 1.65, 74.5],
+					"look_at": [-1.5, 1.15, 44.0],
+					"waypoints": [
+						[-1.8, 2.08, 77.6],
+						[-1.8, 1.65, 74.5],
+						[-1.6, 1.45, 71.0]
+					],
+					"max_yaw_deg": 18.0,
+					"max_pitch_deg": 10.0,
+					"fov": 75.0
+				},
+				{
+					"start_sec": 24.0,
+					"end_sec": 35.0,
+					"mode": "spline",
+					"pos": [-1.5, 1.35, 58.0],
+					"look_at": [-1.5, 1.15, 18.0],
+					"waypoints": [
+						[-1.6, 1.45, 71.0],
+						[-2.1, 1.42, 54.0],
+						[-1.8, 1.28, 41.0],
+						[-1.5, 1.58, 34.0]
+					],
+					"max_yaw_deg": 20.0,
+					"max_pitch_deg": 10.0,
+					"fov": 78.0
+				}
+			],
+			"subtitles": [
+				{
+					"id": "cue_m01_o1",
+					"start_sec": 5.5,
+					"duration_sec": 10.5,
+					"callsign": "HUNG-30",
+					"speaker": "Trung sĩ Lê Văn Hùng",
+					"text": "Mở khóa an toàn súng! Xe sắp dừng ở bìa rừng nam Xa Mát — nhảy xuống là lao ngay vào tuyến hào chữ chi phía trước, không dừng lại giữa lộ!",
+					"color_hex": "#E5C16C",
+					"sfx_key": "sfx_distant_mg_burst",
+					"ptt": false
+				},
+				{
+					"id": "cue_m01_o2",
+					"start_sec": 19.5,
+					"duration_sec": 10.5,
+					"callsign": "NAM-32",
+					"speaker": "Binh nhất Nguyễn Hoàng Nam",
+					"text": "Quân, đừng căng quá! Cứ giữ thấp đầu sau bờ bao cát, để tôi với khẩu RPD lo cánh trái cho!",
+					"color_hex": "#8CC4A2",
+					"sfx_key": "sfx_footstep_water",
+					"ptt": false
+				}
+			],
+			"actor_clips": [
+				{
+					"actor_id": "hung_30",
+					"clip": "sit_truck_ride",
+					"start_sec": 0.0,
+					"pos": [-2.28, 1.06, 76.0],
+					"yaw_deg": -82.0
+				},
+				{
+					"actor_id": "hung_30",
+					"clip": "radio_check",
+					"start_sec": 3.0,
+					"pos": [-2.28, 1.06, 76.0],
+					"yaw_deg": -82.0
+				},
+				{
+					"actor_id": "nam_32",
+					"clip": "sit_truck_ride",
+					"start_sec": 0.0,
+					"pos": [-1.32, 1.06, 75.8],
+					"yaw_deg": 82.0
+				},
+				{
+					"actor_id": "dung_33",
+					"clip": "sit_truck_ride",
+					"start_sec": 0.0,
+					"pos": [-2.28, 1.06, 76.9],
+					"yaw_deg": -88.0
+				},
+				{
+					"actor_id": "hung_30",
+					"clip": "run_combat",
+					"start_sec": 21.5,
+					"pos": [-4.8, 0.0, 36.2],
+					"yaw_deg": 0.0
+				},
+				{
+					"actor_id": "nam_32",
+					"clip": "run_combat",
+					"start_sec": 22.0,
+					"pos": [2.6, 0.0, 36.0],
+					"yaw_deg": 0.0
+				},
+				{
+					"actor_id": "dung_33",
+					"clip": "run_combat",
+					"start_sec": 22.5,
+					"pos": [-0.5, 0.0, 37.8],
+					"yaw_deg": 0.0
+				}
+			]
+		},
+		"closing": {
+			"id": "cin_ch01_closing_dawn",
+			"tier": 1,
+			"duration_sec": 40.0,
+			"letterbox_aspect": 2.39,
+			"skippable": true,
+			"hold_skip_sec": 1.25,
+			"music_cue": "mus_stealth_loop",
+			"fade_music_on_end_sec": 2.0,
+			"dawn_transition_sec": 12.0,
+			"dawn_transition": {
+				"duration_sec": 12.0,
+				"target_rain_ratio": 0.28,
+				"time_label": "04:50 ICT"
+			},
+			"shots": [
+				{
+					"start_sec": 0.0,
+					"end_sec": 10.0,
+					"mode": "spline",
+					"pos": [3.6, 1.8, -402.5],
+					"look_at": [0.0, 5.0, -412.0],
+					"waypoints": [
+						[3.6, 1.8, -402.5],
+						[1.8, 2.0, -403.0],
+						[-1.2, 2.2, -403.5]
+					],
+					"max_yaw_deg": 0.0,
+					"max_pitch_deg": 0.0,
+					"fov": 52.0
+				},
+				{
+					"start_sec": 10.0,
+					"end_sec": 20.0,
+					"mode": "static_prop_closeup",
+					"pos": [2.15, 1.05, -409.5],
+					"look_at": [1.4, 0.72, -410.5],
+					"waypoints": [[2.15, 1.05, -409.5]],
+					"max_yaw_deg": 8.0,
+					"max_pitch_deg": 6.0,
+					"fov": 46.0
+				},
+				{
+					"start_sec": 20.0,
+					"end_sec": 32.0,
+					"mode": "over_shoulder",
+					"pos": [0.6, 1.25, -409.0],
+					"look_at": [1.55, 0.68, -410.7],
+					"waypoints": [
+						[0.6, 1.25, -409.0],
+						[1.05, 0.98, -409.8]
+					],
+					"max_yaw_deg": 0.0,
+					"max_pitch_deg": 0.0,
+					"fov": 44.0
+				},
+				{
+					"start_sec": 32.0,
+					"end_sec": 40.0,
+					"mode": "spline",
+					"pos": [6.5, 2.1, -401.5],
+					"look_at": [0.0, 1.6, -425.0],
+					"waypoints": [
+						[6.5, 2.1, -401.5],
+						[3.5, 2.3, -400.0]
+					],
+					"max_yaw_deg": 0.0,
+					"max_pitch_deg": 0.0,
+					"fov": 58.0
+				}
+			],
+			"subtitles": [
+				{
+					"id": "cue_m01_end",
+					"start_sec": 31.5,
+					"duration_sec": 8.5,
+					"callsign": "TRUC_BAN",
+					"speaker": "Trực ban Trung đoàn",
+					"text": "[PRC-25] Trung đoàn đã nhận tin giữ được Xa Mát... Nhưng toàn tỉnh Tây Ninh đêm qua chịu tổn thất rất nặng: 471 ngôi nhà bị đốt cháy, gần 800 đồng bào thương vong và mất tích. Toàn tuyến chuyển trạng thái chiến đấu dài ngày.",
+					"color_hex": "#D9936A",
+					"sfx_key": "sfx_radio_static",
+					"ptt": true
+				}
+			],
+			"actor_clips": [
+				{
+					"actor_id": "dung_33",
+					"clip": "treat_wounded_kneel",
+					"start_sec": 0.0,
+					"pos": [1.4, 0.0, -410.5],
+					"yaw_deg": 25.0
+				},
+				{
+					"actor_id": "dung_33",
+					"clip": "write_notebook",
+					"start_sec": 25.0,
+					"pos": [1.4, 0.0, -410.5],
+					"yaw_deg": 25.0,
+					"prop_rel_path": "models/prop_medic_notebook.glb"
+				},
+				{
+					"actor_id": "hung_30",
+					"clip": "radio_check",
+					"start_sec": 28.0,
+					"pos": [-2.2, 0.0, -416.0],
+					"yaw_deg": 0.0
+				},
+				{
+					"actor_id": "nam_32",
+					"clip": "idle_ready",
+					"start_sec": 28.0,
+					"pos": [3.2, 0.0, -415.5],
+					"yaw_deg": -10.0
+				}
+			]
+		}
+	},
 	"objectives": [
 		{
 			"id": "obj_ch01_01",
 			"type": "clear_wave",
-			"title": "ĐẨY LÙI ĐỢT TẬP KÍCH ĐÊM",
-			"subtitle": "Tiêu diệt toán bộ binh địch đang tràn vào tuyến bao cát phía nam chốt Xa Mát",
-			"target_pos": [0.0, 0.0, 16.0],
+			"sector_indices": [0, 1],
+			"title": "GIỮ HÀO CHỮ CHI 22B & QUÉT XÓM NHÀ SÀN",
+			"subtitle": "Bẻ gãy đợt tập kích đầu ở tuyến hào phía nam và quét sạch quân địch ẩn nấp trong xóm nhà sàn Tân Lập",
+			"target_pos": [-12.0, 0.0, -56.0],
 			"setpiece_id": "xamat_night_raid",
 			"radio_on_start": {
+				"cue_id": "cue_m01_s1a",
 				"callsign": "HUNG-30",
-				"text": "Báo động toàn chốt! Địch vượt biên tập kích trong màn mưa đêm! Bám tuyến bao cát giữ chặt cửa khẩu!"
+				"text": "Báo động toàn chốt! Địch vượt biên tập kích trong màn mưa đêm! Bám chặt tuyến bao cát phía nam, không để chúng chọc thủng trục đường 22B!"
 			},
 			"radio_on_complete": {
+				"cue_id": "cue_m01_s2c",
 				"callsign": "HUNG-30",
-				"text": "Đợt xung phong đầu của chúng bị bẻ gãy rồi! Phía trước địch đang chiếm tháp canh gỗ và đặt đại liên!"
+				"text": "Trinh sát báo phía trước là ngã ba cổng chốt: địch đã chiếm tháp canh gỗ cánh phải và dựng ổ đại liên 12 ly 7 cánh trái khóa cứng mặt đường 22B!"
 			},
 			"enemies": [
-				{
-					"id": "ch01_o1_e1",
-					"archetype": "kr_rifleman",
-					"pos": [-4.5, 0.0, 16.8]
-				},
-				{
-					"id": "ch01_o1_e2",
-					"archetype": "kr_rifleman",
-					"pos": [0.8, 0.0, 14.5]
-				},
-				{
-					"id": "ch01_o1_e3",
-					"archetype": "kr_rifleman",
-					"pos": [5.0, 0.0, 15.5]
-				},
-				{
-					"id": "ch01_o1_e4",
-					"archetype": "kr_rpd",
-					"pos": [-1.8, 0.0, 12.0]
-				},
-				{
-					"id": "ch01_o1_e5",
-					"archetype": "kr_officer",
-					"pos": [3.2, 0.0, 10.5]
-				}
+				{"id": "ch01_o1_e1", "archetype": "kr_rifleman", "pos": [-6.5, 0.0, 14.5]},
+				{"id": "ch01_o1_e2", "archetype": "kr_rifleman", "pos": [1.0, 0.0, 12.0]},
+				{"id": "ch01_o1_e3", "archetype": "kr_rifleman", "pos": [6.2, 0.0, 11.0]},
+				{"id": "ch01_o1_e4", "archetype": "kr_rpd", "pos": [-9.5, 0.0, 6.0]},
+				{"id": "ch01_o1_e5", "archetype": "kr_officer", "pos": [3.5, 0.0, 3.0]},
+				{"id": "ch01_o1_e6", "archetype": "kr_rifleman", "pos": [-18.0, 0.0, -38.0]},
+				{"id": "ch01_o1_e7", "archetype": "kr_rpd", "pos": [-27.5, 1.45, -56.0]},
+				{"id": "ch01_o1_e8", "archetype": "kr_rifleman", "pos": [-13.5, 0.0, -76.0]},
+				{"id": "ch01_o1_e9", "archetype": "kr_rifleman", "pos": [-4.5, 1.45, -88.0]},
+				{"id": "ch01_o1_e10", "archetype": "kr_officer", "pos": [-10.5, 0.0, -112.0]}
 			]
 		},
 		{
 			"id": "obj_ch01_02",
 			"type": "destroy_prop",
-			"title": "ĐÁNH SẬP THÁP CANH ĐỊCH",
-			"subtitle": "Dùng B41 hoặc bắn nổ thùng nhiên liệu để quật ngã tháp canh quan sát của địch",
-			"target_pos": [6.5, 0.0, -18.0],
+			"sector_indices": [2],
+			"title": "ĐÁNH SẬP THÁP CANH & DẬP Ổ DShK CỔNG CHỐT",
+			"subtitle": "Luồn nhà sàn cánh trái né đại liên 12.7mm, dùng B41 hoặc bắn nổ thùng xăng đánh sập tháp canh gỗ",
+			"target_pos": [27.5, 0.0, -212.0],
 			"target_prop_id": "tower_xamat_01",
-			"setpiece_id": "xamat_watchtower_collapse",
+			"setpiece_id": "sp_ch01_tower_collapse",
 			"radio_on_start": {
+				"cue_id": "cue_m01_s3b",
 				"callsign": "DUNG-33",
-				"text": "Phát hiện địch trên tháp canh cánh phải và ổ DShK cánh trái! Dùng B41 hoặc thổi tung thùng xăng chân tháp ngay QUAN-31!"
+				"text": "QUAN-31! Dưới chân tháp canh gỗ có thùng nhiên liệu! Hoặc bắn nổ thùng xăng, hoặc dùng B41 quật đổ thẳng tháp canh xuống đi!"
 			},
 			"radio_on_complete": {
+				"cue_id": "cue_m01_s3c",
 				"callsign": "NAM-32",
-				"text": "Tháp canh đổ sập rồi! Hỏa điểm cao bị xóa sổ, toàn tiểu đội vượt cổng chốt tiến lên giành lại cột cờ!"
+				"text": "Tháp canh đổ sập rồi! Lửa soi rõ cả đám chúng đang tháo chạy qua barie! Tranh thủ khói lửa còn mù, vượt cổng chốt đánh thẳng vào nội đồn!"
 			},
 			"enemies": [
-				{
-					"id": "ch01_o2_e1",
-					"archetype": "kr_dshk_gunner",
-					"pos": [-7.5, 0.0, -17.0]
-				},
-				{
-					"id": "ch01_o2_e2",
-					"archetype": "kr_rifleman",
-					"pos": [-1.5, 0.0, -14.8]
-				},
-				{
-					"id": "ch01_o2_e3",
-					"archetype": "kr_rpd",
-					"pos": [3.0, 0.0, -21.0]
-				},
-				{
-					"id": "ch01_o2_e4",
-					"archetype": "kr_b40",
-					"pos": [8.5, 0.0, -22.5]
-				},
-				{
-					"id": "ch01_o2_e5",
-					"archetype": "kr_rifleman",
-					"pos": [-4.5, 0.0, -24.0]
-				},
-				{
-					"id": "ch01_o2_e6",
-					"archetype": "kr_officer",
-					"pos": [1.2, 0.0, -26.5]
-				}
+				{"id": "ch01_o2_e1", "archetype": "kr_rifleman", "pos": [-4.5, 0.0, -150.0]},
+				{"id": "ch01_o2_e2", "archetype": "kr_rpd", "pos": [-3.5, 1.45, -172.0]},
+				{"id": "ch01_o2_e3", "archetype": "kr_rifleman", "pos": [11.0, 0.0, -184.0]},
+				{"id": "ch01_o2_e4", "archetype": "kr_dshk_gunner", "pos": [4.5, 0.0, -207.2]},
+				{"id": "ch01_o2_e5", "archetype": "kr_rpd", "pos": [21.0, 0.0, -208.0]},
+				{"id": "ch01_o2_e6", "archetype": "kr_b40", "pos": [25.5, 0.0, -218.0]},
+				{"id": "ch01_o2_e7", "archetype": "kr_officer", "pos": [14.0, 0.0, -222.0]},
+				{"id": "ch01_o2_e8", "archetype": "kr_rifleman", "pos": [8.5, 0.0, -228.0]},
+				{"id": "ch01_o2_e9", "archetype": "kr_rifleman", "pos": [19.5, 0.0, -234.0]},
+				{"id": "ch01_o2_e10", "archetype": "kr_rifleman", "pos": [13.5, 0.0, -240.0]}
 			]
 		},
 		{
 			"id": "obj_ch01_03",
-			"type": "capture_zone",
-			"title": "GIÀNH LẠI CỘT CỜ BIÊN GIỚI",
-			"subtitle": "Quét sạch tàn quân địch và giữ vững khu vực cột cờ cửa khẩu Xa Mát",
-			"target_pos": [0.0, 0.0, -48.0],
-			"capture_radius": 9.5,
-			"capture_time": 10.0,
-			"setpiece_id": "xamat_flagpole_reclaim",
+			"type": "destroy_prop",
+			"sector_indices": [3],
+			"title": "ĐỘT KÍCH LÔ CỐT CHỮ A & NỘI ĐỒN",
+			"subtitle": "Vượt barie chốt 1977, vòng sườn đánh sập lô cốt gỗ đất nội đồn và dập tắt hỏa điểm B40 cánh phải",
+			"target_pos": [-5.5, 0.0, -305.0],
+			"target_prop_id": "bunker_xamat_01",
+			"setpiece_id": "xamat_inner_compound_breach",
 			"radio_on_start": {
+				"cue_id": "cue_m01_s4a",
 				"callsign": "HUNG-30",
-				"text": "Tuyến cuối của chúng ngay sân cột cờ phía bắc! Có lô cốt gỗ cánh trái, ném khói áp sát và chiếm lại chốt Xa Mát!"
+				"text": "Cẩn thận lô cốt gỗ đất chữ A án ngữ ngay khúc cua! Đạn súng trường không xuyên nổi gỗ dầu — vòng ra cửa sau ném lựu đạn F1 hoặc gọi B41!"
 			},
 			"radio_on_complete": {
-				"callsign": "HUNG-30",
-				"text": "Chốt Xa Mát đã trở về tay ta! Toàn tiểu đội củng cố công sự, báo về Trung đoàn: biên giới Tây Ninh vẫn đứng vững!"
+				"cue_id": "cue_m01_s4c",
+				"callsign": "XA_MAT",
+				"text": "[PRC-25] ...Còn ai nghe thấy không?! Đây là chốt cột cờ Xa Mát! Chúng tôi chỉ còn vài người, có đồng chí bị thương nặng sau bờ bao cát, địch đang ép vào sân cờ!"
 			},
 			"enemies": [
-				{
-					"id": "ch01_o3_e1",
-					"archetype": "kr_rifleman",
-					"pos": [-4.0, 0.0, -44.5]
-				},
-				{
-					"id": "ch01_o3_e2",
-					"archetype": "kr_rifleman",
-					"pos": [4.5, 0.0, -46.0]
-				},
-				{
-					"id": "ch01_o3_e3",
-					"archetype": "kr_rpd",
-					"pos": [-7.2, 0.0, -52.5]
-				},
-				{
-					"id": "ch01_o3_e4",
-					"archetype": "kr_b40",
-					"pos": [6.5, 0.0, -51.5]
-				},
-				{
-					"id": "ch01_o3_e5",
-					"archetype": "kr_rifleman",
-					"pos": [0.0, 0.0, -53.5]
-				},
-				{
-					"id": "ch01_o3_e6",
-					"archetype": "kr_officer",
-					"pos": [-1.8, 0.0, -55.0]
-				}
+				{"id": "ch01_o3_e1", "archetype": "kr_rifleman", "pos": [14.5, 0.0, -262.0]},
+				{"id": "ch01_o3_e2", "archetype": "kr_rifleman", "pos": [6.0, 0.0, -276.0]},
+				{"id": "ch01_o3_e3", "archetype": "kr_rpd", "pos": [16.0, 0.1, -296.0]},
+				{"id": "ch01_o3_e4", "archetype": "kr_rpd", "pos": [-5.0, 0.0, -307.0]},
+				{"id": "ch01_o3_e5", "archetype": "kr_rifleman", "pos": [-11.5, 0.0, -302.0]},
+				{"id": "ch01_o3_e6", "archetype": "kr_b40", "pos": [26.5, 0.0, -315.0]},
+				{"id": "ch01_o3_e7", "archetype": "kr_rifleman", "pos": [29.0, 1.45, -318.0]},
+				{"id": "ch01_o3_e8", "archetype": "kr_officer", "pos": [11.0, 0.0, -320.0]},
+				{"id": "ch01_o3_e9", "archetype": "kr_rifleman", "pos": [2.0, 0.0, -328.0]},
+				{"id": "ch01_o3_e10", "archetype": "kr_rifleman", "pos": [5.5, 0.0, -340.0]}
+			]
+		},
+		{
+			"id": "obj_ch01_04",
+			"type": "capture_zone",
+			"sector_indices": [4],
+			"title": "GIÀNH LẠI CỘT CỜ XA MÁT & BẢO VỆ DUNG-33",
+			"subtitle": "Quét sạch sân cột cờ và giữ vững tuyến bắc 60 giây yểm trợ DUNG-33 cầm máu cho chiến sĩ biên phòng",
+			"target_pos": [0.0, 0.0, -412.0],
+			"capture_radius": 16.0,
+			"capture_time": 60.0,
+			"medic_protection_sec": 60.0,
+			"medic_callsign": "DUNG-33",
+			"medic_pos": [1.4, 0.0, -410.5],
+			"setpiece_id": "xamat_flagpole_reclaim",
+			"radio_on_start": {
+				"cue_id": "cue_m01_s5a",
+				"callsign": "HUNG-30",
+				"text": "Giữ vững nhé đồng chí! Tiểu đội 3 tới ngay đây! Quét sạch quân địch trên sân cột cờ để DUNG-33 lao lên cứu thương!"
+			},
+			"radio_on_complete": {
+				"cue_id": "cue_m01_s5c",
+				"callsign": "HUNG-30",
+				"text": "Địch rút qua đường biên rồi! Chốt Xa Mát đã trở về tay ta! QUAN-31 cảnh giới hướng bắc, báo về Trung đoàn: cửa khẩu Tân Biên vẫn đứng vững!"
+			},
+			"enemies": [
+				{"id": "ch01_o4_e1", "archetype": "kr_rifleman", "pos": [-6.0, 0.0, -394.0]},
+				{"id": "ch01_o4_e2", "archetype": "kr_rifleman", "pos": [6.5, 0.0, -396.0]},
+				{"id": "ch01_o4_e3", "archetype": "kr_dshk_gunner", "pos": [14.5, 0.0, -409.2]},
+				{"id": "ch01_o4_e4", "archetype": "kr_rifleman", "pos": [-11.5, 0.0, -406.0]},
+				{"id": "ch01_o4_e5", "archetype": "kr_rpd", "pos": [-2.0, 0.0, -418.0]},
+				{"id": "ch01_o4_e6", "archetype": "kr_officer", "pos": [4.5, 0.0, -422.0]},
+				{"id": "ch01_o4_e7", "archetype": "kr_b40", "pos": [-9.0, 0.0, -428.0]},
+				{"id": "ch01_o4_e8", "archetype": "kr_rifleman", "pos": [10.0, 0.0, -430.0]},
+				{"id": "ch01_o4_e9", "archetype": "kr_rpd", "pos": [0.5, 0.0, -436.0]},
+				{"id": "ch01_o4_e10", "archetype": "kr_b40", "pos": [-6.5, 0.0, -440.0]},
+				{"id": "ch01_o4_e11", "archetype": "kr_rifleman", "pos": [7.5, 0.0, -441.0]},
+				{"id": "ch01_o4_e12", "archetype": "kr_officer", "pos": [-1.5, 0.0, -442.0]}
 			]
 		}
 	]

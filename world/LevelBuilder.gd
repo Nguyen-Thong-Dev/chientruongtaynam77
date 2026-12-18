@@ -18,6 +18,15 @@ extends Node3D
 
 const TERRAIN_SEG_X: int = 68
 const TERRAIN_SEG_Z: int = 84
+const TERRAIN_LARGE_SEG_X: int = 72
+const TERRAIN_LARGE_SEG_Z: int = 136
+
+const CH01_NUI_BA_DEN_AZIMUTH_RAD: float = 2.155
+const STAGE_B_RING_RADIUS_M: float = 510.0
+const STAGE_B_PEAK_ELEV_DEG: float = 3.2
+const STAGE_B_PEAK_ELEV_MAX_DEG: float = 3.6
+const STAGE_B_LARGE_CORRIDOR_Z_M: float = 260.0
+const COVER_MAX_NODES_LARGE: int = 560
 
 const RIVER_WATER_Y: float = -0.35
 const RIVER_BED_DEPTH: float = -1.75
@@ -75,6 +84,11 @@ const BARBED_WIRE_GLB: String = "res://assets/models/env/barbed_wire.glb"
 const ARTILLERY_CRATER_GLB: String = "res://assets/models/env/artillery_crater.glb"
 
 var _terrain_size: Vector2 = Vector2(180.0, 220.0)
+var _terrain_center_z: float = 0.0
+var _terrain_min_z: float = -110.0
+var _terrain_max_z: float = 110.0
+var _is_large_corridor: bool = false
+var _chapter_id: String = ""
 var _height_amp: float = 3.5
 var _has_river: bool = false
 var _river_z: float = 0.0
@@ -82,6 +96,31 @@ var _river_width: float = 0.0
 var _road_width: float = 14.0
 var _biome: String = "dipterocarp_jungle"
 var _chapter_seed: int = 1977
+
+# Stage B Terrain Spline, Copernicus DEM, Horizon Landmark, Occluders & Sector Visibility
+var _road_spline_pts: Array[Vector2] = []
+var _has_dem_grid: bool = false
+var _dem_cols: int = 0
+var _dem_rows: int = 0
+var _dem_min_x: float = -120.0
+var _dem_max_x: float = 120.0
+var _dem_min_z: float = -490.0
+var _dem_max_z: float = 130.0
+var _dem_heights: PackedFloat32Array = PackedFloat32Array()
+var _horizon_custom_landmark: bool = false
+var _horizon_azimuth_rad: float = 0.30
+var _horizon_ring_radius_m: float = 214.0
+var _horizon_peak_elev_deg: float = 10.0
+var _horizon_flatten_nw: bool = false
+var _horizon_center_z: float = 0.0
+var _occluder_nodes: Array[OccluderInstance3D] = []
+var _sectors_meta: Array[Dictionary] = []
+var _sector_visual_groups: Dictionary = {}
+var _shared_draw_calls: int = 0
+var _active_sector_vis_index: int = 0
+var _weather_particles: GPUParticles3D = null
+var _weather_intensity: float = 1.0
+var _crater_mud_mat: StandardMaterial3D = null
 
 var _flat_pockets: Array[Vector3] = []
 var _trench_segments: Array[Dictionary] = []
@@ -283,8 +322,10 @@ func build_level(chapter_data: Dictionary, ballistics_ref: ProjectileBallistics 
 func build_chapter(chapter_data: Dictionary, ballistics_ref: ProjectileBallistics = null) -> Dictionary:
 	clear_level()
 	_estimated_draw_calls = 0
+	_shared_draw_calls = 0
+	_chapter_id = str(chapter_data.get("chapter_id", "")).strip_edges()
 
-	# 1. Parse terrain parameters, combat flattening pockets & dug trench lines
+	# 1. Parse terrain parameters, sectors, S-Curve road spline, optional DEM & horizon landmark
 	var terrain_cfg: Dictionary = {}
 	if chapter_data.has("terrain") and chapter_data["terrain"] is Dictionary:
 		terrain_cfg = chapter_data["terrain"]
@@ -295,6 +336,12 @@ func build_chapter(chapter_data: Dictionary, ballistics_ref: ProjectileBallistic
 		_terrain_size = Vector2(maxf(float(sa[0]), 60.0), maxf(float(sa[1]), 60.0))
 	else:
 		_terrain_size = Vector2(180.0, 220.0)
+
+	_init_sectors_meta(chapter_data)
+	_is_large_corridor = (_terrain_size.y > STAGE_B_LARGE_CORRIDOR_Z_M) or (_sectors_meta.size() >= 2)
+	_terrain_center_z = _resolve_terrain_center_z(terrain_cfg)
+	_terrain_min_z = _terrain_center_z - _terrain_size.y * 0.5
+	_terrain_max_z = _terrain_center_z + _terrain_size.y * 0.5
 
 	_height_amp = clampf(float(terrain_cfg.get("height_amp", 3.5)), 0.0, 16.0)
 	_has_river = bool(terrain_cfg.get("has_river", false))
@@ -311,6 +358,9 @@ func build_chapter(chapter_data: Dictionary, ballistics_ref: ProjectileBallistic
 		foliage_cfg = chapter_data["foliage"]
 	_chapter_seed = int(foliage_cfg.get("seed", int(chapter_data.get("chapter_number", 1)) * 1977))
 
+	_init_road_spline(terrain_cfg)
+	_init_dem_grid(terrain_cfg)
+	_init_horizon_landmark(terrain_cfg)
 	_init_firing_range_lane(chapter_data)
 	_collect_flat_pockets(chapter_data)
 	_init_combat_trenches(terrain_cfg)
@@ -323,11 +373,14 @@ func build_chapter(chapter_data: Dictionary, ballistics_ref: ProjectileBallistic
 	# 2b. Grouped zero-draw-call solid prop & leaf-canopy collider bodies
 	_init_solid_prop_colliders()
 
-	# 3. Build procedural 68x84 PBR terrain mesh with trenches + ConcavePolygonShape3D collider
+	# 3. Build procedural PBR terrain mesh with trenches/DEM/S-Curve + ConcavePolygonShape3D collider
 	_build_terrain()
 
 	# 4. Build single-draw-call 360-degree distant Horizon Mountain Ring
 	_build_horizon_mountains()
+
+	# 4b. Build Stage B OccluderInstance3D sightline blockers (0 Draw Calls)
+	_build_occluders(chapter_data)
 
 	# 5. Build river water plane & PBR wooden pontoon bridge if chapter has a river
 	if _has_river:
@@ -364,6 +417,10 @@ func build_chapter(chapter_data: Dictionary, ballistics_ref: ProjectileBallistic
 	# 12. Build invisible perimeter walls so player/squad/vehicles cannot leave the map
 	_build_boundary_walls()
 
+	# 12b. Apply initial sector visibility window (Sector 0) on multi-sector Stage B chapters
+	if _sectors_meta.size() >= 2:
+		set_active_sector_visibility(0)
+
 	# 13. Resolve snapped player spawn, squad spawns, and vehicles specification
 	var raw_p_spawn: Vector3 = _parse_vec3(chapter_data.get("player_spawn", [0.0, 0.0, 48.0]), Vector3(0.0, 0.0, 48.0))
 	var player_spawn_vec: Vector3 = Vector3(
@@ -393,6 +450,9 @@ func build_chapter(chapter_data: Dictionary, ballistics_ref: ProjectileBallistic
 		"cover_nodes": _cover_nodes,
 		"solid_collider_count": get_solid_collider_count(),
 		"foliage_cluster_count": _foliage_cluster_count,
+		"occluder_count": get_occluder_count(),
+		"has_dem_grid": has_dem_grid(),
+		"horizon_landmark": get_horizon_landmark_info(),
 	}
 
 
@@ -464,6 +524,30 @@ func clear_level() -> void:
 	_has_river = false
 	_river_width = 0.0
 	_estimated_draw_calls = 0
+	_shared_draw_calls = 0
+	_chapter_id = ""
+	_terrain_center_z = 0.0
+	_terrain_min_z = -110.0
+	_terrain_max_z = 110.0
+	_is_large_corridor = false
+	_road_spline_pts.clear()
+	_has_dem_grid = false
+	_dem_cols = 0
+	_dem_rows = 0
+	_dem_heights = PackedFloat32Array()
+	_horizon_custom_landmark = false
+	_horizon_azimuth_rad = 0.30
+	_horizon_ring_radius_m = 214.0
+	_horizon_peak_elev_deg = 10.0
+	_horizon_flatten_nw = false
+	_horizon_center_z = 0.0
+	_occluder_nodes.clear()
+	_sectors_meta.clear()
+	_sector_visual_groups.clear()
+	_active_sector_vis_index = 0
+	_weather_particles = null
+	_weather_intensity = 1.0
+	_crater_mud_mat = null
 
 
 func get_terrain_height(x: float, z: float) -> float:
@@ -491,6 +575,73 @@ func get_destructible_by_id(prop_id: String) -> DestructibleProp:
 
 func get_estimated_draw_calls() -> int:
 	return _estimated_draw_calls
+
+
+func get_horizon_landmark_info() -> Dictionary:
+	return {
+		"chapter_id": _chapter_id,
+		"azimuth_rad": _horizon_azimuth_rad,
+		"azimuth_deg": rad_to_deg(_horizon_azimuth_rad),
+		"ring_radius_m": _horizon_ring_radius_m,
+		"peak_elev_deg": _horizon_peak_elev_deg,
+		"flatten_north_west": _horizon_flatten_nw,
+		"center_z": _horizon_center_z,
+		"godot_dir": Vector3(sin(_horizon_azimuth_rad), 0.0, -cos(_horizon_azimuth_rad)),
+	}
+
+
+func get_occluder_count() -> int:
+	var cnt: int = 0
+	for occ in _occluder_nodes:
+		if is_instance_valid(occ):
+			cnt += 1
+	return cnt
+
+
+func has_dem_grid() -> bool:
+	return _has_dem_grid and _dem_cols >= 2 and _dem_rows >= 2 and not _dem_heights.is_empty()
+
+
+func get_active_sector_visibility_index() -> int:
+	return _active_sector_vis_index
+
+
+func set_active_sector_visibility(sector_idx: int) -> void:
+	_active_sector_vis_index = maxi(sector_idx, 0)
+	if _sectors_meta.size() < 2:
+		return
+
+	var visible_sector_dc: int = 0
+	for s_key_v in _sector_visual_groups.keys():
+		var s_idx: int = int(s_key_v)
+		var is_vis: bool = absi(s_idx - _active_sector_vis_index) <= 1
+		var items_arr: Array = _sector_visual_groups[s_key_v] as Array
+		for entry_v in items_arr:
+			var entry: Dictionary = entry_v as Dictionary
+			var n3d: Node3D = entry.get("node", null) as Node3D
+			if is_instance_valid(n3d):
+				n3d.visible = is_vis
+				if is_vis:
+					visible_sector_dc += int(entry.get("dc", 0))
+
+	_estimated_draw_calls = _shared_draw_calls + visible_sector_dc
+
+	# Keep single-DC monsoon weather particles centered on the active sector across the 525m corridor
+	if is_instance_valid(_weather_particles) and _active_sector_vis_index >= 0 and _active_sector_vis_index < _sectors_meta.size():
+		var sec_d: Dictionary = _sectors_meta[_active_sector_vis_index]
+		var sec_z: float = float(sec_d.get("z_center", _terrain_center_z))
+		var sec_x: float = _get_road_center_x(sec_z)
+		_weather_particles.position = Vector3(sec_x, _weather_particles.position.y, sec_z)
+
+
+func set_weather_intensity(ratio: float) -> void:
+	_weather_intensity = clampf(ratio, 0.05, 1.0)
+	if is_instance_valid(_weather_particles):
+		_weather_particles.amount_ratio = _weather_intensity
+
+
+func get_weather_intensity() -> float:
+	return _weather_intensity
 
 
 func get_range_targets() -> Array:
@@ -618,8 +769,10 @@ func get_surface_material_at(world_pos: Vector3) -> int:
 	if is_point_in_foliage_cover(world_pos):
 		return GameConstants.SurfaceMaterial.FOLIAGE
 
-	# 3. Road corridor & chapter biome surface rules
-	if absf(world_pos.x) <= _road_width * 0.5:
+	# 3. Road corridor (supports S-Curve road_spline) & chapter biome surface rules
+	var dist_road_surf: float = absf(world_pos.x - _get_road_center_x(world_pos.z))
+	var road_half_surf: float = _road_width * 0.5
+	if dist_road_surf <= road_half_surf:
 		if _biome == "urban_boulevard" or _biome == "town_pagoda":
 			return GameConstants.SurfaceMaterial.BRICK
 		if _biome == "monsoon_outpost":
@@ -627,6 +780,13 @@ func get_surface_material_at(world_pos: Vector3) -> int:
 			if puddle_cell % 3 == 0:
 				return GameConstants.SurfaceMaterial.WATER
 		return GameConstants.SurfaceMaterial.DIRT
+
+	# 3b. Rain-flooded roadside drainage ditches & muddy shoulders along monsoon_outpost Route 22B
+	if _biome == "monsoon_outpost" and dist_road_surf <= road_half_surf + 3.5:
+		var ditch_depth_w: float = _evaluate_roadside_ditch(dist_road_surf, 1.0)
+		var ditch_puddle_cell: int = int(floorf(world_pos.x * 0.3) + floorf(world_pos.z * 0.3))
+		if ditch_depth_w >= 0.55 or ditch_puddle_cell % 3 == 0:
+			return GameConstants.SurfaceMaterial.WATER
 
 	# 4. Default Tay Ninh laterite / battlefield dirt
 	return GameConstants.SurfaceMaterial.DIRT
@@ -904,6 +1064,328 @@ func _register_foliage_cluster(fx: float, fz: float, radius: float) -> void:
 	_foliage_cluster_count += 1
 
 
+# --- Stage B Sectors, S-Curve Spline, Copernicus DEM, Horizon Landmark & Occluders ---
+
+func _init_sectors_meta(chapter_data: Dictionary) -> void:
+	_sectors_meta.clear()
+	_sector_visual_groups.clear()
+	var raw_sec: Variant = chapter_data.get("sectors", [])
+	if not (raw_sec is Array) or (raw_sec as Array).is_empty():
+		return
+	var arr: Array = raw_sec as Array
+	for i in range(arr.size()):
+		if not (arr[i] is Dictionary):
+			continue
+		var d: Dictionary = arr[i] as Dictionary
+		var z_min: float = float(d.get("z_min", 0.0))
+		var z_max: float = float(d.get("z_max", 0.0))
+		var z_lo: float = minf(z_min, z_max)
+		var z_hi: float = maxf(z_min, z_max)
+		_sectors_meta.append({
+			"id": str(d.get("id", "sec_%02d" % i)),
+			"index": int(d.get("index", i)),
+			"z_lo": z_lo,
+			"z_hi": z_hi,
+			"z_center": (z_lo + z_hi) * 0.5,
+		})
+	_sectors_meta.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a.get("index", 0)) < int(b.get("index", 0))
+	)
+	for i in range(_sectors_meta.size()):
+		_sectors_meta[i]["index"] = i
+		_sector_visual_groups[i] = []
+
+
+func _resolve_terrain_center_z(terrain_cfg: Dictionary) -> float:
+	var zb: Variant = terrain_cfg.get("z_bounds", null)
+	if zb is Array and (zb as Array).size() >= 2:
+		return (float((zb as Array)[0]) + float((zb as Array)[1])) * 0.5
+	if terrain_cfg.has("center_z"):
+		return float(terrain_cfg.get("center_z", 0.0))
+	if _sectors_meta.size() >= 2:
+		var lo_z: float = INF
+		var hi_z: float = -INF
+		for sec in _sectors_meta:
+			lo_z = minf(lo_z, float(sec["z_lo"]))
+			hi_z = maxf(hi_z, float(sec["z_hi"]))
+		if is_finite(lo_z) and is_finite(hi_z):
+			var mid_z: float = (lo_z + hi_z) * 0.5
+			if absf(mid_z - (-180.0)) <= 6.0:
+				return -180.0
+			return mid_z
+	if _chapter_id == "ch01_xa_mat_1977" and _terrain_size.y > STAGE_B_LARGE_CORRIDOR_Z_M:
+		return -180.0
+	return 0.0
+
+
+func _sector_index_for_z(world_z: float) -> int:
+	if _sectors_meta.size() < 2:
+		return 0
+	for i in range(_sectors_meta.size()):
+		var sec: Dictionary = _sectors_meta[i]
+		if world_z >= float(sec["z_lo"]) and world_z <= float(sec["z_hi"]):
+			return i
+	var best_idx: int = 0
+	var best_d: float = INF
+	for i in range(_sectors_meta.size()):
+		var d: float = absf(world_z - float(_sectors_meta[i]["z_center"]))
+		if d < best_d:
+			best_d = d
+			best_idx = i
+	return best_idx
+
+
+func _register_sector_visual(node: Node3D, world_z: float, est_dc: int) -> void:
+	_estimated_draw_calls += est_dc
+	if _sectors_meta.size() >= 2 and is_instance_valid(node):
+		var s_idx: int = _sector_index_for_z(world_z)
+		if not _sector_visual_groups.has(s_idx):
+			_sector_visual_groups[s_idx] = []
+		(_sector_visual_groups[s_idx] as Array).append({"node": node, "dc": est_dc})
+
+
+func _register_sector_visual_by_index(node: Node3D, s_idx: int, est_dc: int) -> void:
+	_estimated_draw_calls += est_dc
+	if _sectors_meta.size() >= 2 and is_instance_valid(node):
+		if not _sector_visual_groups.has(s_idx):
+			_sector_visual_groups[s_idx] = []
+		(_sector_visual_groups[s_idx] as Array).append({"node": node, "dc": est_dc})
+
+
+func _apply_large_corridor_vis_range(node: Node, range_end: float) -> void:
+	if not _is_large_corridor or node == null:
+		return
+	if node is GeometryInstance3D:
+		var gi: GeometryInstance3D = node as GeometryInstance3D
+		gi.visibility_range_end = range_end
+		gi.visibility_range_end_margin = 10.0
+	for ch in node.get_children():
+		_apply_large_corridor_vis_range(ch, range_end)
+
+
+func _init_road_spline(terrain_cfg: Dictionary) -> void:
+	_road_spline_pts.clear()
+	var raw_sp: Variant = terrain_cfg.get("road_spline", [])
+	if not (raw_sp is Array) or (raw_sp as Array).size() < 2:
+		return
+	for pt_v in (raw_sp as Array):
+		if pt_v is Array:
+			var a: Array = pt_v as Array
+			if a.size() == 2:
+				_road_spline_pts.append(Vector2(float(a[0]), float(a[1])))
+			elif a.size() >= 3:
+				_road_spline_pts.append(Vector2(float(a[0]), float(a[2])))
+		elif pt_v is Vector2:
+			_road_spline_pts.append(pt_v as Vector2)
+		elif pt_v is Vector3:
+			var v3: Vector3 = pt_v as Vector3
+			_road_spline_pts.append(Vector2(v3.x, v3.z))
+	_road_spline_pts.sort_custom(func(a: Vector2, b: Vector2) -> bool:
+		return a.y < b.y
+	)
+
+
+func _get_road_center_x(z: float) -> float:
+	var n: int = _road_spline_pts.size()
+	if n < 2:
+		return 0.0
+	if z <= _road_spline_pts[0].y:
+		return _road_spline_pts[0].x
+	if z >= _road_spline_pts[n - 1].y:
+		return _road_spline_pts[n - 1].x
+	for i in range(n - 1):
+		var p0: Vector2 = _road_spline_pts[i]
+		var p1: Vector2 = _road_spline_pts[i + 1]
+		if z >= p0.y and z <= p1.y:
+			var span: float = maxf(p1.y - p0.y, 0.001)
+			var t: float = clampf((z - p0.y) / span, 0.0, 1.0)
+			# Smoothstep Hermite S-Curve interpolation for natural sweeping 1970s Route 22B bends
+			var smooth_t: float = t * t * (3.0 - 2.0 * t)
+			return lerpf(p0.x, p1.x, smooth_t)
+	return 0.0
+
+
+func _resolve_chapter_pack_asset(chapter_id: String, rel_path: String, fallback_path: String = "") -> String:
+	var clean_rel: String = rel_path.strip_edges()
+	if clean_rel.is_empty():
+		return fallback_path
+	if is_inside_tree():
+		var tree: SceneTree = get_tree()
+		if tree != null and tree.root != null:
+			var dlc: Node = tree.root.get_node_or_null("DLCManager")
+			if dlc != null and dlc.has_method("resolve_chapter_pack_asset"):
+				var resolved_v: Variant = dlc.call("resolve_chapter_pack_asset", chapter_id, clean_rel, fallback_path)
+				if resolved_v is String:
+					return resolved_v as String
+	# Standalone fallback (e.g. LevelBuilder tested outside SceneTree on local dev)
+	if not OS.has_feature("ios") and chapter_id == "ch01_xa_mat_1977":
+		var dev_res: String = "res://assets/packs/pack_ch01_xa_mat/%s" % clean_rel.lstrip("/")
+		if ResourceLoader.exists(dev_res) or FileAccess.file_exists(dev_res):
+			return dev_res
+	return fallback_path
+
+
+func _init_dem_grid(terrain_cfg: Dictionary) -> void:
+	_has_dem_grid = false
+	_dem_cols = 0
+	_dem_rows = 0
+	_dem_heights = PackedFloat32Array()
+
+	var dem_rel: String = str(terrain_cfg.get("dem_rel_path", "")).strip_edges()
+	if dem_rel.is_empty():
+		return
+
+	var resolved_dem: String = _resolve_chapter_pack_asset(_chapter_id, dem_rel, "")
+	if resolved_dem.is_empty() or not FileAccess.file_exists(resolved_dem):
+		return
+
+	var ext: String = resolved_dem.get_extension().to_lower()
+	if ext == "json":
+		var f: FileAccess = FileAccess.open(resolved_dem, FileAccess.READ)
+		if f == null:
+			return
+		var parsed: Variant = JSON.parse_string(f.get_as_text())
+		f.close()
+		if not (parsed is Dictionary):
+			return
+		var d: Dictionary = parsed as Dictionary
+		var cols: int = int(d.get("cols", 0))
+		var rows: int = int(d.get("rows", 0))
+		var h_raw: Variant = d.get("heights", [])
+		if cols < 2 or rows < 2 or not (h_raw is Array) or (h_raw as Array).size() < cols * rows:
+			return
+		var h_arr: Array = h_raw as Array
+		_dem_cols = cols
+		_dem_rows = rows
+		_dem_min_x = float(d.get("min_x", -_terrain_size.x * 0.5))
+		_dem_max_x = float(d.get("max_x", _terrain_size.x * 0.5))
+		_dem_min_z = float(d.get("min_z", _terrain_min_z))
+		_dem_max_z = float(d.get("max_z", _terrain_max_z))
+		_dem_heights.resize(cols * rows)
+		for i in range(cols * rows):
+			_dem_heights[i] = clampf(float(h_arr[i]), -4.0, 12.0)
+		_has_dem_grid = true
+	elif ext == "png" or ext == "exr" or ext == "webp":
+		var raw_bytes: PackedByteArray = FileAccess.get_file_as_bytes(resolved_dem)
+		if raw_bytes.is_empty():
+			return
+		var img: Image = Image.new()
+		var err: Error = ERR_FILE_UNRECOGNIZED
+		if ext == "png":
+			err = img.load_png_from_buffer(raw_bytes)
+		elif ext == "webp":
+			err = img.load_webp_from_buffer(raw_bytes)
+		else:
+			err = img.load(resolved_dem)
+		if err != OK or img.is_empty() or img.get_width() < 2 or img.get_height() < 2:
+			return
+		var min_y: float = float(terrain_cfg.get("dem_min_y", -1.20))
+		var max_y: float = float(terrain_cfg.get("dem_max_y", 3.40))
+		_dem_cols = img.get_width()
+		_dem_rows = img.get_height()
+		_dem_min_x = -_terrain_size.x * 0.5
+		_dem_max_x = _terrain_size.x * 0.5
+		_dem_min_z = _terrain_min_z
+		_dem_max_z = _terrain_max_z
+		_dem_heights.resize(_dem_cols * _dem_rows)
+		for rz in range(_dem_rows):
+			for cx in range(_dem_cols):
+				var v01: float = img.get_pixel(cx, rz).r
+				_dem_heights[rz * _dem_cols + cx] = lerpf(min_y, max_y, v01)
+		_has_dem_grid = true
+
+
+func _sample_dem_height(x: float, z: float) -> float:
+	if not _has_dem_grid or _dem_cols < 2 or _dem_rows < 2:
+		return 0.0
+	var u: float = clampf((x - _dem_min_x) / maxf(_dem_max_x - _dem_min_x, 0.01), 0.0, 1.0)
+	var v: float = clampf((z - _dem_min_z) / maxf(_dem_max_z - _dem_min_z, 0.01), 0.0, 1.0)
+	var fx: float = u * float(_dem_cols - 1)
+	var fz: float = v * float(_dem_rows - 1)
+	var x0: int = clampi(int(floorf(fx)), 0, _dem_cols - 1)
+	var z0: int = clampi(int(floorf(fz)), 0, _dem_rows - 1)
+	var x1: int = mini(x0 + 1, _dem_cols - 1)
+	var z1: int = mini(z0 + 1, _dem_rows - 1)
+	var tx: float = fx - float(x0)
+	var tz: float = fz - float(z0)
+	var h00: float = _dem_heights[z0 * _dem_cols + x0]
+	var h10: float = _dem_heights[z0 * _dem_cols + x1]
+	var h01: float = _dem_heights[z1 * _dem_cols + x0]
+	var h11: float = _dem_heights[z1 * _dem_cols + x1]
+	return lerpf(lerpf(h00, h10, tx), lerpf(h01, h11, tx), tz)
+
+
+func _init_horizon_landmark(terrain_cfg: Dictionary) -> void:
+	var hl_raw: Variant = terrain_cfg.get("horizon_landmark", null)
+	var is_ch01: bool = (_chapter_id == "ch01_xa_mat_1977")
+	var default_rad: float = STAGE_B_RING_RADIUS_M if (_terrain_size.y > STAGE_B_LARGE_CORRIDOR_Z_M or is_ch01) else 214.0
+	if hl_raw is Dictionary and not (hl_raw as Dictionary).is_empty():
+		var hl: Dictionary = hl_raw as Dictionary
+		_horizon_custom_landmark = true
+		_horizon_azimuth_rad = float(hl.get("azimuth_rad", CH01_NUI_BA_DEN_AZIMUTH_RAD))
+		_horizon_ring_radius_m = maxf(float(hl.get("ring_radius_m", default_rad)), 185.0)
+		var raw_elev: float = float(hl.get("peak_elev_deg", STAGE_B_PEAK_ELEV_DEG))
+		if is_ch01:
+			_horizon_peak_elev_deg = clampf(maxf(raw_elev, STAGE_B_PEAK_ELEV_DEG), 2.0, STAGE_B_PEAK_ELEV_MAX_DEG)
+		else:
+			_horizon_peak_elev_deg = clampf(raw_elev, 0.8, 12.0)
+		_horizon_flatten_nw = bool(hl.get("flatten_north_west", true))
+		_horizon_center_z = float(hl.get("center_z", -180.0 if (is_ch01 and _terrain_size.y > STAGE_B_LARGE_CORRIDOR_Z_M) else _terrain_center_z))
+	elif is_ch01:
+		# Gate 1 Site Dossier Section 1.3 locked geodetic fix: Nui Ba Den at 123.44 deg SE (2.155 rad)
+		_horizon_custom_landmark = true
+		_horizon_azimuth_rad = CH01_NUI_BA_DEN_AZIMUTH_RAD
+		_horizon_ring_radius_m = STAGE_B_RING_RADIUS_M
+		_horizon_peak_elev_deg = STAGE_B_PEAK_ELEV_DEG
+		_horizon_flatten_nw = true
+		_horizon_center_z = -180.0 if _terrain_size.y > STAGE_B_LARGE_CORRIDOR_Z_M else _terrain_center_z
+	else:
+		_horizon_custom_landmark = false
+		_horizon_azimuth_rad = 0.30
+		_horizon_ring_radius_m = default_rad
+		_horizon_peak_elev_deg = 10.0
+		_horizon_flatten_nw = false
+		_horizon_center_z = _terrain_center_z
+
+
+func _build_occluders(chapter_data: Dictionary) -> void:
+	_occluder_nodes.clear()
+	var raw_occs: Variant = chapter_data.get("occluders", [])
+	if not (raw_occs is Array) or (raw_occs as Array).is_empty():
+		return
+
+	var container: Node3D = Node3D.new()
+	container.name = "Occluders"
+	_level_root.add_child(container)
+
+	var idx: int = 0
+	for item_v in (raw_occs as Array):
+		if not (item_v is Dictionary):
+			continue
+		var d: Dictionary = item_v as Dictionary
+		var oid: String = str(d.get("id", "occ_%02d" % idx)).strip_edges()
+		if oid.is_empty():
+			oid = "occ_%02d" % idx
+		var pvec: Vector3 = _parse_vec3(d.get("pos", [0.0, 0.0, 0.0]), Vector3.ZERO)
+		var svec: Vector3 = _parse_vec3(d.get("size", [24.0, 8.0, 2.0]), Vector3(24.0, 8.0, 2.0))
+		var rot_y: float = float(d.get("rot_y_deg", d.get("rot_y", 0.0)))
+		var sec_idx: int = int(d.get("sector_index", _sector_index_for_z(pvec.z)))
+
+		var occ: OccluderInstance3D = OccluderInstance3D.new()
+		occ.name = "Occluder_%s" % oid
+		var box_occ: BoxOccluder3D = BoxOccluder3D.new()
+		box_occ.size = Vector3(maxf(svec.x, 1.0), maxf(svec.y, 1.0), maxf(svec.z, 0.5))
+		occ.occluder = box_occ
+		var ground_y: float = get_terrain_height(pvec.x, pvec.z)
+		occ.position = Vector3(pvec.x, ground_y + pvec.y + box_occ.size.y * 0.5, pvec.z)
+		occ.rotation_degrees = Vector3(0.0, rot_y, 0.0)
+		occ.set_meta("occluder_id", oid)
+		occ.set_meta("sector_index", sec_idx)
+		container.add_child(occ)
+		_occluder_nodes.append(occ)
+		idx += 1
+
+
 # --- Combat Trenches & Deterministic Terrain Height / Splatting ---
 
 func _init_combat_trenches(terrain_cfg: Dictionary = {}) -> void:
@@ -920,22 +1402,46 @@ func _init_combat_trenches(terrain_cfg: Dictionary = {}) -> void:
 					"zig_amp": float(td.get("zig_amp", 1.85)),
 					"zig_freq": float(td.get("zig_freq", 0.34)),
 					"phase": float(td.get("phase", 0.5)),
+					"allow_cross_road": bool(td.get("allow_cross_road", false)),
 				})
 		return
 	match _biome:
 		"monsoon_outpost":
-			_trench_segments.append({
-				"x_min": -32.0, "x_max": -11.5, "z_base": 12.5,
-				"zig_amp": 1.85, "zig_freq": 0.34, "phase": 0.4,
-			})
-			_trench_segments.append({
-				"x_min": 11.5, "x_max": 32.0, "z_base": -8.5,
-				"zig_amp": 2.0, "zig_freq": 0.32, "phase": 1.6,
-			})
-			_trench_segments.append({
-				"x_min": -33.0, "x_max": -12.5, "z_base": -36.0,
-				"zig_amp": 1.9, "zig_freq": 0.36, "phase": 2.8,
-			})
+			if _is_large_corridor:
+				# Stage B 5-Sector Xa Mat dug zigzag combat trenches (Sector 1 southern line, Sector 3 flank, Sector 4 interior)
+				_trench_segments.append({
+					"x_min": -26.0, "x_max": -6.5, "z_base": 32.0,
+					"zig_amp": 1.65, "zig_freq": 0.34, "phase": 0.4, "allow_cross_road": false,
+				})
+				_trench_segments.append({
+					"x_min": 6.5, "x_max": 26.0, "z_base": 31.0,
+					"zig_amp": 1.65, "zig_freq": 0.34, "phase": 1.5, "allow_cross_road": false,
+				})
+				_trench_segments.append({
+					"x_min": -24.0, "x_max": -4.0, "z_base": -186.0,
+					"zig_amp": 1.80, "zig_freq": 0.33, "phase": 0.9, "allow_cross_road": false,
+				})
+				_trench_segments.append({
+					"x_min": 14.0, "x_max": 34.0, "z_base": -288.0,
+					"zig_amp": 1.85, "zig_freq": 0.35, "phase": 2.2, "allow_cross_road": false,
+				})
+				_trench_segments.append({
+					"x_min": -28.0, "x_max": -8.0, "z_base": -324.0,
+					"zig_amp": 1.75, "zig_freq": 0.34, "phase": 1.1, "allow_cross_road": false,
+				})
+			else:
+				_trench_segments.append({
+					"x_min": -32.0, "x_max": -11.5, "z_base": 12.5,
+					"zig_amp": 1.85, "zig_freq": 0.34, "phase": 0.4, "allow_cross_road": false,
+				})
+				_trench_segments.append({
+					"x_min": 11.5, "x_max": 32.0, "z_base": -8.5,
+					"zig_amp": 2.0, "zig_freq": 0.32, "phase": 1.6, "allow_cross_road": false,
+				})
+				_trench_segments.append({
+					"x_min": -33.0, "x_max": -12.5, "z_base": -36.0,
+					"zig_amp": 1.9, "zig_freq": 0.36, "phase": 2.8, "allow_cross_road": false,
+				})
 		"dipterocarp_jungle":
 			_trench_segments.append({
 				"x_min": -31.0, "x_max": -11.0, "z_base": 8.0,
@@ -983,13 +1489,14 @@ func _evaluate_trench_effect(x: float, z: float, pocket_mask: float) -> Vector3:
 	if _trench_segments.is_empty():
 		return Vector3.ZERO
 
-	var road_min_x: float = _road_width * 0.65
-	if absf(x) <= road_min_x or pocket_mask <= 0.001:
+	if pocket_mask <= 0.001:
 		return Vector3.ZERO
 	if _is_in_firing_range_lane(x, z, 1.5):
 		return Vector3.ZERO
 
-	var road_clear: float = _smoothstep(road_min_x, road_min_x + 4.2, absf(x))
+	var dist_road: float = absf(x - _get_road_center_x(z))
+	var road_min_x: float = _road_width * 0.65
+	var road_clear_default: float = _smoothstep(road_min_x, road_min_x + 4.2, dist_road)
 	var river_clear: float = 1.0
 	if _has_river and _river_width > 0.5:
 		var half_rw: float = _river_width * 0.5
@@ -997,12 +1504,15 @@ func _evaluate_trench_effect(x: float, z: float, pocket_mask: float) -> Vector3:
 		if river_clear <= 0.001:
 			return Vector3.ZERO
 
-	var base_mask: float = road_clear * pocket_mask * river_clear
 	var h_delta: float = 0.0
 	var earth_w: float = 0.0
 	var floor_w: float = 0.0
 
 	for seg in _trench_segments:
+		var allow_road: bool = bool(seg.get("allow_cross_road", false))
+		var road_clear: float = 1.0 if allow_road else road_clear_default
+		if road_clear <= 0.001:
+			continue
 		var x_min: float = float(seg["x_min"])
 		var x_max: float = float(seg["x_max"])
 		if x < x_min - 3.0 or x > x_max + 3.0:
@@ -1025,7 +1535,7 @@ func _evaluate_trench_effect(x: float, z: float, pocket_mask: float) -> Vector3:
 		var cut: float = 1.0 - _smoothstep(1.35, 3.45, absf(dz))
 		var berm_arg: float = (dz + 3.55) / 1.95
 		var berm: float = exp(-(berm_arg * berm_arg))
-		var w: float = base_mask * x_mask
+		var w: float = road_clear * pocket_mask * river_clear * x_mask
 
 		h_delta += (TRENCH_FLOOR_DEPTH * cut + TRENCH_BERM_HEIGHT * berm) * w
 		earth_w = maxf(earth_w, clampf((cut + berm * 0.85) * w, 0.0, 1.0))
@@ -1034,21 +1544,56 @@ func _evaluate_trench_effect(x: float, z: float, pocket_mask: float) -> Vector3:
 	return Vector3(h_delta, earth_w, floor_w)
 
 
+func _evaluate_roadside_ditch(dist_road: float, pocket_mask: float) -> float:
+	if _road_spline_pts.size() < 2 or pocket_mask <= 0.01:
+		return 0.0
+	var road_half: float = _road_width * 0.5
+	var ditch_center: float = road_half + 1.85
+	var dd: float = absf(dist_road - ditch_center)
+	if dd >= 1.65:
+		return 0.0
+	var cut: float = 1.0 - _smoothstep(0.45, 1.65, dd)
+	return cut * pocket_mask
+
+
 func _get_raw_terrain_height(x: float, z: float) -> float:
+	var road_cx: float = _get_road_center_x(z)
+	var dist_road: float = absf(x - road_cx)
 	var flat_half: float = _road_width * 0.7
 	var trans_span: float = maxf(_road_width * 0.85, 8.0)
-	var road_mask: float = _smoothstep(flat_half, flat_half + trans_span, absf(x))
+	var road_mask: float = _smoothstep(flat_half, flat_half + trans_span, dist_road)
 	var pocket_mask: float = _get_pocket_mask(x, z)
 
-	var phase: float = float(_chapter_seed % 997) * 0.017
-	var n1: float = sin(x * 0.042 + z * 0.024 + phase) * 0.5 + 0.5
-	var n2: float = cos(x * 0.027 - z * 0.045 + phase * 1.7) * 0.5 + 0.5
-	var n3: float = sin((x - z) * 0.072 + phase * 0.6) * 0.5 + 0.5
-	var ridge_val: float = n1 * 0.52 + n2 * 0.33 + n3 * 0.15
+	var h: float = 0.0
+	if _has_dem_grid:
+		var dem_h: float = _sample_dem_height(x, z)
+		h = lerpf(dem_h * 0.35, dem_h, road_mask * pocket_mask)
+	elif _is_large_corridor and _biome == "monsoon_outpost":
+		# Deterministic Tay Ninh 20-34m gentle alluvial terrace fallback (Y = -1.20..+3.40m)
+		var phase_b: float = float(_chapter_seed % 997) * 0.017
+		var swell_a: float = sin(x * 0.028 + z * 0.014 + phase_b) * 0.5 + 0.5
+		var swell_b: float = cos(x * 0.019 - z * 0.022 + phase_b * 1.4) * 0.5 + 0.5
+		var micro_b: float = sin((x - z) * 0.055 + phase_b * 0.8) * 0.5 + 0.5
+		var gentle_roll: float = (swell_a * 0.50 + swell_b * 0.35 + micro_b * 0.15) * minf(_height_amp, 2.4)
+		var north_mound: float = _smoothstep(-280.0, -405.0, z) * 1.15
+		var half_wb: float = _terrain_size.x * 0.5
+		var edge_rim_b: float = _smoothstep(half_wb * 0.62, half_wb * 0.96, absf(x)) * 0.85
+		h = (gentle_roll + edge_rim_b) * road_mask * pocket_mask + north_mound * (0.55 + 0.45 * pocket_mask)
+	else:
+		var phase: float = float(_chapter_seed % 997) * 0.017
+		var n1: float = sin(x * 0.042 + z * 0.024 + phase) * 0.5 + 0.5
+		var n2: float = cos(x * 0.027 - z * 0.045 + phase * 1.7) * 0.5 + 0.5
+		var n3: float = sin((x - z) * 0.072 + phase * 0.6) * 0.5 + 0.5
+		var ridge_val: float = n1 * 0.52 + n2 * 0.33 + n3 * 0.15
 
-	var half_w: float = _terrain_size.x * 0.5
-	var edge_rim: float = _smoothstep(half_w * 0.56, half_w * 0.96, absf(x)) * 0.72
-	var h: float = (ridge_val + edge_rim) * _height_amp * road_mask * pocket_mask
+		var half_w: float = _terrain_size.x * 0.5
+		var edge_rim: float = _smoothstep(half_w * 0.56, half_w * 0.96, absf(x)) * 0.72
+		h = (ridge_val + edge_rim) * _height_amp * road_mask * pocket_mask
+
+	# Carve recessed wet roadside drainage ditches along narrow S-Curve Route 22B
+	var ditch_w: float = _evaluate_roadside_ditch(dist_road, pocket_mask)
+	if ditch_w > 0.001:
+		h -= 0.52 * ditch_w
 
 	if _has_river and _river_width > 0.5:
 		var half_rw: float = _river_width * 0.5
@@ -1063,6 +1608,9 @@ func _get_raw_terrain_height(x: float, z: float) -> float:
 	if not _trench_segments.is_empty():
 		var trench_info: Vector3 = _evaluate_trench_effect(x, z, pocket_mask)
 		h += trench_info.x
+
+	if _is_large_corridor and _biome == "monsoon_outpost":
+		h = clampf(h, -1.20, 3.40)
 
 	return h
 
@@ -1124,15 +1672,30 @@ func _collect_flat_pockets(chapter_data: Dictionary) -> void:
 					var stair_pt: Vector3 = ep + rot_b * Vector3(0.0, 0.0, 4.4)
 					_flat_pockets.append(Vector3(stair_pt.x, stair_pt.z, 4.2))
 
+	var cps_raw: Variant = chapter_data.get("checkpoints", [])
+	if cps_raw is Array:
+		for cp_v in (cps_raw as Array):
+			if cp_v is Dictionary and (cp_v as Dictionary).has("pos"):
+				var cpp: Vector3 = _parse_vec3((cp_v as Dictionary).get("pos"), Vector3.ZERO)
+				_flat_pockets.append(Vector3(cpp.x, cpp.z, 6.0))
+
+	var secs_raw: Variant = chapter_data.get("sectors", [])
+	if secs_raw is Array:
+		for sec_v in (secs_raw as Array):
+			if sec_v is Dictionary and (sec_v as Dictionary).has("supply_pos"):
+				var supp: Vector3 = _parse_vec3((sec_v as Dictionary).get("supply_pos"), Vector3.ZERO)
+				_flat_pockets.append(Vector3(supp.x, supp.z, 4.5))
+
 
 func _build_terrain() -> void:
-	var cols: int = TERRAIN_SEG_X + 1
-	var rows: int = TERRAIN_SEG_Z + 1
+	var seg_x: int = TERRAIN_LARGE_SEG_X if _terrain_size.y > STAGE_B_LARGE_CORRIDOR_Z_M else TERRAIN_SEG_X
+	var seg_z: int = TERRAIN_LARGE_SEG_Z if _terrain_size.y > STAGE_B_LARGE_CORRIDOR_Z_M else TERRAIN_SEG_Z
+	var cols: int = seg_x + 1
+	var rows: int = seg_z + 1
 	var vert_count: int = cols * rows
 	var half_w: float = _terrain_size.x * 0.5
-	var half_d: float = _terrain_size.y * 0.5
-	var step_x: float = _terrain_size.x / float(TERRAIN_SEG_X)
-	var step_z: float = _terrain_size.y / float(TERRAIN_SEG_Z)
+	var step_x: float = _terrain_size.x / float(seg_x)
+	var step_z: float = _terrain_size.y / float(seg_z)
 	var phase: float = float(_chapter_seed % 997) * 0.017
 	var road_half: float = _road_width * 0.5
 	var is_urban: bool = (_biome == "town_pagoda" or _biome == "urban_boulevard")
@@ -1147,11 +1710,12 @@ func _build_terrain() -> void:
 	colors.resize(vert_count)
 
 	for iz in range(rows):
-		var vz: float = -half_d + float(iz) * step_z
-		var v_coord: float = float(iz) / float(TERRAIN_SEG_Z)
+		var vz: float = _terrain_min_z + float(iz) * step_z
+		var v_coord: float = float(iz) / float(seg_z)
+		var road_cx: float = _get_road_center_x(vz)
 		for ix in range(cols):
 			var vx: float = -half_w + float(ix) * step_x
-			var u_coord: float = float(ix) / float(TERRAIN_SEG_X)
+			var u_coord: float = float(ix) / float(seg_x)
 			var idx: int = iz * cols + ix
 
 			var vy: float = _get_raw_terrain_height(vx, vz)
@@ -1162,8 +1726,8 @@ func _build_terrain() -> void:
 
 			# Vertex splat weights for terrain_splat.gdshader:
 			# R = packed border road / boulevard, G = tropical grass, B = wet riverbank mud / slope rock
-			var road_wobble: float = sin(vz * 0.085 + phase) * 0.65
-			var dist_road: float = absf(vx - road_wobble)
+			var road_wobble: float = sin(vz * 0.085 + phase) * (0.42 if _road_spline_pts.size() >= 2 else 0.65)
+			var dist_road: float = absf(vx - (road_cx + road_wobble))
 			var w_road: float = 1.0 - _smoothstep(road_half * 0.72, road_half * 1.18, dist_road)
 
 			if is_urban:
@@ -1183,8 +1747,10 @@ func _build_terrain() -> void:
 				var river_submerge: float = 1.0 - _smoothstep(maxf(half_rw - 2.0, 0.5), half_rw + 1.5, dz_r)
 				w_road *= (1.0 - river_submerge * 0.95)
 
+			var pm_v: float = _get_pocket_mask(vx, vz)
+			var ditch_mud: float = _evaluate_roadside_ditch(absf(vx - road_cx), pm_v) * 0.74
 			var slope_rock: float = _smoothstep(0.16, 0.52, 1.0 - nrm.y)
-			var w_mud: float = clampf(maxf(river_mud * 0.95, slope_rock * 0.72), 0.0, 0.95)
+			var w_mud: float = clampf(maxf(maxf(river_mud * 0.95, slope_rock * 0.72), ditch_mud), 0.0, 0.95)
 
 			var grass_noise: float = 0.5 + 0.5 * sin(vx * 0.065 + phase) * cos(vz * 0.058 - phase)
 			var shoulder: float = _smoothstep(road_half * 0.82, road_half * 1.60, dist_road)
@@ -1197,7 +1763,6 @@ func _build_terrain() -> void:
 
 			# Paint dug trench walls & earth berms with exposed Tay Ninh red earth and damp trench floor mud
 			if not _trench_segments.is_empty():
-				var pm_v: float = _get_pocket_mask(vx, vz)
 				var tr_info: Vector3 = _evaluate_trench_effect(vx, vz, pm_v)
 				var tr_earth: float = tr_info.y
 				var tr_floor: float = tr_info.z
@@ -1210,15 +1775,15 @@ func _build_terrain() -> void:
 			# Never emit pure (1,1,1) which terrain_splat.gdshader treats as uncolored fallback
 			colors[idx] = Color(clampf(w_road, 0.0, 0.95), w_grass, w_mud, 1.0)
 
-	var quad_count: int = TERRAIN_SEG_X * TERRAIN_SEG_Z
+	var quad_count: int = seg_x * seg_z
 	var indices: PackedInt32Array = PackedInt32Array()
 	indices.resize(quad_count * 6)
 	var col_faces: PackedVector3Array = PackedVector3Array()
 	col_faces.resize(quad_count * 6)
 
 	var write_i: int = 0
-	for iz in range(TERRAIN_SEG_Z):
-		for ix in range(TERRAIN_SEG_X):
+	for iz in range(seg_z):
+		for ix in range(seg_x):
 			var i00: int = iz * cols + ix
 			var i10: int = i00 + 1
 			var i01: int = (iz + 1) * cols + ix
@@ -1260,6 +1825,7 @@ func _build_terrain() -> void:
 	terrain_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_level_root.add_child(terrain_mi)
 	_estimated_draw_calls += 1
+	_shared_draw_calls += 1
 
 	var terrain_body: StaticBody3D = StaticBody3D.new()
 	terrain_body.name = "TerrainCollider"
@@ -1451,11 +2017,11 @@ func _build_horizon_mountains() -> void:
 
 	match _biome:
 		"monsoon_outpost":
-			# Desaturated dark charcoal-slate silhouette harmonizing with stormy monsoon night clouds
-			base_col = Color(0.036, 0.042, 0.052)
-			mid_col = Color(0.048, 0.056, 0.070)
-			crest_col = Color(0.068, 0.078, 0.094)
-			rock_col = Color(0.054, 0.060, 0.072)
+			# Rich deep slate-indigo atmospheric silhouette (#1E2736) so Tay Ninh's Nui Ba Den reads clearly on SE horizon
+			base_col = Color(0.056, 0.072, 0.104)
+			mid_col = Color(0.092, 0.120, 0.168)
+			crest_col = Color(0.118, 0.153, 0.212)
+			rock_col = Color(0.086, 0.112, 0.156)
 		"dipterocarp_jungle":
 			base_col = Color(0.15, 0.19, 0.13)
 			mid_col = Color(0.22, 0.25, 0.20)
@@ -1480,7 +2046,20 @@ func _build_horizon_mountains() -> void:
 			crest_col = Color(0.19, 0.26, 0.28)
 			rock_col = Color(0.12, 0.15, 0.17)
 
-	var row_radii: PackedFloat32Array = PackedFloat32Array([185.0, 199.0, 214.0, 232.0])
+	var ring_scale: float = _horizon_ring_radius_m / 214.0
+	var row_radii: PackedFloat32Array = PackedFloat32Array([
+		185.0 * ring_scale,
+		199.0 * ring_scale,
+		214.0 * ring_scale,
+		232.0 * ring_scale,
+	])
+	if _horizon_custom_landmark:
+		row_radii = PackedFloat32Array([
+			_horizon_ring_radius_m * 0.90,
+			_horizon_ring_radius_m * 0.95,
+			_horizon_ring_radius_m * 1.00,
+			_horizon_ring_radius_m * 1.05,
+		])
 	var row_h_fracs: PackedFloat32Array = PackedFloat32Array([0.0, 0.34, 0.72, 1.0])
 
 	var verts: PackedVector3Array = PackedVector3Array()
@@ -1506,8 +2085,9 @@ func _build_horizon_mountains() -> void:
 			var r_cur: float = rad + rad_jitter
 			var vy: float = -14.0
 			if not is_skirt:
-				var ridge_fold: float = sin(ang * 17.0 + float(ir) * 1.1) * 1.8 + cos(ang * 29.0 - float(ir) * 0.7) * 1.0
-				vy = ridge_h * h_frac + ridge_fold * h_frac - 1.5
+				var fold_scale: float = 0.16 if (_horizon_custom_landmark and _horizon_flatten_nw and ridge_h < 7.5) else 1.0
+				var ridge_fold: float = (sin(ang * 17.0 + float(ir) * 1.1) * 1.8 + cos(ang * 29.0 - float(ir) * 0.7) * 1.0) * fold_scale
+				vy = ridge_h * h_frac + ridge_fold * h_frac - (0.6 if _horizon_custom_landmark else 1.5)
 
 			var idx: int = ir * cols + ia
 			verts[idx] = Vector3(dir_x * r_cur, vy, dir_z * r_cur)
@@ -1594,6 +2174,9 @@ func _build_horizon_mountains() -> void:
 	mtn_mat.roughness = 0.96
 	mtn_mat.metallic = 0.0
 	mtn_mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	if _horizon_custom_landmark and _biome == "monsoon_outpost":
+		# Calibrated unshaded slate-indigo silhouette (#1E2736) prevents moonlight back-face crush at 510m
+		mtn_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	# Use calibrated baked aerial mist vertex colors so mountains harmonize with night & dusk HDRI skies
 	mtn_mat.disable_fog = true
 	mtn_mesh.surface_set_material(0, mtn_mat)
@@ -1601,9 +2184,11 @@ func _build_horizon_mountains() -> void:
 	var mtn_mi: MeshInstance3D = MeshInstance3D.new()
 	mtn_mi.name = "HorizonMountainRing"
 	mtn_mi.mesh = mtn_mesh
+	mtn_mi.position = Vector3(0.0, 0.0, _horizon_center_z)
 	mtn_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_level_root.add_child(mtn_mi)
 	_estimated_draw_calls += 1
+	_shared_draw_calls += 1
 
 
 func _sample_horizon_ridge_height(ang: float) -> float:
@@ -1611,6 +2196,23 @@ func _sample_horizon_ridge_height(ang: float) -> float:
 	var ridged_a: float = 1.0 - absf(sin(ang * 5.0 + 0.6))
 	var ridged_b: float = 1.0 - absf(sin(ang * 11.0 - 1.2))
 	var ridged_c: float = 1.0 - absf(sin(ang * 23.0 + 0.4))
+
+	if _horizon_custom_landmark:
+		# Geodetically calibrated solitary landmark (e.g. Nui Ba Den at 2.155 rad / 123.44 deg SE for Xa Mat)
+		var target_peak_h: float = _horizon_ring_radius_m * tan(deg_to_rad(_horizon_peak_elev_deg))
+		var treeline_h: float = 3.4 + ridged_a * 1.15 + ridged_b * 0.60 + ridged_c * 0.35
+		if not _horizon_flatten_nw:
+			treeline_h = 6.5 + ridged_a * 3.2 + ridged_b * 1.8
+		var d_main: float = _angle_dist(ang, _horizon_azimuth_rad)
+		var peak_shape: float = exp(-pow(d_main / 0.112, 1.72))
+		# Subtle asymmetric volcanic shoulders (Nui Phung & Nui Heo) hugging Nui Ba Den
+		var sh_phung: float = 0.50 * exp(-pow(_angle_dist(ang, _horizon_azimuth_rad + 0.132) / 0.082, 1.82))
+		var sh_heo: float = 0.38 * exp(-pow(_angle_dist(ang, _horizon_azimuth_rad - 0.118) / 0.072, 1.88))
+		var combined_massif: float = clampf(peak_shape + sh_phung * 0.54 + sh_heo * 0.44, 0.0, 1.06)
+		var peak_boost: float = maxf(target_peak_h - 3.6, 10.0) * combined_massif
+		var peak_crag: float = (ridged_b * 1.4 + ridged_c * 0.75) * peak_shape
+		return treeline_h + peak_boost + peak_crag
+
 	var rolling: float = 9.0 + ridged_a * 6.5 + ridged_b * 3.8 + ridged_c * 1.9
 
 	match _biome:
@@ -1696,6 +2298,7 @@ func _build_river_and_bridge() -> void:
 	water_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	river_group.add_child(water_mi)
 	_estimated_draw_calls += 1
+	_shared_draw_calls += 1
 
 	# 2. Wooden Pontoon Bridge at x = 0 spanning the river (2 draw calls via 2-surface ArrayMesh)
 	_ensure_bridge_materials()
@@ -1772,6 +2375,7 @@ func _build_river_and_bridge() -> void:
 	bridge_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	river_group.add_child(bridge_mi)
 	_estimated_draw_calls += 2
+	_shared_draw_calls += 2
 
 	# Bridge StaticBody3D (walkable deck + seamless approach ramps + side guardrails)
 	var bridge_body: StaticBody3D = StaticBody3D.new()
@@ -1935,7 +2539,10 @@ func _build_destructibles(chapter_data: Dictionary, ballistics_ref: ProjectileBa
 		prop.configure_prop(pid, ptype, ballistics_ref)
 		_destructibles_by_id[pid] = prop
 		_record_destructible_cover_candidates(ptype, Vector3(pvec.x, snapped_y, pvec.z), rot_y)
-		_estimated_draw_calls += _estimate_prop_surfaces(ptype)
+		if _is_large_corridor and (ptype == "sandbag_wall" or ptype == "fuel_barrel"):
+			_disable_shadows_recursive(prop)
+		_apply_large_corridor_vis_range(prop, 135.0)
+		_register_sector_visual(prop, pvec.z, _estimate_prop_surfaces(ptype))
 		idx += 1
 
 
@@ -2009,64 +2616,111 @@ func _build_static_props(chapter_data: Dictionary) -> void:
 	if not (props_raw is Array):
 		return
 
-	var grouped_transforms: Dictionary = {}
+	var grouped_batches: Dictionary = {} # batch_key -> { "model": String, "sector_idx": int, "xforms": Array }
+	var use_sector_batches: bool = (_sectors_meta.size() >= 2)
 	var idx: int = 0
 	for item in (props_raw as Array):
 		if not (item is Dictionary):
 			continue
 		var d: Dictionary = item as Dictionary
-		var model_path: String = str(d.get("model", ""))
-		if model_path == "":
+		var model_path: String = str(d.get("model", "")).strip_edges()
+		var dlc_rel: String = str(d.get("dlc_rel_path", "")).strip_edges()
+		if not dlc_rel.is_empty():
+			var fb_model: String = str(d.get("fallback_model", model_path)).strip_edges()
+			model_path = _resolve_chapter_pack_asset(_chapter_id, dlc_rel, fb_model)
+			if model_path.is_empty():
+				continue
+			if not ResourceLoader.exists(model_path) and not FileAccess.file_exists(model_path):
+				continue
+
+		# Gate 1 Site Dossier Anti-Anachronism Guard: strictly 0 pagoda_gate.glb on ch01_xa_mat_1977
+		if _chapter_id == "ch01_xa_mat_1977" and model_path.to_lower().ends_with("pagoda_gate.glb"):
+			var gate_replacement: String = _resolve_chapter_pack_asset(_chapter_id, "models/border_gate_1977.glb", "")
+			if gate_replacement.is_empty() or (not ResourceLoader.exists(gate_replacement) and not FileAccess.file_exists(gate_replacement)):
+				continue
+			model_path = gate_replacement
+
+		if model_path.is_empty():
 			continue
+
 		var pvec: Vector3 = _parse_vec3(d.get("pos", [0.0, 0.0, 0.0]), Vector3.ZERO)
 		var rot_y: float = float(d.get("rot_y", 0.0))
 		var col_vec: Vector3 = _parse_vec3(d.get("collider", [4.0, 3.0, 4.0]), Vector3(4.0, 3.0, 4.0))
+		var scale_v: float = maxf(float(d.get("scale", 1.0)), 0.1)
+		var no_collider: bool = bool(d.get("no_collider", false))
+		var walkable_arch: bool = bool(d.get("walkable_arch", false))
 
 		var snapped_pos: Vector3 = Vector3(pvec.x, get_terrain_height(pvec.x, pvec.z) + pvec.y, pvec.z)
-		var xform: Transform3D = Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), snapped_pos)
+		var xform: Transform3D = Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)).scaled(Vector3(scale_v, scale_v, scale_v)), snapped_pos)
 
-		if not grouped_transforms.has(model_path):
-			grouped_transforms[model_path] = []
-		(grouped_transforms[model_path] as Array).append(xform)
+		var sec_idx: int = _sector_index_for_z(pvec.z) if use_sector_batches else 0
+		var batch_key: String = "%d|%s" % [sec_idx, model_path] if use_sector_batches else model_path
+		if not grouped_batches.has(batch_key):
+			grouped_batches[batch_key] = {"model": model_path, "sector_idx": sec_idx, "xforms": []}
+		(grouped_batches[batch_key]["xforms"] as Array).append(xform)
 
-		var body: StaticBody3D = StaticBody3D.new()
-		body.name = "StaticCol_%d" % idx
-		body.transform = xform
-		body.collision_layer = GameConstants.LAYER_WORLD_STATIC
-		body.collision_mask = 0
-		body.set_meta("surface_material", _resolve_static_prop_surface(d, model_path))
+		var glow_raw: Variant = d.get("ambient_fire_glow", null)
+		if glow_raw is Dictionary and not (glow_raw as Dictionary).is_empty():
+			var gd: Dictionary = glow_raw as Dictionary
+			var g_raw_pos: Vector3 = _parse_vec3(gd.get("pos", [pvec.x, pvec.y + 2.2, pvec.z]), Vector3(pvec.x, pvec.y + 2.2, pvec.z))
+			var g_pos: Vector3 = Vector3(g_raw_pos.x, get_terrain_height(g_raw_pos.x, g_raw_pos.z) + g_raw_pos.y, g_raw_pos.z)
+			var glow_light: OmniLight3D = OmniLight3D.new()
+			glow_light.name = "AmbientFireGlow_%d" % idx
+			glow_light.position = g_pos
+			var hex_str: String = str(gd.get("color_hex", "#FF6A24")).strip_edges()
+			glow_light.light_color = Color.html(hex_str) if Color.html_is_valid(hex_str) else Color(1.0, 0.416, 0.141)
+			glow_light.light_energy = clampf(float(gd.get("energy", 2.4)), 0.1, 8.0)
+			glow_light.omni_range = clampf(float(gd.get("radius", 18.0)), 2.0, 40.0)
+			glow_light.omni_attenuation = 1.25
+			glow_light.shadow_enabled = false
+			container.add_child(glow_light)
+			_register_sector_visual_by_index(glow_light, sec_idx, 0)
 
-		if model_path.ends_with("pagoda_gate.glb"):
-			# Walkable 3.2m center archway: two stone side pillars + top lintel beam
-			for px in [-2.25, 2.25]:
-				var p_col: CollisionShape3D = CollisionShape3D.new()
-				var p_box: BoxShape3D = BoxShape3D.new()
-				p_box.size = Vector3(1.25, 4.0, 1.25)
-				p_col.shape = p_box
-				p_col.position = Vector3(float(px), 2.0, 0.0)
-				body.add_child(p_col)
-			var top_col: CollisionShape3D = CollisionShape3D.new()
-			var top_box: BoxShape3D = BoxShape3D.new()
-			top_box.size = Vector3(6.2, 1.5, 1.35)
-			top_col.shape = top_box
-			top_col.position = Vector3(0.0, 4.75, 0.0)
-			body.add_child(top_col)
-		else:
-			var c_shape: CollisionShape3D = CollisionShape3D.new()
-			var c_box: BoxShape3D = BoxShape3D.new()
-			c_box.size = Vector3(maxf(col_vec.x, 0.4), maxf(col_vec.y, 0.4), maxf(col_vec.z, 0.4))
-			c_shape.shape = c_box
-			c_shape.position = Vector3(0.0, c_box.size.y * 0.5, 0.0)
-			body.add_child(c_shape)
+		if not no_collider:
+			var body: StaticBody3D = StaticBody3D.new()
+			body.name = "StaticCol_%d" % idx
+			body.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), snapped_pos)
+			body.collision_layer = GameConstants.LAYER_WORLD_STATIC
+			body.collision_mask = 0
+			body.set_meta("surface_material", _resolve_static_prop_surface(d, model_path))
 
-		container.add_child(body)
-		_record_static_prop_cover_candidates(model_path, xform, col_vec)
+			var m_low: String = model_path.to_lower()
+			if m_low.ends_with("pagoda_gate.glb") or m_low.ends_with("border_gate_1977.glb") or walkable_arch:
+				# Walkable center archway/roadway: two side pillars/posts + overhead lintel beam
+				var arch_w: float = float(d.get("arch_width", 0.0))
+				var pillar_x: float = maxf(arch_w * 0.5, maxf(col_vec.x * 0.36, 2.25))
+				var pillar_h: float = maxf(col_vec.y, 4.0)
+				for px in [-pillar_x, pillar_x]:
+					var p_col: CollisionShape3D = CollisionShape3D.new()
+					var p_box: BoxShape3D = BoxShape3D.new()
+					p_box.size = Vector3(1.25, pillar_h, 1.25)
+					p_col.shape = p_box
+					p_col.position = Vector3(float(px), pillar_h * 0.5, 0.0)
+					body.add_child(p_col)
+				var top_col: CollisionShape3D = CollisionShape3D.new()
+				var top_box: BoxShape3D = BoxShape3D.new()
+				top_box.size = Vector3(maxf(pillar_x * 2.0 + 1.25, maxf(col_vec.x, 6.2)), 1.5, maxf(col_vec.z, 1.35))
+				top_col.shape = top_box
+				top_col.position = Vector3(0.0, pillar_h + 0.75, 0.0)
+				body.add_child(top_col)
+			else:
+				var c_shape: CollisionShape3D = CollisionShape3D.new()
+				var c_box: BoxShape3D = BoxShape3D.new()
+				c_box.size = Vector3(maxf(col_vec.x, 0.4), maxf(col_vec.y, 0.4), maxf(col_vec.z, 0.4))
+				c_shape.shape = c_box
+				c_shape.position = Vector3(0.0, c_box.size.y * 0.5, 0.0)
+				body.add_child(c_shape)
+
+			container.add_child(body)
+			_record_static_prop_cover_candidates(model_path, Transform3D(Basis(Vector3.UP, deg_to_rad(rot_y)), snapped_pos), col_vec)
 		idx += 1
 
-	# Emit 1 MultiMeshInstance3D per unique static GLB model
-	for model_path_v in grouped_transforms.keys():
-		var mpath: String = str(model_path_v)
-		var xforms: Array = grouped_transforms[mpath] as Array
+	# Emit MultiMeshInstance3D batches per unique static GLB model (sector-partitioned on Stage B corridors)
+	for batch_key_v in grouped_batches.keys():
+		var batch: Dictionary = grouped_batches[batch_key_v] as Dictionary
+		var mpath: String = str(batch["model"])
+		var b_sec_idx: int = int(batch["sector_idx"])
+		var xforms: Array = batch["xforms"] as Array
 		if xforms.is_empty():
 			continue
 
@@ -2077,7 +2731,8 @@ func _build_static_props(chapter_data: Dictionary) -> void:
 
 		if mesh_res != null and not multi_node:
 			var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
-			mmi.name = "StaticBatch_%s" % mpath.get_file().get_basename()
+			var bname: String = mpath.get_file().get_basename()
+			mmi.name = "StaticBatch_%s_S%d" % [bname, b_sec_idx] if use_sector_batches else "StaticBatch_%s" % bname
 			var mm: MultiMesh = MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
 			mm.mesh = mesh_res
@@ -2086,20 +2741,49 @@ func _build_static_props(chapter_data: Dictionary) -> void:
 				var xf: Transform3D = (xforms[i] as Transform3D) * local_xf
 				mm.set_instance_transform(i, xf)
 			mmi.multimesh = mm
-			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			var low_prof: bool = _is_large_corridor and _is_low_profile_static_prop(mpath)
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if low_prof else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			_apply_large_corridor_vis_range(mmi, 128.0 if low_prof else 142.0)
 			container.add_child(mmi)
-			_estimated_draw_calls += maxi(mesh_res.get_surface_count(), 1)
+			var surf_dc: int = maxi(mesh_res.get_surface_count(), 1)
+			if use_sector_batches:
+				_register_sector_visual_by_index(mmi, b_sec_idx, surf_dc)
+			else:
+				_estimated_draw_calls += surf_dc
+				_shared_draw_calls += surf_dc
 		else:
 			var resolved_mpath: String = _resolve_dlc_asset(mpath)
 			if ResourceLoader.exists(resolved_mpath):
 				var ps: PackedScene = ResourceLoader.load(resolved_mpath) as PackedScene
 				if ps != null:
+					var low_prof_inst: bool = _is_large_corridor and _is_low_profile_static_prop(mpath)
 					for i in range(xforms.size()):
 						var inst: Node3D = ps.instantiate() as Node3D
 						if inst != null:
 							inst.transform = xforms[i] as Transform3D
+							if low_prof_inst:
+								_disable_shadows_recursive(inst)
+							_apply_large_corridor_vis_range(inst, 128.0 if low_prof_inst else 142.0)
 							container.add_child(inst)
-							_estimated_draw_calls += 2
+							var inst_dc: int = clampi(_count_mesh_surfaces_recursive(inst), 1, 4)
+							if use_sector_batches:
+								_register_sector_visual_by_index(inst, b_sec_idx, inst_dc)
+							else:
+								_estimated_draw_calls += inst_dc
+								_shared_draw_calls += inst_dc
+
+
+func _is_low_profile_static_prop(model_path: String) -> bool:
+	var low: String = model_path.to_lower()
+	return (
+		low.contains("sandbag")
+		or low.contains("crate_ammo")
+		or low.contains("microprops")
+		or low.contains("milestone")
+		or low.contains("barbed_wire")
+		or low.contains("notebook")
+		or low.contains("brick_wall")
+	)
 
 
 func _resolve_static_prop_surface(prop_dict: Dictionary, model_path: String) -> int:
@@ -2234,6 +2918,7 @@ func _build_enterable_structures(chapter_data: Dictionary) -> void:
 		var glb_path: String = _resolve_enterable_glb_path(stype)
 		var surf_mat: int = GameConstants.SurfaceMaterial.BRICK if stype.contains("colonnade") else GameConstants.SurfaceMaterial.WOOD
 		var loaded_vis: bool = false
+		var ent_dc: int = 0
 		if not glb_path.is_empty():
 			var resolved_glb: String = _resolve_dlc_asset(glb_path)
 			if ResourceLoader.exists(resolved_glb):
@@ -2244,7 +2929,7 @@ func _build_enterable_structures(chapter_data: Dictionary) -> void:
 						vis.name = "VisualGLB"
 						struct_root.add_child(vis)
 						var surf_cnt: int = _count_mesh_surfaces_recursive(vis)
-						_estimated_draw_calls += clampi(surf_cnt, 1, 5)
+						ent_dc = clampi(surf_cnt, 1, 5)
 						loaded_vis = true
 
 		var col_body: StaticBody3D = StaticBody3D.new()
@@ -2304,7 +2989,10 @@ func _build_enterable_structures(chapter_data: Dictionary) -> void:
 			var fb_mi: MeshInstance3D = _build_enterable_fallback_mesh(boxes_spec, stype)
 			if fb_mi != null:
 				struct_root.add_child(fb_mi)
-				_estimated_draw_calls += 1
+				ent_dc = 1
+
+		_apply_large_corridor_vis_range(struct_root, 142.0)
+		_register_sector_visual(struct_root, snapped_pos.z, ent_dc)
 
 		_enterable_structures.append({
 			"id": sid,
@@ -2546,13 +3234,14 @@ func _build_ammo_crates(chapter_data: Dictionary) -> void:
 		col.position = Vector3(0.0, 0.26, 0.0)
 		crate_body.add_child(col)
 
+		var crate_dc: int = 0
 		if crate_ps != null:
 			var vis: Node3D = crate_ps.instantiate() as Node3D
 			if vis != null:
 				vis.name = "CrateVisual"
 				_disable_shadows_recursive(vis)
 				crate_body.add_child(vis)
-				_estimated_draw_calls += 3
+				crate_dc += 3
 		else:
 			var fb_mi: MeshInstance3D = MeshInstance3D.new()
 			var fb_box: BoxMesh = BoxMesh.new()
@@ -2561,7 +3250,7 @@ func _build_ammo_crates(chapter_data: Dictionary) -> void:
 			fb_mi.position = Vector3(0.0, 0.23, 0.0)
 			fb_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			crate_body.add_child(fb_mi)
-			_estimated_draw_calls += 1
+			crate_dc += 1
 
 		var beacon_mi: MeshInstance3D = MeshInstance3D.new()
 		beacon_mi.name = "BeaconStrip"
@@ -2570,9 +3259,11 @@ func _build_ammo_crates(chapter_data: Dictionary) -> void:
 		beacon_mi.position = Vector3(0.0, 0.51, 0.0)
 		beacon_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		crate_body.add_child(beacon_mi)
-		_estimated_draw_calls += 1
+		crate_dc += 1
 
 		container.add_child(crate_body)
+		_apply_large_corridor_vis_range(crate_body, 128.0)
+		_register_sector_visual(crate_body, cpos.z, crate_dc)
 		_ammo_crates.append(crate_body)
 		idx += 1
 
@@ -3051,6 +3742,12 @@ func _build_foliage(foliage_cfg: Dictionary, exclusions: Array[Vector3]) -> void
 	var dip_count: int = maxi(int(foliage_cfg.get("dipterocarp_count", 36)), 0)
 	var palm_count: int = maxi(int(foliage_cfg.get("palm_count", 18)), 0)
 	var bamboo_count: int = maxi(int(foliage_cfg.get("bamboo_count", 28)), 0)
+	# Gate 1 Site Dossier Ecological Filter for Xa Mat (Tan Bien dipterocarp forest): strictly <= 3 palms
+	if _chapter_id == "ch01_xa_mat_1977" and palm_count > 3:
+		var trimmed: int = palm_count - 3
+		palm_count = 3
+		dip_count += int(ceilf(float(trimmed) * 0.6))
+		bamboo_count += trimmed - int(ceilf(float(trimmed) * 0.6))
 	var clearing_x: float = maxf(float(foliage_cfg.get("clearing_radius_x", _road_width * 0.85)), _road_width * 0.65)
 
 	var placed_xz: Array[Vector2] = []
@@ -3065,11 +3762,11 @@ func _build_foliage(foliage_cfg: Dictionary, exclusions: Array[Vector3]) -> void
 	]
 
 	var half_w: float = _terrain_size.x * 0.5
-	var half_d: float = _terrain_size.y * 0.5
 	var min_x: float = clearing_x
 	var max_x: float = half_w - 7.5
-	var min_z: float = -half_d + 12.0
-	var max_z: float = half_d - 16.0
+	var min_z: float = _terrain_min_z + 12.0
+	var max_z: float = _terrain_max_z - 16.0
+	var use_sector_chunks: bool = (_sectors_meta.size() >= 2)
 
 	for spec_v in species_specs:
 		var spec: Dictionary = spec_v as Dictionary
@@ -3098,10 +3795,13 @@ func _build_foliage(foliage_cfg: Dictionary, exclusions: Array[Vector3]) -> void
 		while base_xforms.size() < target_n and attempts < max_attempts:
 			attempts += 1
 			var side: float = -1.0 if rng.randf() < 0.5 else 1.0
+			var tz: float = rng.randf_range(min_z, max_z)
+			var road_cx: float = _get_road_center_x(tz)
 			var band_max: float = minf(min_x + 42.0, max_x)
 			var abs_x: float = rng.randf_range(min_x, band_max) if rng.randf() < 0.72 else rng.randf_range(band_max, max_x)
-			var tx: float = side * abs_x
-			var tz: float = rng.randf_range(min_z, max_z)
+			var tx: float = road_cx + side * abs_x
+			if absf(tx) > max_x:
+				continue
 
 			if _has_river and absf(tz - _river_z) < (_river_width * 0.5 + 3.4):
 				continue
@@ -3201,40 +3901,68 @@ func _build_foliage(foliage_cfg: Dictionary, exclusions: Array[Vector3]) -> void
 			if cast_sh
 			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		)
-		if is_multi_node and parts.size() > 1:
-			for p_idx in range(parts.size()):
-				var pd: Dictionary = parts[p_idx] as Dictionary
-				var p_mesh: Mesh = pd.get("mesh", null) as Mesh
-				if p_mesh == null:
-					continue
-				var p_local: Transform3D = pd.get("local_xform", Transform3D.IDENTITY) as Transform3D
+		var chunks: Dictionary = {}
+		if use_sector_chunks:
+			for xf_item in base_xforms:
+				var s_idx: int = _sector_index_for_z(xf_item.origin.z)
+				if not chunks.has(s_idx):
+					chunks[s_idx] = []
+				(chunks[s_idx] as Array).append(xf_item)
+		else:
+			chunks[0] = base_xforms
+
+		for sec_key_v in chunks.keys():
+			var sec_idx: int = int(sec_key_v)
+			var chunk_xfs: Array = chunks[sec_key_v] as Array
+			if chunk_xfs.is_empty():
+				continue
+			var sec_suffix: String = "_Sec%d" % sec_idx if use_sector_chunks else ""
+			if is_multi_node and parts.size() > 1:
+				for p_idx in range(parts.size()):
+					var pd: Dictionary = parts[p_idx] as Dictionary
+					var p_mesh: Mesh = pd.get("mesh", null) as Mesh
+					if p_mesh == null:
+						continue
+					var p_local: Transform3D = pd.get("local_xform", Transform3D.IDENTITY) as Transform3D
+					var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+					mmi.name = "%s%s_Part%d" % [spec_name, sec_suffix, p_idx]
+					var mm: MultiMesh = MultiMesh.new()
+					mm.transform_format = MultiMesh.TRANSFORM_3D
+					mm.mesh = p_mesh
+					mm.instance_count = chunk_xfs.size()
+					for i in range(chunk_xfs.size()):
+						mm.set_instance_transform(i, (chunk_xfs[i] as Transform3D) * p_local)
+					mmi.multimesh = mm
+					mmi.cast_shadow = sh_mode
+					_apply_large_corridor_vis_range(mmi, 140.0)
+					container.add_child(mmi)
+					var dc_p: int = maxi(p_mesh.get_surface_count(), 1)
+					if use_sector_chunks:
+						_register_sector_visual_by_index(mmi, sec_idx, dc_p)
+					else:
+						_estimated_draw_calls += dc_p
+						_shared_draw_calls += dc_p
+			elif mesh_res != null:
 				var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
-				mmi.name = "%s_Part%d" % [spec_name, p_idx]
+				mmi.name = "%s%s" % [spec_name, sec_suffix]
 				var mm: MultiMesh = MultiMesh.new()
 				mm.transform_format = MultiMesh.TRANSFORM_3D
-				mm.mesh = p_mesh
-				mm.instance_count = base_xforms.size()
-				for i in range(base_xforms.size()):
-					mm.set_instance_transform(i, base_xforms[i] * p_local)
+				mm.mesh = mesh_res
+				mm.instance_count = chunk_xfs.size()
+				for i in range(chunk_xfs.size()):
+					mm.set_instance_transform(i, (chunk_xfs[i] as Transform3D) * local_xf)
 				mmi.multimesh = mm
 				mmi.cast_shadow = sh_mode
+				_apply_large_corridor_vis_range(mmi, 140.0)
 				container.add_child(mmi)
-				_estimated_draw_calls += maxi(p_mesh.get_surface_count(), 1)
-		elif mesh_res != null:
-			var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
-			mmi.name = spec_name
-			var mm: MultiMesh = MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.mesh = mesh_res
-			mm.instance_count = base_xforms.size()
-			for i in range(base_xforms.size()):
-				mm.set_instance_transform(i, base_xforms[i] * local_xf)
-			mmi.multimesh = mm
-			mmi.cast_shadow = sh_mode
-			container.add_child(mmi)
-			_estimated_draw_calls += maxi(mesh_res.get_surface_count(), 1)
+				var dc_m: int = maxi(mesh_res.get_surface_count(), 1)
+				if use_sector_chunks:
+					_register_sector_visual_by_index(mmi, sec_idx, dc_m)
+				else:
+					_estimated_draw_calls += dc_m
+					_shared_draw_calls += dc_m
 
-	# Dense alpha-cutout fern & elephant grass undergrowth (260 jungle/combat, 130 urban -> 1 draw call)
+	# Dense alpha-cutout fern & elephant grass undergrowth (sector-chunked on Stage B corridors)
 	_build_fern_grass_undergrowth(container, rng, exclusions, placed_xz, clearing_x)
 
 
@@ -3257,20 +3985,25 @@ func _build_fern_grass_undergrowth(
 	var target_count: int = 260
 	match _biome:
 		"monsoon_outpost", "dipterocarp_jungle", "river_crossing":
-			target_count = 260
+			target_count = 440 if _is_large_corridor else 260
 		"town_pagoda", "urban_boulevard":
-			target_count = 130
+			target_count = 220 if _is_large_corridor else 130
 
 	var half_w: float = _terrain_size.x * 0.5
-	var half_d: float = _terrain_size.y * 0.5
 	# Tighter lush band near road shoulders, sandbag flanks & trench berms
 	var shoulder_min: float = maxf(_road_width * 0.46, clearing_x - 3.0)
 	var shoulder_mid: float = minf(shoulder_min + 7.5, half_w - 10.0)
 	var flank_max: float = minf(clearing_x + 24.0, half_w - 8.0)
-	var min_z: float = -half_d + 16.0
-	var max_z: float = half_d - 16.0
+	var min_z: float = _terrain_min_z + 16.0
+	var max_z: float = _terrain_max_z - 16.0
+	var shoulder_min_z: float = min_z + 16.0 if _is_large_corridor else -62.0
+	var shoulder_max_z: float = max_z - 16.0 if _is_large_corridor else 52.0
+	var use_sector_chunks: bool = (_sectors_meta.size() >= 2)
+	var sec0_lo: float = float(_sectors_meta[0]["z_lo"]) if use_sector_chunks else shoulder_min_z
+	var sec0_hi: float = float(_sectors_meta[0]["z_hi"]) if use_sector_chunks else shoulder_max_z
 
 	var xforms: Array[Transform3D] = []
+	var sec0_placed: int = 0
 	var attempts: int = 0
 	var max_attempts: int = target_count * 16
 
@@ -3280,11 +4013,16 @@ func _build_fern_grass_undergrowth(
 		var fz: float = 0.0
 		var roll: float = rng.randf()
 
-		if roll < 0.44:
+		if use_sector_chunks and sec0_placed < 32 and attempts < 220:
+			# Guarantee lush stealth undergrowth in Sector 0 near player spawn
+			var side0: float = -1.0 if rng.randf() < 0.5 else 1.0
+			fz = rng.randf_range(sec0_lo + 4.0, sec0_hi - 4.0)
+			fx = _get_road_center_x(fz) + side0 * rng.randf_range(shoulder_min, shoulder_mid)
+		elif roll < 0.44:
 			# Richly overgrown road shoulders & sandbag flanks framing the combat corridor
 			var side: float = -1.0 if rng.randf() < 0.5 else 1.0
-			fx = side * rng.randf_range(shoulder_min, shoulder_mid)
-			fz = rng.randf_range(-62.0, 52.0)
+			fz = rng.randf_range(shoulder_min_z, shoulder_max_z)
+			fx = _get_road_center_x(fz) + side * rng.randf_range(shoulder_min, shoulder_mid)
 		elif roll < 0.66 and not tree_positions.is_empty():
 			# Clustered organically around placed tree bases
 			var base_pt: Vector2 = tree_positions[rng.randi() % tree_positions.size()]
@@ -3303,11 +4041,12 @@ func _build_fern_grass_undergrowth(
 		else:
 			# Lush cover flanks within clearing_x - 3.0 .. clearing_x + 24.0
 			var side_f: float = -1.0 if rng.randf() < 0.5 else 1.0
-			fx = side_f * rng.randf_range(shoulder_min, flank_max)
 			fz = rng.randf_range(min_z, max_z)
+			fx = _get_road_center_x(fz) + side_f * rng.randf_range(shoulder_min, flank_max)
 
 		# Keep clear of road centerline, map bounds, and submerged river bed
-		if absf(fx) < _road_width * 0.45 or absf(fx) > half_w - 6.0 or fz < min_z or fz > max_z:
+		var dist_road_f: float = absf(fx - _get_road_center_x(fz))
+		if dist_road_f < _road_width * 0.45 or absf(fx) > half_w - 6.0 or fz < min_z or fz > max_z:
 			continue
 		if _has_river and absf(fz - _river_z) < (_river_width * 0.5 + 1.4):
 			continue
@@ -3325,44 +4064,83 @@ func _build_fern_grass_undergrowth(
 		var sc_y: float = rng.randf_range(0.88, 1.52)
 		var basis: Basis = _basis_aligned_to_normal(nrm, yaw).scaled(Vector3(sc_xz, sc_y, sc_xz))
 		xforms.append(Transform3D(basis, Vector3(fx, fy, fz)))
+		if use_sector_chunks and _sector_index_for_z(fz) == 0:
+			sec0_placed += 1
 		# Passable undergrowth: zero solid collision, registered in O(1) stealth spatial grid
 		_register_foliage_cluster(fx, fz, maxf(1.8 * sc_xz, FOLIAGE_MIN_COVER_RADIUS))
 
 	if xforms.is_empty():
 		return
 
-	if fern_multi and fern_parts.size() > 1:
-		for p_idx in range(fern_parts.size()):
-			var pd: Dictionary = fern_parts[p_idx] as Dictionary
-			var p_mesh: Mesh = pd.get("mesh", null) as Mesh
-			if p_mesh == null:
-				continue
-			var p_local: Transform3D = pd.get("local_xform", Transform3D.IDENTITY) as Transform3D
+	var fern_chunks: Dictionary = {}
+	if use_sector_chunks:
+		for xf_f in xforms:
+			var s_idx: int = _sector_index_for_z(xf_f.origin.z)
+			if not fern_chunks.has(s_idx):
+				fern_chunks[s_idx] = []
+			(fern_chunks[s_idx] as Array).append(xf_f)
+	else:
+		fern_chunks[0] = xforms
+
+	var primary_fern_named: bool = false
+	var sorted_keys: Array = fern_chunks.keys()
+	sorted_keys.sort()
+
+	for sec_key_v in sorted_keys:
+		var sec_idx: int = int(sec_key_v)
+		var chunk_xfs: Array = fern_chunks[sec_key_v] as Array
+		if chunk_xfs.is_empty():
+			continue
+		# Preserve canonical "FernGrassUndergrowth" name on Sector 0 / first chunk for Wave 6 QA invariant
+		var use_canonical_name: bool = (not use_sector_chunks) or (not primary_fern_named)
+		if use_canonical_name:
+			primary_fern_named = true
+		var base_node_name: String = "FernGrassUndergrowth" if use_canonical_name else ("FernGrassUndergrowth_Sec%d" % sec_idx)
+
+		if fern_multi and fern_parts.size() > 1:
+			for p_idx in range(fern_parts.size()):
+				var pd: Dictionary = fern_parts[p_idx] as Dictionary
+				var p_mesh: Mesh = pd.get("mesh", null) as Mesh
+				if p_mesh == null:
+					continue
+				var p_local: Transform3D = pd.get("local_xform", Transform3D.IDENTITY) as Transform3D
+				var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+				mmi.name = base_node_name if (use_canonical_name and p_idx == 0) else ("%s_Part%d" % [base_node_name, p_idx])
+				var mm: MultiMesh = MultiMesh.new()
+				mm.transform_format = MultiMesh.TRANSFORM_3D
+				mm.mesh = p_mesh
+				mm.instance_count = chunk_xfs.size()
+				for i in range(chunk_xfs.size()):
+					mm.set_instance_transform(i, (chunk_xfs[i] as Transform3D) * p_local)
+				mmi.multimesh = mm
+				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				_apply_large_corridor_vis_range(mmi, 96.0)
+				container.add_child(mmi)
+				var dc_fp: int = maxi(p_mesh.get_surface_count(), 1)
+				if use_sector_chunks:
+					_register_sector_visual_by_index(mmi, sec_idx, dc_fp)
+				else:
+					_estimated_draw_calls += dc_fp
+					_shared_draw_calls += dc_fp
+		elif fern_mesh != null:
 			var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
-			mmi.name = "FernGrassUndergrowth_Part%d" % p_idx
+			mmi.name = base_node_name
 			var mm: MultiMesh = MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.mesh = p_mesh
-			mm.instance_count = xforms.size()
-			for i in range(xforms.size()):
-				mm.set_instance_transform(i, xforms[i] * p_local)
+			mm.mesh = fern_mesh
+			mm.instance_count = chunk_xfs.size()
+			for i in range(chunk_xfs.size()):
+				mm.set_instance_transform(i, (chunk_xfs[i] as Transform3D) * local_xf)
 			mmi.multimesh = mm
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_apply_large_corridor_vis_range(mmi, 96.0)
 			container.add_child(mmi)
-			_estimated_draw_calls += maxi(p_mesh.get_surface_count(), 1)
-	elif fern_mesh != null:
-		var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
-		mmi.name = "FernGrassUndergrowth"
-		var mm: MultiMesh = MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = fern_mesh
-		mm.instance_count = xforms.size()
-		for i in range(xforms.size()):
-			mm.set_instance_transform(i, xforms[i] * local_xf)
-		mmi.multimesh = mm
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		container.add_child(mmi)
-		_estimated_draw_calls += maxi(fern_mesh.get_surface_count(), 1)
+			var dc_fm: int = maxi(fern_mesh.get_surface_count(), 1)
+			if use_sector_chunks:
+				_register_sector_visual_by_index(mmi, sec_idx, dc_fm)
+			else:
+				_estimated_draw_calls += dc_fm
+				_shared_draw_calls += dc_fm
 
 
 # --- MultiMesh Tactical Battlefield Clutter (Boulders, Barbed Wire, Artillery Craters) ---
@@ -3376,14 +4154,21 @@ func _build_battlefield_clutter(exclusions: Array[Vector3]) -> void:
 	rng.seed = _chapter_seed + 4129
 
 	var is_urban: bool = (_biome == "town_pagoda" or _biome == "urban_boulevard")
-	var boulder_count: int = 14 if _biome == "urban_boulevard" else (16 if _biome == "town_pagoda" else (20 if _biome == "dipterocarp_jungle" else 18))
-	var wire_count: int = 8 if _biome == "urban_boulevard" else (10 if (_biome == "dipterocarp_jungle" or _biome == "town_pagoda") else 12)
-	var crater_count: int = 8 if _biome == "urban_boulevard" else (10 if _biome == "dipterocarp_jungle" else 12)
+	var clutter_mult: float = 2.0 if _is_large_corridor else 1.0
+	var boulder_count: int = int(roundf(float(14 if _biome == "urban_boulevard" else (16 if _biome == "town_pagoda" else (20 if _biome == "dipterocarp_jungle" else 18))) * clutter_mult))
+	var wire_count: int = int(roundf(float(8 if _biome == "urban_boulevard" else (10 if (_biome == "dipterocarp_jungle" or _biome == "town_pagoda") else 12)) * clutter_mult))
+	var crater_count: int = int(roundf(float(8 if _biome == "urban_boulevard" else (10 if _biome == "dipterocarp_jungle" else 12)) * clutter_mult))
 
 	var half_w: float = _terrain_size.x * 0.5
 	var road_safe_x: float = _road_width * 0.58 + 1.4
+	var boulder_min_z: float = _terrain_min_z + 28.0 if _is_large_corridor else -68.0
+	var boulder_max_z: float = _terrain_max_z - 28.0 if _is_large_corridor else 50.0
+	var wire_min_z: float = _terrain_min_z + 32.0 if _is_large_corridor else -56.0
+	var wire_max_z: float = _terrain_max_z - 32.0 if _is_large_corridor else 38.0
+	var crater_min_z: float = _terrain_min_z + 32.0 if _is_large_corridor else -58.0
+	var crater_max_z: float = _terrain_max_z - 32.0 if _is_large_corridor else 36.0
 
-	# 1. Poly Haven Photogrammetry Cliff Boulders (14-20 instances, 1 draw call, cast_shadow = OFF)
+	# 1. Poly Haven Photogrammetry Cliff Boulders (sector-chunked on Stage B corridors, cast_shadow = OFF)
 	var b_ext: Dictionary = _extract_mesh_and_local_xform(BOULDER_CLIFF_GLB)
 	var b_mesh: Mesh = b_ext.get("mesh", null) as Mesh
 	var b_local: Transform3D = b_ext.get("local_xform", Transform3D.IDENTITY) as Transform3D
@@ -3394,8 +4179,10 @@ func _build_battlefield_clutter(exclusions: Array[Vector3]) -> void:
 		while b_xforms.size() < boulder_count and attempts < boulder_count * 22:
 			attempts += 1
 			var side: float = -1.0 if rng.randf() < 0.5 else 1.0
-			var bx: float = side * rng.randf_range(road_safe_x, minf(road_safe_x + 34.0, half_w - 8.0))
-			var bz: float = rng.randf_range(-68.0, 50.0)
+			var bz: float = rng.randf_range(boulder_min_z, boulder_max_z)
+			var bx: float = _get_road_center_x(bz) + side * rng.randf_range(road_safe_x, minf(road_safe_x + 34.0, half_w - 8.0))
+			if absf(bx) > half_w - 7.5:
+				continue
 			if _has_river and absf(bz - _river_z) < (_river_width * 0.5 + 1.6):
 				continue
 			if _is_in_firing_range_lane(bx, bz, 1.5):
@@ -3433,7 +4220,7 @@ func _build_battlefield_clutter(exclusions: Array[Vector3]) -> void:
 		if not b_xforms.is_empty():
 			_emit_clutter_multimesh(container, "CliffBoulders", b_mesh, b_xforms)
 
-	# 2. Defensive Barbed Wire Concertina Obstacles (8-12 instances, 2 draw calls, cast_shadow = OFF)
+	# 2. Defensive Barbed Wire Concertina Obstacles (sector-chunked on Stage B corridors, cast_shadow = OFF)
 	var w_ext: Dictionary = _extract_mesh_and_local_xform(BARBED_WIRE_GLB)
 	var w_mesh: Mesh = w_ext.get("mesh", null) as Mesh
 	var w_local: Transform3D = w_ext.get("local_xform", Transform3D.IDENTITY) as Transform3D
@@ -3444,8 +4231,10 @@ func _build_battlefield_clutter(exclusions: Array[Vector3]) -> void:
 		while w_xforms.size() < wire_count and attempts_w < wire_count * 26:
 			attempts_w += 1
 			var side_w: float = -1.0 if rng.randf() < 0.5 else 1.0
-			var wx: float = side_w * rng.randf_range(road_safe_x + 0.8, minf(road_safe_x + (16.0 if is_urban else 22.0), half_w - 10.0))
-			var wz: float = rng.randf_range(-56.0, 38.0)
+			var wz: float = rng.randf_range(wire_min_z, wire_max_z)
+			var wx: float = _get_road_center_x(wz) + side_w * rng.randf_range(road_safe_x + 0.8, minf(road_safe_x + (16.0 if is_urban else 22.0), half_w - 10.0))
+			if absf(wx) > half_w - 9.0:
+				continue
 			if _has_river and absf(wz - _river_z) < (_river_width * 0.5 + 4.0):
 				continue
 			if _get_pocket_mask(wx, wz) < 0.85:
@@ -3482,7 +4271,7 @@ func _build_battlefield_clutter(exclusions: Array[Vector3]) -> void:
 		if not w_xforms.is_empty():
 			_emit_clutter_multimesh(container, "BarbedWireObstacles", w_mesh, w_xforms)
 
-	# 3. Sculpted Artillery Shell Craters (8-12 instances, sunk -0.04m flush, 2 draw calls, cast_shadow = OFF)
+	# 3. Sculpted Artillery Shell Craters (sector-chunked on Stage B corridors, cast_shadow = OFF)
 	var c_ext: Dictionary = _extract_mesh_and_local_xform(ARTILLERY_CRATER_GLB)
 	var c_mesh: Mesh = c_ext.get("mesh", null) as Mesh
 	var c_local: Transform3D = c_ext.get("local_xform", Transform3D.IDENTITY) as Transform3D
@@ -3493,8 +4282,10 @@ func _build_battlefield_clutter(exclusions: Array[Vector3]) -> void:
 		while c_xforms.size() < crater_count and attempts_c < crater_count * 26:
 			attempts_c += 1
 			var side_c: float = -1.0 if rng.randf() < 0.5 else 1.0
-			var cx: float = side_c * rng.randf_range(road_safe_x + 1.8, minf(road_safe_x + 28.0, half_w - 11.0))
-			var cz: float = rng.randf_range(-58.0, 36.0)
+			var cz: float = rng.randf_range(crater_min_z, crater_max_z)
+			var cx: float = _get_road_center_x(cz) + side_c * rng.randf_range(road_safe_x + 1.8, minf(road_safe_x + 28.0, half_w - 11.0))
+			if absf(cx) > half_w - 10.0:
+				continue
 			if _has_river and absf(cz - _river_z) < (_river_width * 0.5 + 4.5):
 				continue
 			if _get_pocket_mask(cx, cz) < 0.85:
@@ -3516,22 +4307,91 @@ func _build_battlefield_clutter(exclusions: Array[Vector3]) -> void:
 			c_placed.append(Vector2(cx, cz))
 
 		if not c_xforms.is_empty():
-			_emit_clutter_multimesh(container, "ArtilleryCraters", c_mesh, c_xforms)
+			var crater_mat: StandardMaterial3D = _get_artillery_crater_material(c_mesh)
+			_emit_clutter_multimesh(container, "ArtilleryCraters", c_mesh, c_xforms, crater_mat)
 
 
-func _emit_clutter_multimesh(container: Node3D, node_name: String, mesh_res: Mesh, xforms: Array[Transform3D]) -> void:
-	var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
-	mmi.name = node_name
-	var mm: MultiMesh = MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = mesh_res
-	mm.instance_count = xforms.size()
-	for i in range(xforms.size()):
-		mm.set_instance_transform(i, xforms[i])
-	mmi.multimesh = mm
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	container.add_child(mmi)
-	_estimated_draw_calls += maxi(mesh_res.get_surface_count(), 1)
+func _get_artillery_crater_material(mesh_res: Mesh) -> StandardMaterial3D:
+	if _crater_mud_mat != null:
+		return _crater_mud_mat
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	# Wet dark Tay Ninh laterite-brown crater soil so shell holes read as damp earth rather than crushed black ovals
+	mat.albedo_color = Color(0.36, 0.25, 0.19)
+	mat.roughness = 0.72
+	mat.metallic = 0.0
+	mat.metallic_specular = 0.34
+	var orig_nrm: Texture2D = null
+	if mesh_res != null and mesh_res.get_surface_count() > 0:
+		var s0_mat: Material = mesh_res.surface_get_material(0)
+		if s0_mat is BaseMaterial3D:
+			var bm: BaseMaterial3D = s0_mat as BaseMaterial3D
+			if bm.normal_enabled and bm.normal_texture != null:
+				orig_nrm = bm.normal_texture
+	if orig_nrm == null:
+		orig_nrm = _load_pbr_tex("red_dirt_normal.png")
+	if orig_nrm != null:
+		mat.normal_enabled = true
+		mat.normal_texture = orig_nrm
+		mat.normal_scale = 0.90
+	_crater_mud_mat = mat
+	return _crater_mud_mat
+
+
+func _emit_clutter_multimesh(
+	container: Node3D,
+	node_name: String,
+	mesh_res: Mesh,
+	xforms: Array[Transform3D],
+	mat_override: Material = null
+) -> void:
+	var use_sector_chunks: bool = (_sectors_meta.size() >= 2)
+	var surf_dc: int = maxi(mesh_res.get_surface_count(), 1)
+	if not use_sector_chunks:
+		var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+		mmi.name = node_name
+		var mm: MultiMesh = MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh_res
+		mm.instance_count = xforms.size()
+		for i in range(xforms.size()):
+			mm.set_instance_transform(i, xforms[i])
+		mmi.multimesh = mm
+		if mat_override != null:
+			mmi.material_override = mat_override
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_apply_large_corridor_vis_range(mmi, 108.0)
+		container.add_child(mmi)
+		_estimated_draw_calls += surf_dc
+		_shared_draw_calls += surf_dc
+		return
+
+	var chunks: Dictionary = {}
+	for xf in xforms:
+		var s_idx: int = _sector_index_for_z(xf.origin.z)
+		if not chunks.has(s_idx):
+			chunks[s_idx] = []
+		(chunks[s_idx] as Array).append(xf)
+
+	for s_key_v in chunks.keys():
+		var s_idx: int = int(s_key_v)
+		var c_xfs: Array = chunks[s_key_v] as Array
+		if c_xfs.is_empty():
+			continue
+		var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+		mmi.name = "%s_Sec%d" % [node_name, s_idx]
+		var mm: MultiMesh = MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh_res
+		mm.instance_count = c_xfs.size()
+		for i in range(c_xfs.size()):
+			mm.set_instance_transform(i, c_xfs[i] as Transform3D)
+		mmi.multimesh = mm
+		if mat_override != null:
+			mmi.material_override = mat_override
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_apply_large_corridor_vis_range(mmi, 108.0)
+		container.add_child(mmi)
+		_register_sector_visual_by_index(mmi, s_idx, surf_dc)
 
 
 # --- Tactical Cover Anchor Graph (Zero Draw Calls, Snapped to Terrain) ---
@@ -3587,14 +4447,16 @@ func _build_tactical_cover_graph() -> void:
 			float(cand_s.get("height", 1.2))
 		)
 
+	var cover_cap: int = COVER_MAX_NODES_LARGE if _is_large_corridor else COVER_MAX_NODES
+
 	# Priority 4: Cliff boulders sorted nearest combat corridor first (2 opposite sides offset radius + 0.85m)
 	_cover_candidates_boulders.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		var pa: Vector3 = a.get("pos", Vector3.ZERO) as Vector3
 		var pb: Vector3 = b.get("pos", Vector3.ZERO) as Vector3
-		return absf(pa.x) < absf(pb.x)
+		return absf(pa.x - _get_road_center_x(pa.z)) < absf(pb.x - _get_road_center_x(pb.z))
 	)
 	for bc in _cover_candidates_boulders:
-		if _cover_nodes.size() >= COVER_MAX_NODES:
+		if _cover_nodes.size() >= cover_cap:
 			break
 		var bpos: Vector3 = bc.get("pos", Vector3.ZERO) as Vector3
 		var brad: float = float(bc.get("radius", 0.9))
@@ -3608,10 +4470,10 @@ func _build_tactical_cover_graph() -> void:
 	_cover_candidates_trees.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		var pa: Vector3 = a.get("pos", Vector3.ZERO) as Vector3
 		var pb: Vector3 = b.get("pos", Vector3.ZERO) as Vector3
-		return absf(pa.x) < absf(pb.x)
+		return absf(pa.x - _get_road_center_x(pa.z)) < absf(pb.x - _get_road_center_x(pb.z))
 	)
 	for tc in _cover_candidates_trees:
-		if _cover_nodes.size() >= COVER_MAX_NODES:
+		if _cover_nodes.size() >= cover_cap:
 			break
 		var tpos: Vector3 = tc.get("pos", Vector3.ZERO) as Vector3
 		var trad: float = float(tc.get("radius", 0.36))
@@ -3638,7 +4500,8 @@ func _add_interior_cover_node(
 	structure_id: String,
 	fire_dir: Vector3
 ) -> bool:
-	if _cover_nodes.size() >= COVER_MAX_NODES:
+	var cover_cap: int = COVER_MAX_NODES_LARGE if _is_large_corridor else COVER_MAX_NODES
+	if _cover_nodes.size() >= cover_cap:
 		return false
 	var nrm: Vector3 = Vector3(raw_normal.x, 0.0, raw_normal.z)
 	nrm = nrm.normalized() if nrm.length_squared() > 0.0001 else Vector3.BACK
@@ -3662,12 +4525,12 @@ func _add_interior_cover_node(
 
 
 func _try_add_cover_node(raw_pos: Vector3, raw_normal: Vector3, cover_type: String, cover_height: float) -> bool:
-	if _cover_nodes.size() >= COVER_MAX_NODES:
+	var cover_cap: int = COVER_MAX_NODES_LARGE if _is_large_corridor else COVER_MAX_NODES
+	if _cover_nodes.size() >= cover_cap:
 		return false
 
 	var half_w: float = _terrain_size.x * 0.5 - 6.0
-	var half_d: float = _terrain_size.y * 0.5 - 6.0
-	if absf(raw_pos.x) > half_w or absf(raw_pos.z) > half_d:
+	if absf(raw_pos.x) > half_w or raw_pos.z < (_terrain_min_z + 6.0) or raw_pos.z > (_terrain_max_z - 6.0):
 		return false
 
 	# Keep cover anchors out of deep river channel
@@ -3728,7 +4591,10 @@ func _build_weather_atmosphere() -> void:
 	particles.name = "WeatherAtmosphereParticles"
 	particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	particles.fixed_fps = 30
-	particles.visibility_aabb = AABB(Vector3(-60.0, -24.0, -85.0), Vector3(120.0, 52.0, 170.0))
+	if _is_large_corridor:
+		particles.visibility_aabb = AABB(Vector3(-120.0, -24.0, -240.0), Vector3(240.0, 64.0, 480.0))
+	else:
+		particles.visibility_aabb = AABB(Vector3(-60.0, -24.0, -85.0), Vector3(120.0, 52.0, 170.0))
 
 	var proc_mat: ParticleProcessMaterial = ParticleProcessMaterial.new()
 	proc_mat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
@@ -3814,7 +4680,11 @@ func _build_weather_atmosphere() -> void:
 	particles.emitting = true
 
 	_level_root.add_child(particles)
+	_weather_particles = particles
+	_weather_intensity = 1.0
+	_weather_particles.amount_ratio = 1.0
 	_estimated_draw_calls += 1
+	_shared_draw_calls += 1
 
 
 func _ensure_soft_particle_tex() -> GradientTexture2D:
@@ -3926,6 +4796,28 @@ func _collect_foliage_exclusions(chapter_data: Dictionary) -> Array[Vector3]:
 							var ep: Vector3 = _parse_vec3((en as Dictionary).get("pos", [0.0, 0.0, 0.0]), Vector3.ZERO)
 							out.append(Vector3(ep.x, ep.z, 3.5))
 
+	var cps_ex: Variant = chapter_data.get("checkpoints", [])
+	if cps_ex is Array:
+		for cp_v in (cps_ex as Array):
+			if cp_v is Dictionary and (cp_v as Dictionary).has("pos"):
+				var cp_p: Vector3 = _parse_vec3((cp_v as Dictionary).get("pos"), Vector3.ZERO)
+				out.append(Vector3(cp_p.x, cp_p.z, 5.0))
+
+	var secs_ex: Variant = chapter_data.get("sectors", [])
+	if secs_ex is Array:
+		for sec_v in (secs_ex as Array):
+			if sec_v is Dictionary:
+				var sd: Dictionary = sec_v as Dictionary
+				if sd.has("supply_pos"):
+					var sp_p: Vector3 = _parse_vec3(sd.get("supply_pos"), Vector3.ZERO)
+					out.append(Vector3(sp_p.x, sp_p.z, 4.0))
+				var s_en: Variant = sd.get("enemy_spawns", [])
+				if s_en is Array:
+					for se_v in (s_en as Array):
+						if se_v is Dictionary:
+							var sep: Vector3 = _parse_vec3((se_v as Dictionary).get("pos", [0.0, 0.0, 0.0]), Vector3.ZERO)
+							out.append(Vector3(sep.x, sep.z, 3.5))
+
 	return out
 
 
@@ -3994,10 +4886,10 @@ func _build_boundary_walls() -> void:
 	var wall_t: float = 4.0
 
 	var defs: Array = [
-		[Vector3(wall_t, wall_h, half_d * 2.0 + wall_t), Vector3(-half_w - wall_t * 0.5, wall_h * 0.5 - 2.0, 0.0)],
-		[Vector3(wall_t, wall_h, half_d * 2.0 + wall_t), Vector3(half_w + wall_t * 0.5, wall_h * 0.5 - 2.0, 0.0)],
-		[Vector3(half_w * 2.0 + wall_t, wall_h, wall_t), Vector3(0.0, wall_h * 0.5 - 2.0, -half_d - wall_t * 0.5)],
-		[Vector3(half_w * 2.0 + wall_t, wall_h, wall_t), Vector3(0.0, wall_h * 0.5 - 2.0, half_d + wall_t * 0.5)],
+		[Vector3(wall_t, wall_h, half_d * 2.0 + wall_t), Vector3(-half_w - wall_t * 0.5, wall_h * 0.5 - 2.0, _terrain_center_z)],
+		[Vector3(wall_t, wall_h, half_d * 2.0 + wall_t), Vector3(half_w + wall_t * 0.5, wall_h * 0.5 - 2.0, _terrain_center_z)],
+		[Vector3(half_w * 2.0 + wall_t, wall_h, wall_t), Vector3(0.0, wall_h * 0.5 - 2.0, _terrain_center_z - half_d - wall_t * 0.5)],
+		[Vector3(half_w * 2.0 + wall_t, wall_h, wall_t), Vector3(0.0, wall_h * 0.5 - 2.0, _terrain_center_z + half_d + wall_t * 0.5)],
 	]
 
 	for i in range(defs.size()):

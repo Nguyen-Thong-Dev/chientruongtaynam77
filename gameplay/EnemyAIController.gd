@@ -89,6 +89,8 @@ var model_path: String = DEFAULT_MODEL_PATH
 
 # Runtime Combat, Fair Perception & FSM State
 var is_dead: bool = false
+var sector_index: int = 0
+var is_retired: bool = false
 var suppression: float = 0.0
 var detection_meter: float = 0.0
 var _ai_state: int = AIState.PATROL
@@ -312,6 +314,7 @@ func configure_enemy(
 	_release_enemy_cover()
 
 	is_dead = false
+	is_retired = false
 	_ai_state = AIState.PATROL
 	suppression = 0.0
 	detection_meter = 0.0
@@ -408,10 +411,49 @@ func get_claimed_cover_pos() -> Vector3:
 
 
 func is_alive() -> bool:
-	if is_dead:
+	if is_dead or is_retired:
 		return false
 	if is_instance_valid(damageable):
 		return not damageable.is_dead
+	return true
+
+
+func set_sector_index(idx: int) -> void:
+	sector_index = maxi(idx, 0)
+
+
+func get_sector_index() -> int:
+	return sector_index
+
+
+func retire_corpse() -> bool:
+	if is_retired:
+		return false
+	is_retired = true
+	is_dead = true
+	_ai_state = AIState.DEAD
+	_death_cleanup_timer = -1.0
+	_death_knockback_vel = Vector3.ZERO
+	_death_slide_timer = 0.0
+	_release_enemy_cover()
+	_disconnect_event_bus()
+	if is_instance_valid(damageable):
+		damageable.is_dead = true
+	if is_in_group("enemy"):
+		remove_from_group("enemy")
+	collision_layer = 0
+	collision_mask = 0
+	if is_instance_valid(_body_col_shape):
+		_body_col_shape.disabled = true
+	if is_instance_valid(_head_hitbox):
+		_head_hitbox.collision_layer = 0
+		_head_hitbox.monitorable = false
+	if is_instance_valid(_head_col_shape):
+		_head_col_shape.disabled = true
+	set_physics_process(false)
+	set_process(false)
+	visible = false
+	queue_free()
 	return true
 
 
@@ -2095,6 +2137,8 @@ func _sync_hitboxes_and_animate(delta: float) -> void:
 
 
 func _process_dead(delta: float) -> void:
+	if is_retired:
+		return
 	if is_static:
 		_death_knockback_vel = Vector3.ZERO
 		_death_slide_timer = 0.0
